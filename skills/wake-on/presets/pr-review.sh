@@ -29,6 +29,17 @@ preset_snapshot() {
   printf '%s\n%s\n%s\n%s\n' "$head" "$reviews" "$inline" "$plain"
 }
 
+# Reads the snapshot on stdin. Succeeds, printing the reason, when the PR can no longer change.
+preset_terminal() {
+  local state
+  state=$(sed -n 's/^pr:state=\([A-Z]*\) .*/\1/p' | head -n 1)
+  case "$state" in
+    MERGED) echo "PR merged" ;;
+    CLOSED) echo "PR closed without merging" ;;
+    *) return 1 ;;
+  esac
+}
+
 # Removed lines are ignored on purpose: a replaced state line shows up as an added one.
 preset_describe() {
   local line kind rest id who body

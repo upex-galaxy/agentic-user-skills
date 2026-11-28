@@ -1,6 +1,6 @@
 ---
 name: wake-on
-description: Watch something until a condition changes and wake the session when it does, at zero model tokens while waiting. Use this whenever the user wants to be told when something happens without polling by hand or spending tokens, even if they never say "watch" or "sentinel". Typical asks are waiting for a PR approval or review comment, a CI run to finish, a ticket status to change, a Playwright or CLI output to change, a file or endpoint to change. Spanish triggers include "centinela", "avísame cuando", "espera hasta que", "quédate escuchando", "vigila el PR", "despiértame cuando". A watcher keeps running through any number of events and only ends when the user says so.
+description: Watch something until a condition changes and wake the session when it does, at zero model tokens while waiting. Use this whenever the user wants to be told when something happens without polling by hand or spending tokens, even if they never say "watch" or "sentinel". Typical asks are waiting for a PR approval or review comment, a CI run to finish, a ticket status to change, a Playwright or CLI output to change, a file or endpoint to change. Spanish triggers include "centinela", "avísame cuando", "espera hasta que", "quédate escuchando", "vigila el PR", "despiértame cuando". A watcher keeps running through any number of events and ends when the user says so, or by itself when a PR it watches is merged or closed.
 license: MIT
 metadata:
   author: UPEX Galaxy
@@ -44,8 +44,10 @@ bash $WO wake pr-42
 When it returns, read the events, act on them, and **arm `wake` again straight away**. A watch that nobody
 waits on still records events, so a late re-arm loses nothing, but an unarmed wake means nobody is told.
 
-Stop only when the user says the watch is no longer needed, or the thing being watched is truly finished
-and the user agrees:
+A watcher runs through any number of events until the user stops it. The one exception is a PR watcher: when
+the PR is merged or closed it writes a last `WATCH ENDED` event (so `wake` wakes the session once more and says
+which of the two happened) and stops itself. A later `wake` or `start` on that name reports it as ended. Stop
+by hand when the user says the watch is no longer needed:
 
 ```bash
 bash $WO stop pr-42
@@ -57,7 +59,7 @@ bash $WO stop pr-42
 | `wake <name> [name ...]` | block until any listed watch has new events. Several names share one wake |
 | `status [name ...]` | is the watcher alive, how long since its last poll, events logged versus consumed |
 | `log <name> [n]` | read recent events without consuming them |
-| `stop <name>` | the only way a watch ends |
+| `stop <name>` | ends a watch by hand. A preset can also end its own watch on a terminal state (`pr-review`: merged or closed) |
 
 ## Why it cannot go quiet by accident
 
@@ -107,6 +109,7 @@ A preset is one file in `presets/<name>.sh`, sourced by the engine. Define:
 | `PRESET_SUMMARY`, `PRESET_PARAMS` | yes | text shown by `presets` |
 | `preset_init` | yes | validate parameters, set defaults, return non-zero to refuse |
 | `preset_snapshot` | yes | print the current state, one fact per line, exit non-zero if the read failed |
+| `preset_terminal` | no | read the snapshot on stdin; exit 0 and print a reason when the thing can no longer change. The engine then emits `WATCH ENDED: <reason>` as the last event and stops the watcher |
 | `preset_describe` | no | read `$WAKE_ADDED` and `$WAKE_REMOVED` (newline lists) and call `emit "text"` once per event. The default emits `ADDED` / `REMOVED` lines |
 
 Rules that came from real failures:

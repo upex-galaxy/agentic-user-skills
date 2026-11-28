@@ -15,7 +15,8 @@
 #   wake <name> [name ...]                 block until any listed watch has new events
 #   status [name ...]                      watcher health, last poll age, events logged/consumed
 #   log <name> [n]                         last n events (default 20), without consuming them
-#   stop <name>                            stop the watcher (the only way a watch ends)
+#   stop <name>                            stop the watcher (a watch also ends by itself when its preset reports a
+#                                          terminal state, for example a PR that was merged or closed)
 # Environment: WAKE_ON_HOME (state root, default ~/.wake-on), WAKE_ON_TEST_DROP=1 (tests: fake event).
 set -u
 export LC_ALL=C
@@ -56,6 +57,7 @@ beat_age() {
   case "$m" in ''|*[!0-9]*) echo 999999; return;; esac
   echo $(( $(date +%s) - m ))
 }
+ended() { [ -f "$D/ended" ]; }
 
 # Default describe: preset can override preset_describe. WAKE_ADDED / WAKE_REMOVED hold the changed lines.
 preset_describe() {
@@ -90,7 +92,7 @@ run_watcher() {  # internal: the long-lived process
   fi
   if [ "${WAKE_ON_TEST_DROP:-0}" = "1" ]; then tail -n +2 "$SEEN" > "$SEEN.tmp"; mv "$SEEN.tmp" "$SEEN"; fi
 
-  local fails=0 warned=0 added removed
+  local fails=0 warned=0 added removed reason
   while :; do
     touch "$BEAT"
     if out=$(preset_snapshot); then
@@ -102,6 +104,10 @@ run_watcher() {  # internal: the long-lived process
       if [ -n "$added" ] || [ -n "$removed" ]; then
         WAKE_ADDED="$added" WAKE_REMOVED="$removed" preset_describe
         printf '%s\n' "$snap" | sed '/^$/d' > "$SEEN"
+      fi
+      if declare -F preset_terminal >/dev/null && reason=$(printf '%s\n' "$snap" | preset_terminal); then
+        emit "WATCH ENDED: $reason. This is the last notice, the watcher has stopped itself."
+        : > "$D/ended"; rm -f "$PIDF"; exit 0
       fi
     else
       fails=$((fails + 1))
@@ -132,6 +138,7 @@ cmd_start() {
   if [ -f "$META" ]; then
     # shellcheck disable=SC1090
     ( . "$META"; [ "$PRESET" = "$preset" ] ) || die "watch '$name' already exists with another preset"
+    if ended; then echo "watch '$name' already ended (its last notice was delivered). Use a new name to watch again."; return 0; fi
     if alive; then echo "watch '$name' already running, pid $(cat "$PIDF")"; return 0; fi
     echo "watch '$name' exists but its watcher is dead: restarting with the saved parameters"
   else
@@ -147,6 +154,7 @@ cmd_start() {
   disown 2>/dev/null || true
   local i=0
   while [ $i -lt 40 ]; do
+    if ended; then echo "watch '$name' ended at once: $(tail -n 1 "$EVENTS")"; return 0; fi
     if alive && [ -f "$SEEN" ] && [ -f "$BEAT" ]; then
       echo "watch '$name' started, pid $(cat "$PIDF")"; echo "baseline:"; sed 's/^/  /' "$SEEN"
       return 0
@@ -174,9 +182,11 @@ cmd_wake() {
       fi
     done
     [ "$got" = "1" ] && exit 0
-    stale=0; recheck=0
+    stale=0; recheck=0; live=0
     for n in "$@"; do
       use_instance "$n"
+      ended && continue
+      live=1
       if ! alive; then
         echo "[$n] WATCH DEAD: no watcher process. Nothing is watching. Restart: bash $SELF start <preset> $n"
         exit 2
@@ -187,10 +197,15 @@ cmd_wake() {
         [ $(( $(interval_of) + 20 )) -gt "$recheck" ] && recheck=$(( $(interval_of) + 20 ))
       fi
     done
+    if [ "$live" = "0" ]; then
+      for n in "$@"; do echo "[$n] WATCH ENDED: the watcher stopped itself and its last notice was already delivered. Nothing more will arrive."; done
+      exit 0
+    fi
     if [ "$stale" = "1" ]; then
       sleep "$recheck"   # a sleeping laptop looks stale until the watcher's next poll
       for n in "$@"; do
         use_instance "$n"
+        ended && continue
         if [ "$(beat_age)" -gt "$(stale_limit)" ]; then
           echo "[$n] WATCH STALE: process alive but no poll for $(beat_age)s (limit $(stale_limit)s). See $DLOG"; exit 2
         fi
@@ -208,7 +223,9 @@ cmd_status() {
   [ ${#names[@]} -gt 0 ] || { echo "no watches yet"; return 0; }
   for n in "${names[@]}"; do
     use_instance "$n"; [ -f "$META" ] || { echo "$n: no such watch"; continue; }
-    if alive; then
+    if ended; then
+      printf '%s: ENDED (stopped itself on a terminal state), ' "$n"
+    elif alive; then
       printf '%s: ALIVE pid %s, polls every %ss, last poll %ss ago, ' "$n" "$(cat "$PIDF")" "$(interval_of)" "$(beat_age)"
     else
       printf '%s: NOT RUNNING, ' "$n"
