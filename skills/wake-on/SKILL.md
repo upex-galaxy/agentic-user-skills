@@ -76,7 +76,7 @@ still be running and its events are waiting in the log.
 
 | Preset | Watches | Parameters |
 |---|---|---|
-| `pr-review` | reviews, inline and plain comments (and their edits), PR state and review decision, from anyone except the author and bots | `REPO`, `PR`, optional `SELF`, `INTERVAL` (120) |
+| `pr-review` | reviews, inline and plain comments (and their edits), PR state and review decision, from anyone except the PR author, any `IGNORE` logins and bots. Ends itself when the PR is merged or closed | `REPO`, `PR`, optional `IGNORE` (comma list), `INTERVAL` (120) |
 | `gh-run` | a GitHub Actions run and each of its jobs, every status or conclusion change | `REPO`, `RUN`, optional `INTERVAL` (60) |
 | `command` | anything a shell command prints. A line that appears or disappears is an event | `CMD`, optional `INTERVAL` (120) |
 
