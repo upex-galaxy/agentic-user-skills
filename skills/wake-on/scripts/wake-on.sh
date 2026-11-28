@@ -49,7 +49,11 @@ stale_limit() {
   echo "$lim"
 }
 beat_age() {
-  local m; m=$(stat -f %m "$BEAT" 2>/dev/null || stat -c %Y "$BEAT" 2>/dev/null) || { echo 999999; return; }
+  # GNU first: on Linux "stat -f" is filesystem mode, it prints to stdout even when it fails, so it cannot go first.
+  # BSD/macOS rejects "-c" cleanly with no output.
+  local m
+  m=$(stat -c %Y "$BEAT" 2>/dev/null) || m=$(stat -f %m "$BEAT" 2>/dev/null) || m=""
+  case "$m" in ''|*[!0-9]*) echo 999999; return;; esac
   echo $(( $(date +%s) - m ))
 }
 
