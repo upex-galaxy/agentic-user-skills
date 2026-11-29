@@ -8,6 +8,17 @@ preset_init() {
   author=$(gh pr view "$PR" --repo "$REPO" --json author -q .author.login) || return 1
   [ -n "$author" ] || { echo "pr-review could not read the author of $REPO#$PR" >&2; return 1; }
   IGNORE_LOGINS="$author${IGNORE:+,$IGNORE}"
+  # Watches saved before IGNORE existed carry SELF=<login to ignore>, and a restart must keep ignoring it.
+  # The engine's own SELF is a path, so a value without a slash can only be that saved login.
+  case "${SELF:-}" in ''|*/*) ;; *) IGNORE_LOGINS="$IGNORE_LOGINS,$SELF" ;; esac
+}
+
+# Reads a GitHub list on stdin and prints $1 (a jq expression) for each item whose author is not a bot and
+# not ignored. Logins are compared whole and without case: "ann" is not ignored because "ann-dev" is.
+from_others() {
+  jq -r --arg ignore "$IGNORE_LOGINS" '($ignore | ascii_downcase | gsub(" "; "") | split(",")) as $skip
+    | .[] | (.user.login | ascii_downcase) as $who
+    | select(($who | endswith("[bot]") | not) and all($skip[]; . != $who)) | '"$1"
 }
 
 # One line per fact. Comments carry updated_at so an edit shows up as a new line.
@@ -18,14 +29,11 @@ preset_snapshot() {
   head=$(gh pr view "$PR" --repo "$REPO" --json state,reviewDecision \
     -q '"pr:state=" + .state + " decision=" + (if .reviewDecision == "" then "none" else .reviewDecision end)') || return 1
   reviews=$(gh api "repos/$REPO/pulls/$PR/reviews" --paginate \
-    | jq -r --arg ignore "$IGNORE_LOGINS" '($ignore | split(",")) as $ignore | .[] | select(([.user.login] | inside($ignore) | not) and (.user.login | endswith("[bot]") | not))
-        | "review:\(.id):\(.state):\(.user.login)"') || return 1
+    | from_others '"review:\(.id):\(.state):\(.user.login)"') || return 1
   inline=$(gh api "repos/$REPO/pulls/$PR/comments" --paginate \
-    | jq -r --arg ignore "$IGNORE_LOGINS" '($ignore | split(",")) as $ignore | .[] | select(([.user.login] | inside($ignore) | not) and (.user.login | endswith("[bot]") | not))
-        | "inline:\(.id):\(.user.login):\(.updated_at)"') || return 1
+    | from_others '"inline:\(.id):\(.user.login):\(.updated_at)"') || return 1
   plain=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-    | jq -r --arg ignore "$IGNORE_LOGINS" '($ignore | split(",")) as $ignore | .[] | select(([.user.login] | inside($ignore) | not) and (.user.login | endswith("[bot]") | not))
-        | "plain:\(.id):\(.user.login):\(.updated_at)"') || return 1
+    | from_others '"plain:\(.id):\(.user.login):\(.updated_at)"') || return 1
   printf '%s\n%s\n%s\n%s\n' "$head" "$reviews" "$inline" "$plain"
 }
 
