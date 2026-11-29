@@ -26,7 +26,7 @@ export function scene(def) {
   return def;
 }
 
-function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice }) {
+function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice, assets }) {
   const reg = createRegistry();
   const items = [];
   const sfxList = [];
@@ -43,6 +43,8 @@ function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice }) {
     area,
     lang,
     title,
+    /** The page's footage assets (engine/assets.js), or null when the page has none. */
+    assets,
     sfxList,
     /** The scene's narration windows in scene-local seconds: [{ at, end, text, key? }] (estimated lengths when voice is off). */
     voice,
@@ -147,7 +149,7 @@ function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice }) {
  * at build time. `narration` is undefined (voice off) or { cues: [{ id, seconds }] } (voice on): a scene with `say` then
  * stretches to fit its clips (unless `fit: false`) and its builder reads the cue windows as `s.voice`.
  */
-export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: preset, spec, pieces = {}, narration }) {
+export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: preset, spec, pieces = {}, narration, assets = null }) {
   const style = definePreset(preset);
   const W = spec.width ?? 1920;
   const H = spec.height ?? 1080;
@@ -167,7 +169,7 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
     const layout = layoutCues(sayOf(def, name).map((c, n) => ({ ...c, id: cueId(i, n) })), { trIn, seconds: id => clipSeconds.get(id) });
     const trOutNominal = i < spec.scenes.length - 1 ? parseTransition(def.transition).dur : 0;
     const dur = narration && def.fit !== false ? fitDur(def.dur, layout, trOutNominal) : def.dur;
-    const s = createBuilder({ ctx, style, W, H, pieces, name, lang: spec.lang, title: spec.title, voice: layout.map(c => ({ at: c.at, end: c.end, text: c.text, ...(c.key !== undefined ? { key: c.key } : {}) })) });
+    const s = createBuilder({ ctx, style, W, H, pieces, name, lang: spec.lang, title: spec.title, assets, voice: layout.map(c => ({ at: c.at, end: c.end, text: c.text, ...(c.key !== undefined ? { key: c.key } : {}) })) });
     try { def.build(s); }
     catch (e) { throw new Error(`Scene "${name}": ${e instanceof Error ? e.message : e}`, { cause: e }); }
     const sorted = s.items.map((it, n) => ({ it, n })).sort((a, b) => (a.it.z ?? 0) - (b.it.z ?? 0) || a.n - b.n).map(x => x.it);
@@ -329,6 +331,24 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
     style.overlay(makeApi(st.t, 1));
   }
 
+  /**
+   * Load what the frame(s) at global time t (or each time of a list) need: awaits the `prepare(sceneLocalT)` of every item
+   * of every scene visible then (footage frames). render(t) stays synchronous and draws what prepare loaded. Every frame
+   * producer awaits prepare(t) before render(t); a scene without such items resolves at once. Calls must not overlap:
+   * each one starts a new set of assets that stay cached until the frame is drawn.
+   */
+  async function prepare(t) {
+    assets?.beginHold?.();
+    const jobs = [];
+    for (const tt of Array.isArray(t) ? t : [t]) {
+      for (const layer of state(tt).layers) {
+        const sc = scenes[layer.index];
+        for (const it of [...sc.items, ...sc.hud]) { if (it.prepare) { jobs.push(it.prepare(layer.lt)); } }
+      }
+    }
+    await Promise.all(jobs);
+  }
+
   /** QA sample: per visible scene, the records of every element that reports bounds and text. */
   function sample(t) {
     const st = state(t);
@@ -401,6 +421,9 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
     ctx,
     canvas,
     render,
+    prepare,
+    /** True when some item loads data before it draws (footage): frame producers must await prepare(t). */
+    needsPrepare: scenes.some(sc => [...sc.items, ...sc.hud].some(it => it.prepare)),
     state,
     sample,
     texts,

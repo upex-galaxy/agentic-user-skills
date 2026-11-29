@@ -55,7 +55,7 @@ function mixBuffer({ left, right }, length) {
  * MP4 bytes (ArrayBuffer) of the canvas animation. With page audio (`engine` + `audio`), adds a 48 kHz stereo track of
  * exactly frames / fps seconds; `onAudio({ codec, ...report })` then receives the codec and the mix report.
  */
-export async function encodeMp4({ canvas, render, duration, fps = 30, bitrate = DEFAULT_BITRATE, engine, audio, onAudio }) {
+export async function encodeMp4({ canvas, render, duration, fps = 30, bitrate = DEFAULT_BITRATE, engine, prepare = engine?.prepare, audio, onAudio }) {
   if (typeof VideoEncoder === 'undefined') { throw new TypeError('WebCodecs VideoEncoder is not available in this browser'); }
   const codec = await pickAvcCodec(bitrate, fps);
   const mixed = audio ? pageMix(engine, audio) : null;
@@ -77,6 +77,7 @@ export async function encodeMp4({ canvas, render, duration, fps = 30, bitrate = 
     onAudio?.({ codec: audioCodec, ...report });
   }
   for (let i = 0; i < frames; i++) {
+    await prepare?.(i / fps);
     render(i / fps);
     await source.add(i / fps, 1 / fps);
   }
@@ -84,8 +85,9 @@ export async function encodeMp4({ canvas, render, duration, fps = 30, bitrate = 
   return output.target.buffer;
 }
 
-async function stills({ canvas, render, times }) {
+async function stills({ canvas, render, prepare, times }) {
   for (const [i, t] of times.entries()) {
+    await prepare?.(t);
     render(t);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     await post(`/__still?t=${encodeURIComponent(t)}&i=${i}`, blob, 'image/png');
@@ -95,9 +97,10 @@ async function stills({ canvas, render, times }) {
 
 /**
  * Contact sheet drawn in the page: each time rendered on the main canvas and copied, scaled to 960x540, into a
- * cols x rows grid (a 3x2 sheet is 2880x1080). Returns the sheet canvas. No ffmpeg involved.
+ * cols x rows grid (a 3x2 sheet is 2880x1080). Resolves to the sheet canvas. No ffmpeg involved. `prepare(t)` (the
+ * engine's) is awaited before each render, so footage frames are loaded.
  */
-export function drawSheet({ canvas, render, times, cols = 3, rows = 2, cellW = 960 }) {
+export async function drawSheet({ canvas, render, prepare, times, cols = 3, rows = 2, cellW = 960 }) {
   const cellH = Math.round((cellW * canvas.height) / canvas.width);
   const sheet = document.createElement('canvas');
   sheet.width = cols * cellW;
@@ -105,10 +108,11 @@ export function drawSheet({ canvas, render, times, cols = 3, rows = 2, cellW = 9
   const g = sheet.getContext('2d');
   g.fillStyle = '#000';
   g.fillRect(0, 0, sheet.width, sheet.height);
-  times.slice(0, cols * rows).forEach((t, i) => {
+  for (const [i, t] of times.slice(0, cols * rows).entries()) {
+    await prepare?.(t);
     render(t);
     g.drawImage(canvas, (i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH);
-  });
+  }
   return sheet;
 }
 
@@ -116,7 +120,7 @@ export function drawSheet({ canvas, render, times, cols = 3, rows = 2, cellW = 9
 export const sheetTimes = (duration, n) => Array.from({ length: n }, (_, i) => Math.round((duration * (i + 0.5) / n) * 100) / 100);
 
 /** Entry point: call once the scene is ready. No-op without ?export=1 or ?still=. */
-export async function runExport({ canvas, render, duration, fps = 30, bitrate = DEFAULT_BITRATE, engine, audio }) {
+export async function runExport({ canvas, render, duration, fps = 30, bitrate = DEFAULT_BITRATE, engine, prepare = engine?.prepare, audio }) {
   const params = new URLSearchParams(location.search);
   bitrate = Number(params.get('bitrate')) || bitrate; // ?bitrate=<bits per second> overrides the default (the CLI's --bitrate)
   try {
@@ -125,19 +129,19 @@ export async function runExport({ canvas, render, duration, fps = 30, bitrate = 
       const rows = Number(params.get('rows')) || 2;
       const raw = params.get('sheet');
       const times = raw === 'all' ? sheetTimes(duration, cols * rows) : raw.split(',').map(Number).filter(Number.isFinite);
-      const sheet = drawSheet({ canvas, render, times, cols, rows });
+      const sheet = await drawSheet({ canvas, render, prepare, times, cols, rows });
       const blob = await new Promise(resolve => sheet.toBlob(resolve, 'image/png'));
       await post('/__sheet', blob, 'image/png');
     }
     else if (params.has('still')) {
       const times = params.get('still').split(',').map(Number).filter(Number.isFinite);
-      await stills({ canvas, render, times });
+      await stills({ canvas, render, prepare, times });
     }
     else if (params.has('export')) {
       canvas.width = WIDTH;
       canvas.height = HEIGHT;
       let report = null;
-      const buffer = await encodeMp4({ canvas, render, duration, fps, bitrate, engine, audio, onAudio: (r) => { report = r; } });
+      const buffer = await encodeMp4({ canvas, render, prepare, duration, fps, bitrate, engine, audio, onAudio: (r) => { report = r; } });
       if (report) { await post('/__audio', JSON.stringify(report), 'application/json'); }
       await post('/__export', buffer, 'video/mp4');
     }

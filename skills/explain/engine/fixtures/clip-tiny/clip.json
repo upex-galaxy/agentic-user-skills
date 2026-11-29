@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "clip": "clip-tiny",
+  "url": "http://127.0.0.1/",
+  "viewport": {
+    "w": 160,
+    "h": 100
+  },
+  "dpr": 1,
+  "size": {
+    "w": 160,
+    "h": 100
+  },
+  "duration": 4,
+  "frames": [
+    {
+      "t": 0,
+      "f": "000001.jpg"
+    },
+    {
+      "t": 1,
+      "f": "000002.jpg"
+    },
+    {
+      "t": 2.5,
+      "f": "000003.jpg"
+    },
+    {
+      "t": 3,
+      "f": "000004.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "step",
+      "do": "click",
+      "t": 1.2,
+      "end": 1.6,
+      "rect": {
+        "x": 20,
+        "y": 10,
+        "w": 40,
+        "h": 20
+      },
+      "label": "Go"
+    },
+    {
+      "type": "chapter",
+      "t": 2.5,
+      "id": "c1",
+      "label": "Second"
+    }
+  ]
+}

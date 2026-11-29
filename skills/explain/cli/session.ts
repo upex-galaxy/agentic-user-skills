@@ -5,6 +5,8 @@
 // own URL (?token=); it is never written into the page.
 import type { ChromeHandle } from './chrome.ts';
 import { randomBytes } from 'node:crypto';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { launchChrome } from './chrome.ts';
 
 export const TOKEN_HEADER = 'x-explain-token';
@@ -23,8 +25,34 @@ export interface SessionOptions {
   limits: Record<string, number>
   /** Handle an authenticated POST. Return true when the session is complete; throw to fail it. */
   onPost: (name: string, url: URL, body: ArrayBuffer) => boolean | undefined
+  /** Folder served read-only under GET /assets/ (the explainer's footage/): recorded frames. Absent: /assets/ is a 404. */
+  assetsDir?: string
   /** Injected in tests; defaults to a headless Chrome. */
   launch?: (url: string) => ChromeHandle
+}
+
+const ASSET_TYPES: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
+
+/**
+ * The file under `root` that GET /assets/<rel> names, or null. `rel` is the request path after /assets/, still
+ * percent-encoded. Nothing outside `root` is reachable: a `..` segment (also encoded), an absolute path, a NUL byte or a
+ * symlink that leads out of the folder gives null. Only .jpg, .jpeg and .png files are served.
+ */
+export function assetFile(root: string, rel: string): string | null {
+  let dec: string;
+  try { dec = decodeURIComponent(rel); }
+  catch { return null; }
+  if (dec === '' || dec.includes('\0') || dec.includes('\\') || isAbsolute(dec) || dec.split('/').some(seg => seg === '..' || seg === '.' || seg === '')) { return null; }
+  if (!ASSET_TYPES[extname(dec).toLowerCase()]) { return null; }
+  const base = resolve(root);
+  const file = join(base, dec);
+  if (!file.startsWith(base + sep) || !existsSync(file)) { return null; }
+  try {
+    const real = realpathSync(file);
+    const realBase = realpathSync(base);
+    return real.startsWith(realBase + sep) && statSync(real).isFile() ? real : null;
+  }
+  catch { return null; }
 }
 
 const ERROR_LIMIT = 64 * 1024;
@@ -40,7 +68,7 @@ export interface SessionServer {
   stop: () => Promise<void>
 }
 
-export function startServer(opts: Pick<SessionOptions, 'html' | 'query' | 'limits' | 'onPost'>): SessionServer {
+export function startServer(opts: Pick<SessionOptions, 'html' | 'query' | 'limits' | 'onPost' | 'assetsDir'>): SessionServer {
   const token = randomBytes(24).toString('hex');
   const limits: Record<string, number> = { __error: ERROR_LIMIT, ...opts.limits };
   let resolve!: () => void;
@@ -61,6 +89,10 @@ export function startServer(opts: Pick<SessionOptions, 'html' | 'query' | 'limit
       if (req.headers.get('host') !== host) { return new Response('forbidden', { status: 403 }); }
       if (req.method === 'GET') {
         if (url.pathname === '/' && url.searchParams.get('token') === token) { return new Response(opts.html, { headers: { 'content-type': 'text/html; charset=utf-8' } }); }
+        if (url.pathname.startsWith('/assets/') && opts.assetsDir) {
+          const file = assetFile(opts.assetsDir, url.pathname.slice('/assets/'.length));
+          if (file) { return new Response(Bun.file(file), { headers: { 'content-type': ASSET_TYPES[extname(file).toLowerCase()], 'cache-control': 'no-store' } }); }
+        }
         return new Response('not found', { status: 404 });
       }
       if (req.method !== 'POST') { return new Response('method not allowed', { status: 405 }); }

@@ -23,6 +23,8 @@ export interface BuildOptions {
   audio?: PageAudio
   /** Hash of the audio settings and clip contents (part of the freshness key). */
   audioHash?: string
+  /** The folder of recorded footage (<name>/clip.json + frames/); default: footage/ next to the scene. */
+  footageDir?: string
 }
 
 export interface BuildResult {
@@ -64,20 +66,43 @@ export function insideSkillDir(p: string): boolean {
 function filesUnder(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
-    return e.isDirectory() ? filesUnder(p) : /\.test\.ts$/.test(e.name) ? [] : [p];
+    // Test fixtures (engine/fixtures) never reach a page: they stay out of the freshness key too.
+    if (e.isDirectory()) { return e.name === 'fixtures' ? [] : filesUnder(p); }
+    return /\.test\.ts$/.test(e.name) ? [] : [p];
   }).sort();
 }
+
+/** The clip.json of every clip under `dir` (<dir>/<clip>/clip.json), by clip id, sorted by id. Empty without a footage folder. */
+export function readClips(dir: string): Record<string, unknown> {
+  if (!existsSync(dir)) { return {}; }
+  const out: Record<string, unknown> = {};
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const file = join(dir, e.name, 'clip.json');
+    if (!e.isDirectory() || !existsSync(file)) { continue; }
+    try { out[e.name] = JSON.parse(readFileSync(file, 'utf8')); }
+    catch (err) { throw new Error(`footage/${e.name}/clip.json is not valid JSON: ${err instanceof Error ? err.message : String(err)}`, { cause: err }); }
+  }
+  return out;
+}
+
+/** The page's footage data as an inert JSON script block (`<` escaped so no payload can close the element); '' without clips. */
+export const assetsBlock = (clips: Record<string, unknown>) => (Object.keys(clips).length
+  ? `<script type="application/json" id="explain-assets">${JSON.stringify({ clips }).replace(/</g, '\\u003c')}</script>\n`
+  : '');
 
 /**
  * Freshness key of a build: the scene's path and content, the preset name and every file of its folder, and every
  * engine, vendor and build file. A page whose embedded key differs is rebuilt, whatever the mtimes say.
  */
-export function buildHash(scenePath: string, preset: string, audioHash = ''): string {
+export function buildHash(scenePath: string, preset: string, audioHash = '', footageDir = join(dirname(resolve(scenePath)), 'footage')): string {
   const h = createHash('sha256');
   const scene = resolve(scenePath);
   h.update(`${scene}\0${preset}\0`);
   // The audio settings and the content of every narration clip: a regenerated clip rebuilds the page.
   if (audioHash) { h.update(`audio\0${audioHash}\0`); }
+  // The footage the page embeds: a re-recorded clip (a new clip.json) rebuilds it.
+  const clips = readClips(footageDir);
+  if (Object.keys(clips).length) { h.update(`footage\0${JSON.stringify(clips)}\0`); }
   for (const f of [scene, fileURLToPath(import.meta.url), ...presetFiles(findPreset(preset)), ...filesUnder(ENGINE_DIR), ...filesUnder(VENDOR_DIR)]) {
     h.update(f);
     h.update('\0');
@@ -138,7 +163,7 @@ ${audio}<script>${escapeScript(rough)}</script>
 }
 
 /** Build the single-file page for `scenePath` in the given preset and write outDir/index.html. */
-export async function buildPage({ scenePath, preset, outDir, audio, audioHash = '' }: BuildOptions): Promise<BuildResult> {
+export async function buildPage({ scenePath, preset, outDir, audio, audioHash = '', footageDir = join(dirname(resolve(scenePath)), 'footage') }: BuildOptions): Promise<BuildResult> {
   const info = findPreset(preset);
   const resolved = await loadPreset(info);
   const scene = resolve(scenePath);
@@ -167,7 +192,7 @@ export async function buildPage({ scenePath, preset, outDir, audio, audioHash = 
   if (!built.success) { throw new Error(`Bundle failed:\n${built.logs.map(l => String(l)).join('\n')}`); }
   const bundle = await built.outputs[0].text();
 
-  const html = pageHtml(title, buildHash(scene, preset, audioHash), fontCss(info, resolved.faces), ROUGH_NOTICE + readFileSync(join(VENDOR_DIR, 'rough.min.js'), 'utf8'), bundle, audioBlock(audio));
+  const html = pageHtml(title, buildHash(scene, preset, audioHash, footageDir), fontCss(info, resolved.faces), ROUGH_NOTICE + readFileSync(join(VENDOR_DIR, 'rough.min.js'), 'utf8'), bundle, audioBlock(audio) + assetsBlock(readClips(footageDir)));
   mkdirSync(outDir, { recursive: true });
   const indexHtml = join(resolve(outDir), 'index.html');
   writeFileSync(indexHtml, html);
