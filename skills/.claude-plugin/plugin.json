@@ -11,7 +11,19 @@
   "repository": "https://github.com/upex-galaxy/agentic-user-skills",
   "license": "MIT",
   "skills": [
+    "./blast-radius",
+    "./diagnosing-bugs",
+    "./domain-modeling",
     "./grill-me",
-    "./grilling"
+    "./grill-with-docs",
+    "./grilling",
+    "./humanizer",
+    "./research",
+    "./retro",
+    "./teach",
+    "./technical-writing",
+    "./to-questionnaire",
+    "./wait-what",
+    "./writing-for-agents"
   ]
 }
