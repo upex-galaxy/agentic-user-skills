@@ -66,13 +66,19 @@ describe('pending items confirmation', () => {
       confirmDialog: { showModal: () => {} },
     });
     requestSend();
-    return confirmBody.textContent.split(' no answer')[0];
+    return confirmBody.textContent;
   }
+  const opening = (answered: number, total: number): string => ask(answered, total).split(' no answer')[0];
 
   it('agrees the noun with the total and the verb with the pending count', () => {
-    expect(ask(1, 2)).toBe('1 of 2 items has');
-    expect(ask(0, 2)).toBe('2 of 2 items have');
-    expect(ask(0, 1)).toBe('1 of 1 item has');
+    expect(opening(1, 2)).toBe('1 of 2 items has');
+    expect(opening(0, 2)).toBe('2 of 2 items have');
+    expect(opening(0, 1)).toBe('1 of 1 item has');
+  });
+
+  it('keeps the rest of the message in the number of the pending items', () => {
+    expect(ask(1, 2)).toEndWith(' yet. It will go back as "pending". Use "Copy JSON" anyway, or review it first?');
+    expect(ask(0, 2)).toEndWith(' yet. They will go back as "pending". Use "Copy JSON" anyway, or review them first?');
   });
 });
 

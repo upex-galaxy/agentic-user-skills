@@ -3426,7 +3426,8 @@
     // The noun follows the total ("1 of 2 items"), the verb the pending count.
     const noun = `${stats.total === 1 ? 'item' : 'items'} ${pending === 1 ? 'has' : 'have'}`;
     const action = canSubmit ? `"${spec.submitLabel}"` : '"Copy JSON"';
-    const message = `${pending} of ${stats.total} ${noun} no answer yet. They will go back as "pending". Use ${action} anyway, or review them first?`;
+    const subject = pending === 1 ? 'It' : 'They';
+    const message = `${pending} of ${stats.total} ${noun} no answer yet. ${subject} will go back as "pending". Use ${action} anyway, or review ${pending === 1 ? 'it' : 'them'} first?`;
     if (!confirmDialog || typeof confirmDialog.showModal !== 'function') {
       if (window.confirm(message)) {
         performSend();
