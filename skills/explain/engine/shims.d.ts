@@ -9,6 +9,7 @@ declare module '*/layout.js';
 declare module '*/text.js';
 declare module '*/qa.js';
 declare module '*/assets.js';
+declare module '*/pieces/demo.js';
 declare module '*/player.js';
 declare module '*/index.js';
 declare module '*/hologram.js';

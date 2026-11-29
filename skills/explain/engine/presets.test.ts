@@ -3,11 +3,12 @@ import { describe, expect, test } from 'bun:test';
 import hologramFactory from '../presets/hologram/preset.js';
 import posterFactory from '../presets/poster/preset.js';
 import sketchFactory from '../presets/sketch/preset.js';
+import studioFactory from '../presets/studio/preset.js';
 import { soundProblems, synth } from './audio.js';
 import { definePreset } from './preset.js';
 import { makeStubCtx } from './stub-ctx.ts';
 
-const FACTORIES: Record<string, unknown> = { sketch: sketchFactory, hologram: hologramFactory, poster: posterFactory };
+const FACTORIES: Record<string, unknown> = { sketch: sketchFactory, hologram: hologramFactory, poster: posterFactory, studio: studioFactory };
 const NAMES = Object.keys(FACTORIES);
 
 /** The Rough.js canvas API the sketch preset calls, recording into the ctx log. */
@@ -125,7 +126,7 @@ describe.each(NAMES)('preset %s', (name) => {
     for (const k of ['comment', 'string', 'keyword', 'number', 'type', 'fn', 'plain']) { expect(p.palette.syntax[k]).toBeDefined(); }
     for (const k of ['nodePx', 'labelPx', 'codePx', 'minPx', 'lw', 'pad', 'radius', 'fillAlpha']) { expect(typeof p.defaults[k]).toBe('number'); }
     for (const k of ['sweep', 'glitch', 'flash', 'ring', 'edge']) { expect(typeof p.transitions[k]).toBe('function'); }
-    expect(p.export.bitrate).toBe(name === 'sketch' ? 4e6 : 2e6);
+    expect(p.export.bitrate).toBe(name === 'sketch' ? 4e6 : name === 'studio' ? 10e6 : 2e6);
   });
 
   test('every renderer honors every option without throwing and restores the ctx', () => {
