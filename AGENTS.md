@@ -123,7 +123,8 @@ to `skills/<name>` here, so editing a skill at user level edits this repo.
   `"./<name>"` line each. Publish instruction-only skills (no `cli/`, no symlinks). A push to `main`
   publishes: leave `version` out of that manifest and its marketplace entry. Keep the list in
   `plugin.json` and the root at `skills/`: a claude.ai marketplace sync was reported to ignore the
-  entry's `skills` array and to drop symlinks, and a root above `skills/` loads every skill.
+  entry's `skills` array and to drop symlinks. A `plugin.json` at a root above `skills/` loads
+  every skill, listed or not.
   `scripts/plugin-skills.test.ts` guards this.
 
 ---
