@@ -1,6 +1,9 @@
 ---
 name: playwright-profiles
 description: "Use with `playwright-cli` when browser authentication must persist across runs. Distinguishes the CLI working directory, named browser session and on-disk browser profile; guides authorized account isolation, human login, headed/headless use and safe worker handoffs without exposing cookies or credentials."
+license: MIT
+metadata:
+  author: UPEX Galaxy
 ---
 
 # Persistent browser profiles with `playwright-cli`
