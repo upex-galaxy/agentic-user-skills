@@ -437,7 +437,7 @@ h4,.h4{font-size:22px;line-height:1.3;font-weight:600;margin:0 0 8px}
     <p class="lede mt-m">Watches something until it changes and wakes the session when it does, at zero model tokens while waiting.</p>
     <div class="row wrap mt-l" style="gap:12px">
       <span class="pill pill-accent">UPEX Galaxy · MIT</span>
-      <span class="chip"><span class="dot" style="background:var(--warn)"></span>Bash watcher; a watch ends only when you say so</span>
+      <span class="chip"><span class="dot" style="background:var(--warn)"></span>Bash watcher; a watch ends when you say so, or when its PR does</span>
       <span class="chip"><span class="dot" style="background:var(--good)"></span><span class="mono" style="font-size:15px">bunx skills add upex-galaxy/agentic-user-skills --skill wake-on -g</span></span>
     </div>
     <div class="notes">Source: SKILL.md (frontmatter and introduction), LICENSE.</div>
@@ -457,7 +457,7 @@ h4,.h4{font-size:22px;line-height:1.3;font-weight:600;margin:0 0 8px}
     <p class="kicker">How it works · 3 of 6</p>
     <h2 class="h2">A watcher and a <span class="grad">wake</span></h2>
     <div class="grid g3 mt-m" style="gap:20px;align-items:stretch">
-      <div class="card card-accent"><p class="lbl">Watcher</p><p class="small mt-s">A background process that polls until <span class="mono">stop</span>. Each change becomes one line in <span class="mono">events.log</span>.</p></div>
+      <div class="card card-accent"><p class="lbl">Watcher</p><p class="small mt-s">A background process that polls until <span class="mono">stop</span> or a terminal state. Each change becomes one line in <span class="mono">events.log</span>.</p></div>
       <div class="card"><p class="lbl">Wake</p><p class="small mt-s"><span class="mono">wake</span> blocks until the log has unread lines, prints them and exits. The exit wakes the session.</p></div>
       <div class="card"><p class="lbl">No lost events</p><p class="small mt-s">The log remembers what was delivered, so an event written while the session was busy arrives on the next <span class="mono">wake</span>.</p></div>
     </div>
@@ -469,7 +469,7 @@ h4,.h4{font-size:22px;line-height:1.3;font-weight:600;margin:0 0 8px}
     <div class="grid g3 mt-m" style="gap:20px;align-items:stretch">
       <div class="card card-accent"><p class="lbl">1. Start</p><p class="small mt-s"><span class="mono">start &lt;preset&gt; &lt;name&gt; KEY=VAL</span>. Then arm <span class="mono">wake &lt;name&gt;</span> as a background call.</p></div>
       <div class="card"><p class="lbl">2. Handle</p><p class="small mt-s">Read the events, act on them and arm <span class="mono">wake</span> again straight away.</p></div>
-      <div class="card"><p class="lbl">3. Stop</p><p class="small mt-s"><span class="mono">stop &lt;name&gt;</span> only when the user says the watch is no longer needed. <span class="mono">status</span> and <span class="mono">log</span> show its health and events.</p></div>
+      <div class="card"><p class="lbl">3. Stop</p><p class="small mt-s"><span class="mono">stop &lt;name&gt;</span> when the user says the watch is no longer needed. A PR watcher also stops itself, after one last notice, when the PR is merged or closed. <span class="mono">status</span> and <span class="mono">log</span> show its health and events.</p></div>
     </div>
     <div class="notes">Source: SKILL.md (The loop, command table).</div>
   </section>

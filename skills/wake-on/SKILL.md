@@ -1,6 +1,6 @@
 ---
 name: wake-on
-description: Watch something until a condition changes and wake the session when it does, at zero model tokens while waiting. Use this whenever the user wants to be told when something happens without polling by hand or spending tokens, even if they never say "watch" or "sentinel". Typical asks are waiting for a PR approval or review comment, a CI run to finish, a ticket status to change, a Playwright or CLI output to change, a file or endpoint to change. Spanish triggers include "centinela", "avísame cuando", "espera hasta que", "quédate escuchando", "vigila el PR", "despiértame cuando". A watcher keeps running through any number of events and only ends when the user says so.
+description: Watch something until a condition changes and wake the session when it does, at zero model tokens while waiting. Use this whenever the user wants to be told when something happens without polling by hand or spending tokens, even if they never say "watch" or "sentinel". Typical asks are waiting for a PR approval or review comment, a CI run to finish, a ticket status to change, a Playwright or CLI output to change, a file or endpoint to change. Spanish triggers include "centinela", "avísame cuando", "espera hasta que", "quédate escuchando", "vigila el PR", "despiértame cuando". A watcher keeps running through any number of events and ends when the user says so, or by itself when a PR it watches is merged or closed.
 license: MIT
 metadata:
   author: UPEX Galaxy
@@ -13,7 +13,7 @@ it runs. Each change becomes one line in an event log. A second command, `wake`,
 unread lines, prints them and exits. The exit is what wakes the session.
 
 Two processes, because one is not enough. If the watcher itself exited on the first event, anything that
-happened between that wake-up and the next arm would be lost. Here the watcher never exits on an event, and
+happened between that wake-up and the next arm would be lost. Here the watcher never exits on an ordinary event, and
 the log remembers what `wake` has already delivered, so an event written while the session was busy is
 handed over on the next `wake`.
 
@@ -22,7 +22,7 @@ handed over on the next `wake`.
 | Term | Meaning |
 |---|---|
 | watch | one named thing being observed, for example `pr-42` |
-| watcher | the background process that polls until `stop` |
+| watcher | the background process that polls until `stop`, or until its preset reports a terminal state |
 | preset | a small file that says what to read and how to describe a change |
 | event log | `events.log`, one line per change, kept per watch |
 | wake | the blocking command that returns the unread events |
@@ -44,8 +44,11 @@ bash $WO wake pr-42
 When it returns, read the events, act on them, and **arm `wake` again straight away**. A watch that nobody
 waits on still records events, so a late re-arm loses nothing, but an unarmed wake means nobody is told.
 
-Stop only when the user says the watch is no longer needed, or the thing being watched is truly finished
-and the user agrees:
+A watcher runs through any number of events until the user stops it. The one exception is a PR watcher: when
+the PR is merged or closed it writes a last `WATCH ENDED` event (so `wake` wakes the session once more and says
+which of the two happened) and stops itself. A later `wake` or `start` on that name reports it as ended, so
+a PR that is reopened needs a new name. Stop
+by hand when the user says the watch is no longer needed:
 
 ```bash
 bash $WO stop pr-42
@@ -53,11 +56,11 @@ bash $WO stop pr-42
 
 | Command | Use |
 |---|---|
-| `start <preset> <name> [KEY=VAL ...]` | create a watch. If the name exists and its watcher died, it restarts with the saved parameters and reports what changed while it was down |
+| `start <preset> <name> [KEY=VAL ...]` | create a watch. If the name exists and its watcher died, it restarts with the saved parameters and reports what changed while it was down. On an ended watch it starts nothing and says whether events are unread |
 | `wake <name> [name ...]` | block until any listed watch has new events. Several names share one wake |
-| `status [name ...]` | is the watcher alive, how long since its last poll, events logged versus consumed |
+| `status [name ...]` | is the watcher alive or ended, how long since its last poll, events logged versus consumed |
 | `log <name> [n]` | read recent events without consuming them |
-| `stop <name>` | the only way a watch ends |
+| `stop <name>` | ends a watch by hand. A preset can also end its own watch on a terminal state (`pr-review`: merged or closed) |
 
 ## Why it cannot go quiet by accident
 
@@ -76,7 +79,7 @@ still be running and its events are waiting in the log.
 
 | Preset | Watches | Parameters |
 |---|---|---|
-| `pr-review` | reviews, inline and plain comments (and their edits), PR state and review decision, from anyone except the author and bots | `REPO`, `PR`, optional `SELF`, `INTERVAL` (120) |
+| `pr-review` | reviews, inline and plain comments (and their edits), PR state and review decision, from anyone except the PR author, any `IGNORE` logins and bots (whole logins, any case). Ends itself when the PR is merged or closed | `REPO`, `PR`, optional `IGNORE` (comma list), `INTERVAL` (120) |
 | `gh-run` | a GitHub Actions run and each of its jobs, every status or conclusion change | `REPO`, `RUN`, optional `INTERVAL` (60) |
 | `command` | anything a shell command prints. A line that appears or disappears is an event | `CMD`, optional `INTERVAL` (120) |
 
@@ -107,6 +110,7 @@ A preset is one file in `presets/<name>.sh`, sourced by the engine. Define:
 | `PRESET_SUMMARY`, `PRESET_PARAMS` | yes | text shown by `presets` |
 | `preset_init` | yes | validate parameters, set defaults, return non-zero to refuse |
 | `preset_snapshot` | yes | print the current state, one fact per line, exit non-zero if the read failed |
+| `preset_terminal` | no | read the snapshot on stdin; exit 0 and print a reason when the thing can no longer change. The engine then emits `WATCH ENDED: <reason>` as the last event and stops the watcher |
 | `preset_describe` | no | read `$WAKE_ADDED` and `$WAKE_REMOVED` (newline lists) and call `emit "text"` once per event. The default emits `ADDED` / `REMOVED` lines |
 
 Rules that came from real failures:
@@ -131,8 +135,9 @@ makes it the right home for a pattern that repeats and the wrong home for a one-
   `WAKE_ON_TEST_DROP=1`, adding it to the preset table above and committing it.
 - **Keep presets generic.** No project paths, ticket ids or hostnames inside a preset. They arrive as parameters.
   A preset that only makes sense in one repo is a probe, so it stays in that repo.
-- **A running watch keeps the preset it started with.** The watcher loads its preset once, so an edit reaches a
-  watch the next time that watch starts, not while it runs. Test an edited preset on a new watch name first.
+- **A running watch keeps the engine and preset it started with.** The watcher loads them once, so an edit
+  reaches a watch the next time that watch starts, not while it runs: `stop`, then `start` the same name. Test
+  an edited preset on a new watch name first.
 - **Every change to this skill is a git commit in its source repository,** so a bad edit can be undone. Edit
   the source, because reinstalling overwrites an installed copy. Check `git log -- presets/<name>.sh` before
   changing a preset, stage the specific files you touched, and write a message that says what changed and why.
