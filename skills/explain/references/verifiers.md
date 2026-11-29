@@ -4,7 +4,7 @@ No release demo reaches a person before it passes this gate. The gate has two pa
 
 ## Material
 
-`review <dir>` reads the exported MP4 and writes `<dir>/review/`:
+`review <dir>` renders the frames from the built page (`--from-mp4` cuts them from the exported MP4 with ffmpeg instead, encoder artefacts included) and writes `<dir>/review/`:
 
 | File | What it holds |
 |---|---|

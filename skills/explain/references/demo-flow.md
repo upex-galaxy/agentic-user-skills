@@ -47,7 +47,7 @@ One JSON file per criterion, `{ "steps": [...], "headersEnv"?: {...}, "storage"?
 | `scroll` | `y` or `target` | |
 | `waitFor` | `target`, `text`, `url`, `idle: true` or `ms`; `timeout`; `keep` | a wait: the montage compresses it unless `keep: true` |
 | `chapter` | `id`, `label` | the start of the criterion |
-| `proof` | `target`, `label` | the moment and the place that prove the criterion: the montage zooms there and stamps it |
+| `proof` | `target`, `label`; `exact: false` to allow a partial text match | the moment and the place that prove the criterion: the montage zooms there and stamps it. A proof's `text`, `label`, `name` and `placeholder` match the whole trimmed text, case-sensitive, so "Inscrito" never passes on "No inscrito" |
 | `backstage`, `backstage-end` | `id`, `what` | the window the montage blurs to draw the backstage diagram |
 | `pause` | `ms` | a held moment, so the result can be read |
 
@@ -55,10 +55,12 @@ One JSON file per criterion, `{ "steps": [...], "headersEnv"?: {...}, "storage"?
 
 A `target` has exactly one locator: `testid`, `role` (with `name`), `text` (`exact`), `label`, `placeholder` or `css`, plus an optional `nth`. Prefer `testid`, then `role` with `name`. To find them, open the preview with `playwright-cli` (`snapshot`, `generate-locator`) before writing the flow.
 
-A value typed from `valueEnv`/`textEnv` or into a password field is stored as `••••••`; the frames still show what the page shows, so type secrets only into password fields. A login that needs OAuth, a magic link or 2FA uses a `storage` file (Playwright storageState) saved once by a person with the `playwright-profiles` skill.
+A value typed from `valueEnv`/`textEnv` or into a password field is stored as `••••••`, and so is every cookie and localStorage value of the flow's `storage` file. The frames still show what the page shows: `valueEnv`/`textEnv` into a field that is not `type=password` fails the step unless it sets `visibleSecret: true`. A login that needs OAuth, a magic link or 2FA uses a `storage` file (Playwright storageState) saved once by a person with the `playwright-profiles` skill.
 
 ## Clips
 
 `record` writes `<dir>/footage/<clip>/clip.json` and `frames/*.jpg`: the screencast as JPEG frames at the viewport times dpr (2880 x 1800 by default), at most 30 per second and only when the page changes, with every step, wait, chapter, proof, backstage window, navigation and app error in `events` (clip seconds, CSS pixels). A clip weighs about 7 MB per second of motion.
 
-A failing step stops the recording, names the step (`step 4 (click testid=enroll-button): timed out ...`), saves `<dir>/footage/<clip>.fail.png` and leaves no partial clip. Console errors, exceptions and HTTP 5xx answers during a recording are `error` events: `demo` lists them as warnings, and they go to the owner. A demo never hides a failing app.
+`clip.json` also records `flowHash` (the flow file's bytes), `baseUrl`, `recordedAt` and `storage` (the saved-state file it started from). Starting a recording deletes the clip's old folder and its `.fail.png`, so a failed run never leaves an old clip behind. A file: URL is stored as its last two path parts, never the machine's folders.
+
+A failing step stops the recording, names the step (`step 4 (click testid=enroll-button): timed out ...`), saves `<dir>/footage/<clip>.fail.png` and leaves no partial clip. Console errors, exceptions and every HTTP answer of 400 or more during a recording are `error` events (with `status`). A demo never hides a failing app: exceptions, console errors and 5xx make `demo` fail; `--allow-app-errors` lets it go on and marks that criterion "Revisar" instead of "Cumple"; 4xx answers are listed in `evidence.md` as warnings.
