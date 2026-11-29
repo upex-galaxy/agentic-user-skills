@@ -744,7 +744,7 @@ ${cards}
       <h2 class="mkd-confirm__title" id="mkd-confirm-title">Some items are still pending</h2>
       <p class="mkd-confirm__body" id="mkd-confirm-body"></p>
       <form method="dialog" class="mkd-confirm__actions">
-        <button type="submit" class="mkd-btn" value="send" id="mkd-confirm-send">Send anyway</button>
+        <button type="submit" class="mkd-btn" value="send" id="mkd-confirm-send">${mode === 'copy' ? 'Copy JSON anyway' : 'Send anyway'}</button>
         <button type="submit" class="mkd-btn mkd-btn--primary" value="review" autofocus>Review pending</button>
       </form>
     </dialog>

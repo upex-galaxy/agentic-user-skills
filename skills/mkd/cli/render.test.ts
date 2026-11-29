@@ -58,6 +58,16 @@ describe('render: artifact mode', () => {
   });
 });
 
+describe('pending confirmation button', () => {
+  const button = (label: string) => `value="send" id="mkd-confirm-send">${label}</button>`;
+
+  it('names the action the message names: copy in copy mode, send elsewhere', () => {
+    expect(render(spec, { mode: 'copy' })).toContain(button('Copy JSON anyway'));
+    expect(render(spec, { mode: 'wait', submitToken: 't' })).toContain(button('Send anyway'));
+    expect(render(spec, { mode: 'artifact' })).toContain(button('Send anyway'));
+  });
+});
+
 describe('app.js: wake hint after Send', () => {
   const hint = 'If Claude does not answer within a minute, type "listo" in the chat: your answers are saved.';
 
@@ -130,13 +140,14 @@ describe('render: copy and wait modes are unchanged', () => {
   // Re-pinned for the full-viewport media viewer (bar with zoom tools and
   // Original link, prev/next, caption and Choose-option foot), the large
   // option previews CSS, and the V key in the intro legend.
+  // Copy mode re-pinned: its confirmation button reads "Copy JSON anyway".
   // Update these only for an intentional change to the copy/wait markup.
   const shellHash = (html: string): string =>
     createHash('sha256').update(html.replace(APP_JS, () => '<app.js>')).digest('hex');
 
   it('copy mode', () => {
     expect(shellHash(render(spec, { mode: 'copy' })))
-      .toBe('59283e77730e6615969a495e6ab6355c13200f0ed2774bc87fd8b2c824f9270a');
+      .toBe('7521c9bf7b6c0dd4e17a75b0cfa968b8a2b25adc82af16d03565979ba1fb9c88');
   });
 
   it('wait mode', () => {

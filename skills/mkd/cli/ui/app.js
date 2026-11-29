@@ -3442,9 +3442,9 @@
   }
 
   /**
-   * "Send anyway" sends inside the click itself: copy mode writes to the
-   * clipboard, and WebKit only allows that within the user gesture, which a
-   * later `close` event no longer carries.
+   * "Send anyway" ("Copy JSON anyway" in copy mode) sends inside the click
+   * itself: copy mode writes to the clipboard, and WebKit only allows that
+   * within the user gesture, which a later `close` event no longer carries.
    */
   function onConfirmSend(event) {
     event.preventDefault();
