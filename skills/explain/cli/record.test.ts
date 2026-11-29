@@ -1,11 +1,11 @@
 import type { CdpParams } from './cdp.ts';
 import type { Flow, RecordResult } from './record.ts';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, recordClip, recordCommand, resolveUrl } from './record.ts';
+import { describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, resolveUrl } from './record.ts';
 
 const EXAMPLE = join(import.meta.dir, '..', 'examples', 'release-demo');
 const APP = join(EXAMPLE, 'app');
@@ -66,6 +66,12 @@ describe('flow validation', () => {
     expect(parseFlow({ steps: [{ do: 'pause', ms: 1 }], headersEnv: { 'x-a': 'TOKEN' } }).headersEnv).toEqual({ 'x-a': 'TOKEN' });
   });
 
+  test('publicUrl keeps a file: URL to its last two parts and drops queries and fragments', () => {
+    expect(publicUrl('file:///home/someone/projects/demo/app/login.html')).toBe('file:///app/login.html');
+    expect(publicUrl('file:///C:/work/app/index.html?x=1')).toBe('file:///app/index.html');
+    expect(publicUrl('https://preview.example.com/cursos/1?token=abc#x')).toBe('https://preview.example.com/cursos/1');
+  });
+
   test('helpers: target text, URL resolution, JPEG size', () => {
     expect(describeTarget({ role: 'button', name: 'Entrar', nth: 1 })).toBe('role=button name="Entrar" #1');
     expect(resolveUrl('a.html', 'file:///x/app/')).toBe('file:///x/app/a.html');
@@ -98,7 +104,11 @@ describe('record the example app (real Chrome)', () => {
     test('clip.json has the documented shape', () => {
       expect(clip.version).toBe(1);
       expect(clip.clip).toBe('ac2');
-      expect(clip.url).toBe(`file://${APP}/courses.html`);
+      expect(clip.url).toBe('file:///app/courses.html');
+      // The machine's folders never reach a clip: the repo is public and clips become fixtures.
+      const text = readFileSync(join(dir, 'footage', 'ac2', 'clip.json'), 'utf8');
+      expect(text).not.toContain(APP);
+      expect(text).not.toContain(homedir());
       expect(clip.viewport).toEqual({ w: 1440, h: 900 });
       expect(clip.dpr).toBe(2);
       expect(clip.size).toEqual({ w: 2880, h: 1800 });

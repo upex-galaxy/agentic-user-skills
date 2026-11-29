@@ -1,7 +1,7 @@
 {
   "version": 1,
   "clip": "ac2",
-  "url": "file:///Users/ely/Desktop/projects/boilerplates/agentic-user-skills-worktrees/explain-release-demo/skills/explain/examples/release-demo/app/courses.html",
+  "url": "file:///app/courses.html",
   "viewport": {
     "w": 1440,
     "h": 900
@@ -519,7 +519,7 @@
     {
       "type": "nav",
       "t": 0.031,
-      "url": "file:///Users/ely/Desktop/projects/boilerplates/agentic-user-skills-worktrees/explain-release-demo/skills/explain/examples/release-demo/app/courses.html"
+      "url": "file:///app/courses.html"
     },
     {
       "type": "step",
@@ -541,7 +541,7 @@
     {
       "type": "nav",
       "t": 0.491,
-      "url": "file:///Users/ely/Desktop/projects/boilerplates/agentic-user-skills-worktrees/explain-release-demo/skills/explain/examples/release-demo/app/course.html"
+      "url": "file:///app/course.html"
     },
     {
       "type": "step",

@@ -270,11 +270,14 @@ export function normalizeBase(base: string | undefined): string | undefined {
   return existsSync(abs) && statSync(abs).isDirectory() && !href.endsWith('/') ? `${href}/` : href;
 }
 
-/** Origin and path only: a query string or a fragment can carry a token. */
-function publicUrl(url: string): string {
+/**
+ * Origin and path only: a query string or a fragment can carry a token. A file: URL keeps only its last two path parts
+ * (file:///app/login.html), so a clip never records the folder layout of the machine it was made on.
+ */
+export function publicUrl(url: string): string {
   try {
     const u = new URL(url);
-    if (u.protocol === 'file:') { return `file://${u.pathname}`; }
+    if (u.protocol === 'file:') { return `file:///${u.pathname.split('/').filter(Boolean).slice(-2).join('/')}`; }
     if (u.protocol === 'http:' || u.protocol === 'https:') { return `${u.origin}${u.pathname}`; }
     return u.protocol === 'about:' ? url : `${u.protocol}…`;
   }
