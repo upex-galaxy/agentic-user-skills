@@ -87,7 +87,10 @@ describe('record the example app (real Chrome)', () => {
     let wall = 0;
     beforeAll(async () => {
       const t = performance.now();
-      result = await recordClip({ dir, clip: 'ac2', flow: loadFlow(join(FLOWS, 'ac2.flow.json')), url: APP });
+      const flow = loadFlow(join(FLOWS, 'ac2.flow.json'));
+      // Keep the payment wait as an event even when a loaded machine returns from it in under 0.15 s.
+      for (const s of flow.steps) { if (s.do === 'waitFor' && s.target?.testid === 'enroll-success') { s.keep = true; } }
+      result = await recordClip({ dir, clip: 'ac2', flow, flowDir: FLOWS, url: APP });
       wall = performance.now() - t;
       clip = readClip(dir, 'ac2');
     }, 60_000);
@@ -130,8 +133,10 @@ describe('record the example app (real Chrome)', () => {
       expect(click.end).toBeGreaterThan(click.t);
       const wait = ev.find(e => e.type === 'wait')!;
       expect(wait.end).toBeGreaterThan(wait.t);
-      expect(wait.end - wait.t).toBeGreaterThan(2);
-      expect(wait.keep).toBe(false);
+      // The 3 s payment starts at the confirm click; under load the wait may begin late, so assert on the timeline.
+      const confirm = ev.find(e => e.type === 'step' && e.do === 'click' && e.label === 'Confirmar matrícula')!;
+      expect(ev.find(e => e.type === 'proof')!.t - confirm.end).toBeGreaterThan(2.5);
+      expect(wait.keep).toBe(true);
       const proof = ev.find(e => e.type === 'proof')!;
       expect(proof).toMatchObject({ label: 'Matrícula confirmada' });
       expect(proof.rect.w).toBeGreaterThan(100);

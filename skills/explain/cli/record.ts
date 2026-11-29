@@ -565,7 +565,11 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     const events: CdpParams[] = [];
     const frames: { t: number, f: string }[] = [];
     let bytes = 0;
-    let size: { w: number, h: number } | undefined;
+    const want = { w: Math.round(width * dpr), h: Math.round(height * dpr) };
+    const size = want;
+    let wrongSize = 0;
+    const sizesSeen = new Map<string, number>();
+    const seen = () => [...sizesSeen].map(([s, n]) => `${s} x${n}`).join(', ') || 'none';
     let t0: number | undefined;
     let lastT = -1;
     let pending: { rel: number, buf: Buffer } | undefined;
@@ -590,9 +594,13 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       void c.send('Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {});
       const ts = Number(p.metadata?.timestamp);
       const buf = Buffer.from(p.data as string, 'base64');
+      // A frame from an unpinned viewport (another size) would break the clip's geometry: drop it.
+      const got = jpegSize(buf);
+      const key = got ? `${got.w}x${got.h}` : 'not-jpeg';
+      sizesSeen.set(key, (sizesSeen.get(key) ?? 0) + 1);
+      if (!got || got.w !== want.w || got.h !== want.h) { wrongSize++; return; }
       if (t0 === undefined) {
         t0 = ts;
-        size = jpegSize(buf) ?? undefined;
         gotFirst();
       }
       const rel = ts - t0;
@@ -638,15 +646,24 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     await c.send('Page.addScriptToEvaluateOnNewDocument', { source: FINDER });
     await evalPage(c, FINDER);
 
+    // Pin the viewport and prove it before recording: a window-size flag alone can leave a shorter viewport under load.
+    const pinDeadline = Date.now() + 10_000;
+    let metrics = 'no answer';
+    for (let tries = 0; ; tries++) {
+      const vv = (await c.send('Page.getLayoutMetrics')).cssVisualViewport;
+      metrics = vv ? `${vv.clientWidth}x${vv.clientHeight}` : 'no answer';
+      if (vv && Math.round(vv.clientWidth) === width && Math.round(vv.clientHeight) === height) { break; }
+      if (Date.now() > pinDeadline) { throw new Error(`viewport is ${metrics}, expected ${width}x${height} after 10 s (Emulation.setDeviceMetricsOverride did not take effect)`); }
+      if (tries % 10 === 9) { await c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false }); }
+      await sleep(100);
+    }
     await c.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: Math.round(width * dpr), maxHeight: Math.round(height * dpr), everyNthFrame: 1 });
-    if (!await Promise.race([firstFrame.then(() => true), sleep(1500).then(() => false)])) {
+    if (!await Promise.race([firstFrame.then(() => true), sleep(1000).then(() => false)])) {
       // A page that never changed sends nothing: nudge it.
       await evalPage(c, 'document.documentElement.style.background = "#fff"');
-      if (!await Promise.race([firstFrame.then(() => true), sleep(5000).then(() => false)])) { throw new Error('Chrome sent no screencast frames.'); }
-    }
-    const want = { w: Math.round(width * dpr), h: Math.round(height * dpr) };
-    if (!size || size.w !== want.w || size.h !== want.h) {
-      throw new Error(`frames are ${size ? `${size.w}x${size.h}` : 'not JPEG'}, expected ${want.w}x${want.h} (width and height times dpr)`);
+      if (!await Promise.race([firstFrame.then(() => true), sleep(1000).then(() => false)])) {
+        throw new Error(`no frame of ${want.w}x${want.h} within 2 s (frame sizes seen: ${seen()})`);
+      }
     }
 
     // ---- helpers bound to this page ----
@@ -822,6 +839,10 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     stepLabel = '';
 
     await c.send('Page.stopScreencast');
+    // A stray frame or two while the override settles is harmless (it is dropped); many mean the viewport never held.
+    if (wrongSize > 3 && wrongSize / (wrongSize + frames.length) > 0.1) {
+      throw new Error(`${wrongSize} of ${wrongSize + frames.length} frames were not ${want.w}x${want.h} (frame sizes seen: ${seen()})`);
+    }
     await sleep(40);
     flushPending();
     const duration = round(Math.max(T(), lastT), 3);
