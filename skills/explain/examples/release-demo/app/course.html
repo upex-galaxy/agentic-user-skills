@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Curso - Cursa</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-page="course">
+  <header id="app-header"></header>
+  <main class="page">
+    <p class="meta"><a href="courses.html">Cursos</a><span>/</span></p>
+    <h1 data-testid="course-title"></h1>
+    <p class="lead" data-testid="course-blurb"></p>
+    <div class="banner" role="status" data-testid="enroll-success" hidden>
+      <span>Matrícula confirmada</span>
+      <a href="mis-cursos.html" data-testid="go-my-courses">Ir a Mis cursos</a>
+    </div>
+    <div class="detail">
+      <section class="panel">
+        <h2>Contenido del curso</h2>
+        <ol class="lessons" data-testid="course-lessons"></ol>
+      </section>
+      <aside class="panel buy">
+        <span class="price" data-testid="course-price"></span>
+        <span class="meta" data-testid="course-meta"></span>
+        <button class="btn" type="button" data-testid="enroll-button">Matricularme</button>
+      </aside>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

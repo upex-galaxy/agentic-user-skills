@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cursos - Cursa</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-page="courses">
+  <header id="app-header"></header>
+  <main class="page">
+    <h1 data-testid="courses-title">Cursos disponibles</h1>
+    <p class="lead">Elige un curso y empieza hoy.</p>
+    <div style="margin-top: 24px; max-width: 420px">
+      <input class="search" type="search" placeholder="Buscar un curso" aria-label="Buscar un curso" data-testid="course-search">
+    </div>
+    <div class="grid" data-testid="course-grid"></div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

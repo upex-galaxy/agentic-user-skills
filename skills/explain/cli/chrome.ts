@@ -82,6 +82,8 @@ export interface ChromeHandle {
   binary: string
   /** Resolves with the exit code when Chrome exits on its own or is killed. */
   exited: Promise<number>
+  /** The throwaway user-data-dir; Chrome writes DevToolsActivePort in it once the debugging port is open. */
+  profile?: string
   /** The last lines Chrome wrote to stderr. */
   stderrTail: () => string
   /** SIGTERM, then SIGKILL after 3 s; returns within about 5 s whatever Chrome does. */
@@ -104,8 +106,13 @@ function sweepProfiles(root: string): void {
   }
 }
 
+export interface LaunchOptions {
+  /** Extra Chrome arguments, placed after the default ones and before the URL. */
+  args?: string[]
+}
+
 /** Spawn headless Chrome on `url` with a throwaway profile under ~/.explain/chrome-profile. */
-export function launchChrome(url: string, binary = findChrome()): ChromeHandle {
+export function launchChrome(url: string, binary = findChrome(), options: LaunchOptions = {}): ChromeHandle {
   if (!binary) { throw new Error('No Chrome/Chromium found. Install Google Chrome, run `bunx playwright install chromium`, or set EXPLAIN_CHROME to a binary path.'); }
   const root = join(homedir(), '.explain', 'chrome-profile');
   mkdirSync(root, { recursive: true });
@@ -120,6 +127,7 @@ export function launchChrome(url: string, binary = findChrome()): ChromeHandle {
     '--password-store=basic',
     '--autoplay-policy=no-user-gesture-required',
     `--user-data-dir=${profile}`,
+    ...(options.args ?? []),
     url,
   ];
   const proc = Bun.spawn([binary, ...args], { stdout: 'ignore', stderr: 'pipe' });
@@ -140,6 +148,7 @@ export function launchChrome(url: string, binary = findChrome()): ChromeHandle {
   let killing: Promise<void> | undefined;
   return {
     binary,
+    profile,
     exited: proc.exited,
     stderrTail: () => tail.trim().split('\n').slice(-12).join('\n'),
     async kill() {

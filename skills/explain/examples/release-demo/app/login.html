@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión - Cursa</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-page="login">
+  <header id="app-header"></header>
+  <main class="login-wrap">
+    <div class="login-card">
+      <h1>Bienvenida de nuevo</h1>
+      <p class="lead">Inicia sesión para seguir aprendiendo.</p>
+      <form data-testid="login-form" novalidate>
+        <label class="field">Correo electrónico
+          <input name="email" type="email" autocomplete="off" placeholder="tu@correo.com" data-testid="login-email">
+        </label>
+        <label class="field">Contraseña
+          <input name="password" type="password" autocomplete="off" placeholder="Tu contraseña" data-testid="login-password">
+        </label>
+        <p class="error" role="alert" data-testid="login-error" hidden></p>
+        <button class="btn" type="submit" data-testid="login-submit">Iniciar sesión</button>
+      </form>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
