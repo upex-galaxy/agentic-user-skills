@@ -1,10 +1,11 @@
 import type { ClipMeta, Criterion, Demo, VoiceLengths } from './demo.ts';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { checkCoverage, demoCommand, DemoError, evidenceText, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, loadClips, loadDemo, minute, planCriterion, planSceneAt, proofTime, resolveSay, validateDemo } from './demo.ts';
+import { checkCoverage, checkFreshness, demoCommand, DemoError, evidenceText, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, loadClips, loadDemo, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, validateDemo } from './demo.ts';
 import { inspectPage } from './headless.ts';
 import { ensureBuilt, footageDir, resolveTarget } from './index.ts';
 import { recordCommand } from './record.ts';
@@ -29,6 +30,16 @@ function exampleDir(): string {
   writeFileSync(join(d, 'demo.json'), JSON.stringify(demo));
   return d;
 }
+
+/** The freshness fields a recorder writes (the contract), computed independently of the code under test. */
+const fresh = (dir: string, id: string, c: ClipMeta): ClipMeta => ({
+  ...c,
+  flowHash: createHash('sha256').update(readFileSync(join(dir, 'flows', `${id}.flow.json`))).digest('hex').slice(0, 16),
+  // publicUrl keeps the last two parts of a file URL, so a clip never records the machine's folder layout.
+  baseUrl: 'file:///release-demo/app',
+  recordedAt: '2026-11-29T10:00:00.000Z',
+  storage: null,
+});
 
 const base = (over: Record<string, unknown> = {}) => ({
   title: 'Demo de prueba',
@@ -161,12 +172,31 @@ describe('checkCoverage', () => {
     expect(checkCoverage(demo, clips2)).toEqual({ errors: [], warnings: [expect.stringContaining('ac1: the clip has a backstage event but demo.json has no "backstage"')] });
   });
 
-  test('error events become warnings with the clip and the time', () => {
+  test('an exception, a console error or an HTTP 5xx blocks; an HTTP 4xx is a warning; allowing app errors turns the blockers into warnings', () => {
     const clips = fullClips(demo);
-    clips.ac2.events.push({ type: 'error', t: 4.26, kind: 'http', text: 'GET /api 500' }, { type: 'error', t: 5, kind: 'console', text: 'boom' });
-    const { errors, warnings } = checkCoverage(demo, clips);
-    expect(errors).toEqual([]);
-    expect(warnings).toEqual(['ac2: http error at 4.3 s: GET /api 500', 'ac2: console error at 5.0 s: boom']);
+    clips.ac2.events.push(
+      { type: 'error', t: 4.26, kind: 'http', status: 503, text: 'GET /api' },
+      { type: 'error', t: 5, kind: 'console', text: 'boom' },
+      { type: 'error', t: 6, kind: 'exception', text: 'Uncaught TypeError' },
+      { type: 'error', t: 7, kind: 'http', status: 404, text: 'GET /missing' },
+    );
+    const strict = checkCoverage(demo, clips);
+    expect(strict.errors).toHaveLength(3);
+    expect(strict.errors[0]).toContain('ac2: http error (HTTP 503) at 4.3 s: GET /api');
+    expect(strict.errors[1]).toContain('ac2: console error at 5.0 s: boom');
+    expect(strict.errors[2]).toContain('ac2: exception error at 6.0 s: Uncaught TypeError');
+    expect(strict.errors[0]).toContain('--allow-app-errors');
+    expect(strict.warnings).toEqual(['ac2: http error (HTTP 404) at 7.0 s: GET /missing']);
+    const allowed = checkCoverage(demo, clips, { allowAppErrors: true });
+    expect(allowed.errors).toEqual([]);
+    expect(allowed.warnings).toHaveLength(4);
+    expect(allowed.warnings[1]).toContain('[allowed: the verdict says review]');
+    expect([...reviewCriteria(demo, clips)]).toEqual(['ac2']);
+    // A 4xx alone never makes a criterion "review".
+    const only404 = fullClips(demo);
+    only404.ac1.events.push({ type: 'error', t: 2, kind: 'http', status: 401, text: 'GET /me' });
+    expect(checkCoverage(demo, only404).errors).toEqual([]);
+    expect(reviewCriteria(demo, only404).size).toBe(0);
   });
 });
 
@@ -340,7 +370,7 @@ describe('demo command and record --demo', () => {
     const demo = loadDemo(dir);
     for (const [id, c] of Object.entries(fullClips(demo))) {
       mkdirSync(join(dir, 'footage', id), { recursive: true });
-      writeFileSync(join(dir, 'footage', id, 'clip.json'), JSON.stringify(c));
+      writeFileSync(join(dir, 'footage', id, 'clip.json'), JSON.stringify(fresh(dir, id, c)));
     }
     expect(Object.keys(loadClips(dir, demo))).toEqual(['ac1', 'ac2', 'ac3']);
     const out = spyOn(console, 'log').mockImplementation(() => {});
@@ -659,3 +689,192 @@ describe('narration anchors', () => {
     expect(demo.outro?.say).toBeDefined();
   });
 });
+
+describe('freshness: a clip is only evidence for the flow and the app it was recorded from', () => {
+  const folder = (): { dir: string, demo: Demo, clips: Record<string, ClipMeta> } => {
+    const dir = exampleDir();
+    const demo = loadDemo(dir);
+    const clips = Object.fromEntries(Object.entries(fullClips(demo)).map(([id, c]) => [id, fresh(dir, id, c)]));
+    for (const [id, c] of Object.entries(clips)) {
+      mkdirSync(join(dir, 'footage', id), { recursive: true });
+      writeFileSync(join(dir, 'footage', id, 'clip.json'), JSON.stringify(c));
+    }
+    return { dir, demo, clips };
+  };
+  const quiet = () => ({ out: spyOn(console, 'log').mockImplementation(() => {}), err: spyOn(console, 'error').mockImplementation(() => {}) });
+
+  test('fresh clips pass; each kind of staleness is named per criterion', () => {
+    const { dir, demo, clips } = folder();
+    expect(checkFreshness(dir, demo, clips)).toEqual([]);
+    // No flowHash (an older recorder).
+    const { flowHash: _drop, ...noHash } = clips.ac1;
+    expect(checkFreshness(dir, demo, { ...clips, ac1: noHash })).toEqual([expect.stringContaining('ac1: footage/ac1/clip.json has no flowHash')]);
+    // The flow changed after the clip was recorded.
+    const flow = join(dir, 'flows', 'ac2.flow.json');
+    writeFileSync(flow, `${readFileSync(flow, 'utf8')}\n`);
+    expect(checkFreshness(dir, demo, clips)).toEqual([expect.stringContaining('ac2: the flow file flows/ac2.flow.json changed after the clip was recorded')]);
+    // Recorded against another app.
+    const other = { ...clips, ac3: { ...clips.ac3, baseUrl: 'https://staging.example.test/app/' } };
+    expect(checkFreshness(dir, demo, other).at(-1)).toContain('ac3: the clip was recorded against https://staging.example.test/app/ but demo.json points at file://');
+    // No baseUrl at all.
+    const { baseUrl: _b, ...noBase } = clips.ac3;
+    expect(checkFreshness(dir, demo, { ...clips, ac3: noBase }).at(-1)).toContain('ac3: footage/ac3/clip.json has no baseUrl');
+    // A missing clip is the coverage check's error, not a freshness one.
+    expect(checkFreshness(dir, demo, { ...clips, ac1: undefined })).toEqual([expect.stringContaining('ac2: the flow file')]);
+  });
+
+  test('a failed later recording leaves its .fail.png newer than the old clip: the clip is refused', () => {
+    const { dir, demo, clips } = folder();
+    const clipFile = join(dir, 'footage', 'ac2', 'clip.json');
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(clipFile, old, old);
+    writeFileSync(join(dir, 'footage', 'ac2.fail.png'), 'png');
+    expect(checkFreshness(dir, demo, clips)).toEqual([expect.stringContaining('ac2: a later recording failed (footage/ac2.fail.png is newer than the clip)')]);
+    // A .fail.png older than the clip (a failure fixed by a later success) is fine.
+    utimesSync(join(dir, 'footage', 'ac2.fail.png'), new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+    expect(checkFreshness(dir, demo, clips)).toEqual([]);
+  });
+
+  test('demo, demo --evidence and review refuse a stale clip (the reviewer case: the old clip stayed after a failed record)', async () => {
+    const { dir } = folder();
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(join(dir, 'footage', 'ac2', 'clip.json'), old, old);
+    writeFileSync(join(dir, 'footage', 'ac2.fail.png'), 'png');
+    const { out, err } = quiet();
+    try {
+      expect(await demoCommand([dir], {})).toBe(1);
+      expect(String(err.mock.calls.at(-1)?.[0])).toContain('ac2: a later recording failed');
+      expect(existsSync(join(dir, 'scene.js'))).toBe(false);
+      writeFileSync(join(dir, 'scene.js'), '// generated by explain demo: edit freely; demo --force rewrites it\n');
+      expect(await demoCommand([dir], { evidence: true })).toBe(1);
+      expect(existsSync(join(dir, 'evidence.md'))).toBe(false);
+      const { reviewDemo } = await import('./review.ts');
+      expect(await reviewDemo(dir).then(() => '', (e: Error) => e.message)).toContain('ac2: a later recording failed');
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  });
+
+  test('app errors make demo exit 1 naming them; --allow-app-errors writes a scene whose verdict says Revisar', async () => {
+    const { dir, demo, clips } = folder();
+    clips.ac2.events.push({ type: 'error', t: 5, kind: 'console', text: 'boom' }, { type: 'error', t: 6, kind: 'http', status: 404, text: 'GET /x' });
+    writeFileSync(join(dir, 'footage', 'ac2', 'clip.json'), JSON.stringify(clips.ac2));
+    const { out, err } = quiet();
+    try {
+      expect(await demoCommand([dir], {})).toBe(1);
+      const msg = String(err.mock.calls.at(-1)?.[0]);
+      expect(msg).toContain('ac2: console error at 5.0 s: boom');
+      expect(msg).not.toContain('HTTP 404');
+      expect(existsSync(join(dir, 'scene.js'))).toBe(false);
+      expect(await demoCommand([dir], { 'allow-app-errors': true })).toBe(0);
+      const scene = readFileSync(join(dir, 'scene.js'), 'utf8');
+      expect(scene).toContain('"review":"Revisar"');
+      expect(scene).toMatch(/"id":"ac2"[\s\S]*?"review":true/);
+      expect(scene).toMatch(/"id":"ac1"[\s\S]*?"review":false/);
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+    // The generated scene: the review criterion's card and outro row use the warning color and "Revisar".
+    const src = generateScene(demo, clips);
+    const calls = await buildCriterionCalls(src, 'ac2');
+    expect(calls.filter(c => c[0] === 'stamp').map(c => c[1])).toEqual([expect.objectContaining({ text: 'Revisar', color: 'warn' })]);
+    expect(calls.filter(c => c[0] === 'scribble').every(c => c[1].color === 'warn')).toBe(true);
+    const ok = await buildCriterionCalls(src, 'ac1');
+    expect(ok.filter(c => c[0] === 'stamp').map(c => c[1])).toEqual([expect.objectContaining({ text: 'Cumple', color: 'good' })]);
+    const outro = await buildCriterionCalls(src, 'outro');
+    expect(outro.filter(c => c[0] === 'node').map(c => [c[1].text, c[1].color])).toEqual([['Cumple', 'good'], ['Revisar', 'warn'], ['Cumple', 'good']]);
+  });
+
+  test('evidence lists the app errors as warnings, the state Revisar, the recording date and base URL, and the saved state', () => {
+    const { demo, clips } = folder();
+    clips.ac2.events.push({ type: 'error', t: 5, kind: 'console', text: 'boom' });
+    clips.ac3.storage = 'enrolled.storage.json';
+    const warnings = checkCoverage(demo, clips, { allowAppErrors: true }).warnings;
+    const md = evidenceText(demo, clips, [{ name: 'ac1', start: 6.5 }, { name: 'ac2', start: 20 }, { name: 'ac3', start: 80 }], warnings);
+    expect(md).toContain('- ac2: console error at 5.0 s: boom [allowed: the verdict says review]');
+    expect(md).toMatch(/\| ac2 \| [^|]+ \| \d\d:\d\d \| Revisar \| - \|/);
+    expect(md).toMatch(/\| ac3 \| [^|]+ \| \d\d:\d\d \| Cumple \| enrolled\.storage\.json \|/);
+    expect(md).toContain('## Grabación');
+    expect(md).toContain('- ac1: grabado 2026-11-29T10:00:00.000Z contra file://');
+    expect(md).toContain('- ac3: grabado 2026-11-29T10:00:00.000Z contra file://');
+    expect(md).toContain('Parte de un estado guardado: enrolled.storage.json.');
+    const en = evidenceText({ ...demo, lang: 'en' }, clips, [], []);
+    expect(en).toContain('| ID | Criterion | Minute | State | Saved state |');
+    expect(en).toContain('Starts from saved state: enrolled.storage.json.');
+  });
+
+  test('a criterion that started from a saved state says so in its chapter: a HUD chip, and nowhere else', async () => {
+    const { demo, clips } = folder();
+    clips.ac3.storage = 'enrolled.storage.json';
+    const src = generateScene(demo, clips);
+    expect(src).toContain('"storage":"enrolled.storage.json"');
+    expect(src).toContain('"saved":"Parte de un estado guardado"');
+    const chip = (await buildCriterionCalls(src, 'ac3')).filter(c => c[0] === 'chip');
+    expect(chip).toHaveLength(1);
+    expect(chip[0][1]).toMatchObject({ text: 'Parte de un estado guardado', hud: true, zoomFade: 0.03 });
+    expect((await buildCriterionCalls(src, 'ac1')).some(c => c[0] === 'chip')).toBe(false);
+    expect((await buildCriterionCalls(generateScene({ ...demo, lang: 'en' }, clips), 'ac3')).find(c => c[0] === 'chip')![1].text).toBe('Starts from saved state');
+  });
+});
+
+describe('recordDemo continues past a failure (real Chrome)', () => {
+  test('the other criteria are recorded, the failure is named, the clips carry the flow hash, and demo then exits 1', async () => {
+    const dir = exampleDir();
+    const demo = loadDemo(dir);
+    // The reviewer case: ac2 used to be approved from an old clip after its recording failed.
+    mkdirSync(join(dir, 'footage', 'ac2'), { recursive: true });
+    writeFileSync(join(dir, 'footage', 'ac2', 'clip.json'), JSON.stringify(fresh(dir, 'ac2', fullClips(demo).ac2)));
+    // ac2 now waits for something the app never shows.
+    const flowFile = join(dir, 'flows', 'ac2.flow.json');
+    const flow = JSON.parse(readFileSync(flowFile, 'utf8')) as { steps: Array<Record<string, unknown>> };
+    flow.steps.splice(2, 0, { do: 'waitFor', target: { testid: 'never-shown' }, timeout: 300 });
+    writeFileSync(flowFile, JSON.stringify(flow));
+
+    const done: string[] = [];
+    const failure = await recordDemo(dir, demo, { onResult: r => done.push(r.clip) }).then(() => undefined, (e: unknown) => e);
+    expect(failure).toBeInstanceOf(RecordDemoError);
+    const err = failure as RecordDemoError;
+    // ac1 and ac3 were recorded although ac2 failed in between.
+    expect(done).toEqual(['ac1', 'ac3']);
+    expect(err.results.map(r => r.clip)).toEqual(['ac1', 'ac3']);
+    expect(err.failures.map(f => f.id)).toEqual(['ac2']);
+    expect(err.message).toContain('1 of 3 recordings failed');
+    expect(err.message).toContain('- ac2: ');
+    // The flowHash is of the flow file's bytes (not of its parsed form), so a later edit is detected.
+    for (const id of ['ac1', 'ac3']) {
+      const meta = JSON.parse(readFileSync(join(dir, 'footage', id, 'clip.json'), 'utf8')) as ClipMeta;
+      expect(meta.flowHash).toBe(createHash('sha256').update(readFileSync(join(dir, 'flows', `${id}.flow.json`))).digest('hex').slice(0, 16));
+      expect(meta.recordedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+    }
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const errs = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // Whatever is left of ac2 (nothing, or the old clip beside a newer .fail.png) is not approved.
+      expect(await demoCommand([dir], {})).toBe(1);
+      expect(String(errs.mock.calls.at(-1)?.[0])).toContain('ac2:');
+      expect(existsSync(join(dir, 'scene.js'))).toBe(false);
+    }
+    finally { out.mockRestore(); errs.mockRestore(); }
+  }, 90_000);
+});
+
+/* eslint-disable ts/no-explicit-any */
+/** Run one scene of a generated scene.js against a recording builder; its calls as [name, options]. */
+async function buildCriterionCalls(source: string, name: string): Promise<Array<[string, Record<string, any>]>> {
+  const file = join(temp(), 'scene.js');
+  writeFileSync(file, source);
+  const calls: Array<[string, Record<string, any>]> = [];
+  const footage = { end: 12, backstages: [{ id: 'b', what: 'w', at: 3.5, end: 9 }], sceneAt: (c: number) => c, toScene: (r: { x: number, y: number, w: number, h: number }) => ({ ...r, y: r.y + 300 }) };
+  const target: Record<string, unknown> = {
+    area: { x: 80, y: 244, w: 1760, h: 636 },
+    style: { defaults: { nodePx: 40, labelPx: 36 }, font: () => '' },
+    W: 1920,
+    ctx: { font: '', measureText: (txt: string) => ({ width: txt.length * 8 }) },
+    voice: [],
+    reg: { get: () => ({ x: 200, y: 300, w: 1000, h: 600 }) },
+  };
+  const s = new Proxy(target, {
+    get: (tg, k: string) => tg[k] ?? ((o: Record<string, any>) => { calls.push([k, o]); return k === 'footage' ? footage : k === 'follow' ? { resets: [{ at: 1, dur: 0.6 }], focuses: [] } : undefined; }),
+  });
+  const mod = await import(file) as { default: (kit: unknown) => { scenes: Array<{ name: string, build: (s: unknown) => void }> } };
+  mod.default({ scene: (d: unknown) => d, clamp: (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)) }).scenes.find(x => x.name === name)!.build(s);
+  return calls;
+}

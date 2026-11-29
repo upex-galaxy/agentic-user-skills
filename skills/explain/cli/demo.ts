@@ -3,11 +3,12 @@ import type { AudioConfig } from './audio.ts';
 // flow per criterion; `explain record <dir>` records them all, `explain demo <dir>` checks the footage covers every
 // criterion and writes scene.js. Validation, coverage and scene generation are pure functions (tested without a browser).
 import type { RecordResult } from './record.ts';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { footageEnd, planSegments, sceneAtSegments } from '../engine/pieces/demo.js';
 import { AudioUsageError, resolveProvider, resolveVoice } from './audio.ts';
-import { FlowError, loadFlow, normalizeBase, recordClip, RecordUsageError } from './record.ts';
+import { loadFlow, normalizeBase, publicUrl, recordClip, RecordUsageError } from './record.ts';
 import { clipSeconds, planVoice } from './voice.ts';
 
 export class DemoError extends Error {}
@@ -246,28 +247,38 @@ export interface RecordDemoOptions {
   only?: string
   chrome?: string
   env?: Record<string, string | undefined>
+  /** Called with each finished clip, as soon as it is recorded (a failure later does not lose it). */
+  onResult?: (r: RecordResult) => void
+}
+
+/** Some recordings failed: the others were still recorded. The message names every failure; results holds the clips that worked. */
+export class RecordDemoError extends DemoError {
+  results: RecordResult[] = [];
+  failures: Array<{ id: string, message: string }> = [];
 }
 
 /**
  * Record each criterion's flow into footage/<id>/. The base URL, viewport and auth come from demo.json; a flow's own
- * headersEnv add to the demo's (the flow wins on the same header) and its own storage replaces the demo's.
+ * headersEnv add to the demo's (the flow wins on the same header) and its own storage replaces the demo's. A criterion
+ * that fails does not stop the others: after all of them ran, a RecordDemoError names every failure.
  */
 export async function recordDemo(dir: string, demo: Demo, opts: RecordDemoOptions = {}): Promise<RecordResult[]> {
   const list = opts.only === undefined ? demo.criteria : demo.criteria.filter(c => c.id === opts.only);
   if (list.length === 0) { throw new DemoUsageError(`no criterion "${opts.only}" in demo.json (ids: ${demo.criteria.map(c => c.id).join(', ')})`); }
   const base = normalizeBase(/^[a-z][a-z0-9+.-]*:\/\//i.test(demo.url) ? demo.url : resolve(dir, demo.url));
   const results: RecordResult[] = [];
+  const failures: Array<{ id: string, message: string }> = [];
   for (const c of list) {
-    const flowPath = isAbsolute(c.flow) ? c.flow : join(dir, c.flow);
-    const flow = loadFlow(flowPath);
-    const headersEnv = { ...demo.auth?.headersEnv, ...flow.headersEnv };
-    const merged = {
-      ...flow,
-      ...(Object.keys(headersEnv).length > 0 ? { headersEnv } : {}),
-      ...(flow.storage === undefined && demo.auth?.storage !== undefined ? { storage: isAbsolute(demo.auth.storage) ? demo.auth.storage : join(dir, demo.auth.storage) } : {}),
-    };
     try {
-      results.push(await recordClip({
+      const flowPath = isAbsolute(c.flow) ? c.flow : join(dir, c.flow);
+      const flow = loadFlow(flowPath);
+      const headersEnv = { ...demo.auth?.headersEnv, ...flow.headersEnv };
+      const merged = {
+        ...flow,
+        ...(Object.keys(headersEnv).length > 0 ? { headersEnv } : {}),
+        ...(flow.storage === undefined && demo.auth?.storage !== undefined ? { storage: isAbsolute(demo.auth.storage) ? demo.auth.storage : join(dir, demo.auth.storage) } : {}),
+      };
+      const r = await recordClip({
         dir,
         clip: c.id,
         flow: merged,
@@ -278,12 +289,22 @@ export async function recordDemo(dir: string, demo: Demo, opts: RecordDemoOption
         dpr: demo.viewport?.dpr,
         chrome: opts.chrome,
         env: opts.env,
-      }));
+        // The hash in clip.json is of the file's bytes, so demo can tell later that the flow changed.
+        flowSource: readFileSync(flowPath),
+      });
+      results.push(r);
+      opts.onResult?.(r);
     }
     catch (e) {
-      if (e instanceof FlowError || e instanceof DemoError) { throw new DemoError(`${c.id}: ${e.message}`); }
-      throw new Error(`${c.id}: ${e instanceof Error ? e.message : String(e)}`);
+      if (e instanceof RecordUsageError) { throw e; }
+      failures.push({ id: c.id, message: e instanceof Error ? e.message : String(e) });
     }
+  }
+  if (failures.length > 0) {
+    const err = new RecordDemoError(`${failures.length} of ${list.length} recordings failed (the others were recorded):\n${failures.map(f => `  - ${f.id}: ${f.message}`).join('\n')}`);
+    err.results = results;
+    err.failures = failures;
+    throw err;
   }
   return results;
 }
@@ -302,6 +323,8 @@ export interface ClipEvent {
   kind?: string
   text?: string
   do?: string
+  /** HTTP status of an http error event. */
+  status?: number
   rect?: { x: number, y: number, w: number, h: number }
 }
 
@@ -310,6 +333,14 @@ export interface ClipMeta {
   clip: string
   duration: number
   events: ClipEvent[]
+  /** First 16 hex characters of the sha256 of the flow file's bytes as recorded. */
+  flowHash?: string
+  /** The base URL the clip was recorded against (origin and path only). */
+  baseUrl?: string
+  /** ISO 8601 UTC time of the recording. */
+  recordedAt?: string
+  /** Basename of the storage file the flow started from, or null. */
+  storage?: string | null
 }
 
 /** footage/<id>/clip.json for every criterion; undefined when the clip was not recorded. */
@@ -324,15 +355,79 @@ export function loadClips(dir: string, demo: Demo): Record<string, ClipMeta | un
   return out;
 }
 
+/** First 16 hex characters of the sha256 of a flow file's bytes: the clip's flowHash. */
+export const flowHashOf = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+
+/** The baseUrl a clip recorded from this demo.json has: its url (a path becomes file://, relative to the folder) through publicUrl. */
+export function expectedBaseUrl(dir: string, demo: Demo): string {
+  return publicUrl(normalizeBase(/^[a-z][a-z0-9+.-]*:\/\//i.test(demo.url) ? demo.url : resolve(dir, demo.url)) ?? demo.url);
+}
+
+const trimSlash = (s: string) => s.replace(/\/+$/, '');
+
+/**
+ * A clip is only evidence for the flow and the app it was recorded from. For every criterion that has a clip.json:
+ * it must carry a flowHash that matches the current flow file, a baseUrl that matches demo.json's url, and no
+ * footage/<id>.fail.png newer than it (a later recording of that criterion failed, so the clip is from before the
+ * failure). A missing clip is the coverage check's error. Returns one message per problem.
+ */
+export function checkFreshness(dir: string, demo: Demo, clips: Record<string, ClipMeta | undefined>): string[] {
+  const errors: string[] = [];
+  const base = expectedBaseUrl(dir, demo);
+  for (const c of demo.criteria) {
+    const clip = clips[c.id];
+    if (!clip) { continue; }
+    const again = `record it again: explain record <dir> --clip ${c.id}`;
+    if (typeof clip.flowHash !== 'string' || clip.flowHash === '') {
+      errors.push(`${c.id}: footage/${c.id}/clip.json has no flowHash (recorded by an older version, so it cannot be tied to the flow); ${again}`);
+    }
+    else {
+      const flowPath = isAbsolute(c.flow) ? c.flow : join(dir, c.flow);
+      if (existsSync(flowPath) && flowHashOf(readFileSync(flowPath)) !== clip.flowHash) {
+        errors.push(`${c.id}: the flow file ${c.flow} changed after the clip was recorded (flowHash differs); ${again}`);
+      }
+    }
+    if (typeof clip.baseUrl !== 'string' || clip.baseUrl === '') {
+      errors.push(`${c.id}: footage/${c.id}/clip.json has no baseUrl, so it cannot be tied to the app under test; ${again}`);
+    }
+    else if (trimSlash(clip.baseUrl) !== trimSlash(base)) {
+      errors.push(`${c.id}: the clip was recorded against ${clip.baseUrl} but demo.json points at ${base}; ${again}`);
+    }
+    const fail = join(dir, 'footage', `${c.id}.fail.png`);
+    const file = join(dir, 'footage', c.id, 'clip.json');
+    if (existsSync(fail) && existsSync(file) && statSync(fail).mtimeMs > statSync(file).mtimeMs) {
+      errors.push(`${c.id}: a later recording failed (footage/${c.id}.fail.png is newer than the clip), so the clip is from before the failure; fix the flow or the app, then ${again}`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * An app error recorded in a clip that the demo must not hide: an exception, a console error or an HTTP status of 500 or
+ * more (or an http error with no status). An HTTP 4xx is a warning: the app answered, and the flow may expect it.
+ */
+export function isBlockingError(e: ClipEvent): boolean {
+  if (e.type !== 'error') { return false; }
+  if (e.kind === 'http') { return typeof e.status !== 'number' || e.status >= 500; }
+  return true;
+}
+
+/** The criteria whose clip holds a blocking app error: with --allow-app-errors their verdict says "Revisar"/"Review". */
+export function reviewCriteria(demo: Demo, clips: Record<string, ClipMeta | undefined>): Set<string> {
+  return new Set(demo.criteria.filter(c => (clips[c.id]?.events ?? []).some(isBlockingError)).map(c => c.id));
+}
+
 export interface Coverage { errors: string[], warnings: string[] }
 
 const clock = (t: number) => `${(Math.round(t * 10) / 10).toFixed(1)} s`;
 
 /**
  * Every criterion needs footage with a chapter event and at least one proof event (and a backstage event when the
- * criterion declares a backstage). Error events in a clip are warnings that name the clip and the time.
+ * criterion declares a backstage). An exception, a console error or an HTTP 5xx in a clip is an error (unless
+ * allowAppErrors: then a warning, and the verdict of that criterion says review); an HTTP 4xx is a warning. Every
+ * message names the clip and the time.
  */
-export function checkCoverage(demo: Demo, clips: Record<string, ClipMeta | undefined>): Coverage {
+export function checkCoverage(demo: Demo, clips: Record<string, ClipMeta | undefined>, opts: { allowAppErrors?: boolean } = {}): Coverage {
   const errors: string[] = [];
   const warnings: string[] = [];
   for (const c of demo.criteria) {
@@ -354,7 +449,10 @@ export function checkCoverage(demo: Demo, clips: Record<string, ClipMeta | undef
     catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
     for (const e of events) {
       if (e.type !== 'error') { continue; }
-      warnings.push(`${c.id}: ${e.kind ?? 'error'} error at ${clock(e.t)}: ${(e.text ?? '').slice(0, 140)}`);
+      const line = `${c.id}: ${e.kind ?? 'error'} error${e.status === undefined ? '' : ` (HTTP ${e.status})`} at ${clock(e.t)}: ${(e.text ?? '').slice(0, 140)}`;
+      if (!isBlockingError(e)) { warnings.push(line); }
+      else if (opts.allowAppErrors) { warnings.push(`${line} [allowed: the verdict says review]`); }
+      else { errors.push(`${line}; the app failed while it was recorded. Fix it and record again, or pass --allow-app-errors to show "Revisar" instead of "Cumple"`); }
     }
   }
   return { errors, warnings };
@@ -365,8 +463,8 @@ export function checkCoverage(demo: Demo, clips: Record<string, ClipMeta | undef
 // ---------------------------------------------------------------------------
 
 const WORDS = {
-  es: { criterion: 'Criterio', meets: 'Cumple', summary: 'Resumen', id: 'ID', label: 'Título', criterionCol: 'Criterio', state: 'Estado' },
-  en: { criterion: 'Criterion', meets: 'Meets', summary: 'Summary', id: 'ID', label: 'Title', criterionCol: 'Criterion', state: 'State' },
+  es: { criterion: 'Criterio', meets: 'Cumple', review: 'Revisar', saved: 'Parte de un estado guardado', savedCol: 'Estado guardado', summary: 'Resumen', id: 'ID', label: 'Título', criterionCol: 'Criterio', state: 'Estado' },
+  en: { criterion: 'Criterion', meets: 'Meets', review: 'Review', saved: 'Starts from saved state', savedCol: 'Saved state', summary: 'Summary', id: 'ID', label: 'Title', criterionCol: 'Criterion', state: 'State' },
 } as const;
 
 const TAIL = 1.5;
@@ -621,6 +719,8 @@ const BUILD_CRITERION = String.raw`
 function buildCriterion(s, clamp, c, i) {
   // The tag and the footer fade out as soon as the camera starts to zoom, so they never sit over the magnified page.
   s.sectionTag({ index: i + 1, total: CRITERIA.length, name: c.title, at: 0.1, zoomFade: 0.03 });
+  // A criterion that began from a saved state says so, in its chapter (HUD: the camera never moves it).
+  if (c.storage) { s.chip({ id: 'saved-state', text: T.saved, cx: s.W - 360, cy: 74, color: 'accent', at: 0.3, hud: true, zoomFade: 0.03 }); }
   const cam = s.footage({ id: 'cam', clip: c.id, frame: 'browser', segments: c.segments, timeSkip: true, at: c.at, area: { x: 80, y: 120, w: 1760, h: 870 } });
   const follow = s.follow({ footage: 'cam', zoom: 1.4 });
   const page = s.reg.get('cam.page');
@@ -651,6 +751,7 @@ function buildCriterion(s, clamp, c, i) {
   }
   // The proof is boxed in the page and the box is held for 1.6 s. Then, once the camera is back at 1x, a verdict card closes
   // the criterion: the page dims and a card with the stamp, the id and the literal wording sits over the browser.
+  const tone = c.review ? 'warn' : 'good';
   const ats = c.proofs.map(p => (near(p.t, 1) ?? 0.8) + 0.15);
   const lastAt = ats.length ? Math.max(...ats) : 0.8;
   // The card waits for the camera: after the last reset (the one that ends the proof zoom) and after every move it made.
@@ -661,15 +762,15 @@ function buildCriterion(s, clamp, c, i) {
     const r = cam.toScene(p.rect);
     const [x0, y0] = [Math.max(r.x, page.x + 24), Math.max(r.y, page.y + 24)];
     const target = { x: x0, y: y0, w: Math.max(8, Math.min(r.x + r.w, page.x + page.w - 24) - x0), h: Math.max(8, Math.min(r.y + r.h, page.y + page.h - 24) - y0) };
-    s.scribble({ target, kind: 'box', color: 'good', at: ats[k], dur: 0.6, until: vAt - 0.25 });
+    s.scribble({ target, kind: 'box', color: tone, at: ats[k], dur: 0.6, until: vAt - 0.25 });
   });
   const body = s.reg.get('cam.browser.body');
   const cx = body.x + body.w / 2;
   const cw = body.w * 0.76;
   s.backstage({ footage: 'cam', at: vAt, until: vAt + 2.2, blur: 0, dim: 0.55, ramp: 0.2 });
   // One card: a panel with the stamp, the id and the literal wording (two lines at most) inside it.
-  s.node({ id: 'vc-card', text: '', rect: { x: cx - cw / 2, y: body.y + body.h * 0.2, w: cw, h: body.h * 0.58 }, at: vAt, dur: 0.03, color: 'good', overlap: true });
-  s.stamp({ id: 'vc-stamp', text: T.meets, cx, cy: body.y + body.h * 0.34, at: vAt + 0.03 });
+  s.node({ id: 'vc-card', text: '', rect: { x: cx - cw / 2, y: body.y + body.h * 0.2, w: cw, h: body.h * 0.58 }, at: vAt, dur: 0.03, color: tone, overlap: true });
+  s.stamp({ id: 'vc-stamp', text: c.review ? T.review : T.meets, color: tone, cx, cy: body.y + body.h * 0.34, at: vAt + 0.03 });
   s.label({ id: 'vc-id', text: c.id, rect: { x: cx - cw * 0.4, y: body.y + body.h * 0.46, w: cw * 0.8, h: body.h * 0.09 }, at: vAt + 0.03, dur: 0.1 });
   s.label({ id: 'vc-text', text: c.text, rect: { x: cx - cw * 0.45, y: body.y + body.h * 0.57, w: cw * 0.9, h: body.h * 0.17 }, at: vAt + 0.03, dur: 0.1, px: Math.round(s.style.defaults.nodePx * 1.3) });
   s.exit({ targets: ['vc-card', 'vc-stamp', 'vc-id', 'vc-text'], at: vAt + 1.9, dur: 0.3 });
@@ -733,7 +834,7 @@ function outroBuild(s) {
   const start = s.voice.length ? s.voice[0].at : 0.6;
   s.label({ id: 'state-head', text: OUTRO.state, rect: { x: t.x + t.w + 20, y: t.y, w: 260, h: rowH * 0.9 }, at: 0.1, color: 'accent' });
   CRITERIA.forEach((c, k) => {
-    s.node({ id: 'state-' + k, text: OUTRO.meets, shape: 'pill', color: 'good', rect: { x: t.x + t.w + 20, y: t.y + rowH * 0.9 + k * rowH + 12, w: 260, h: rowH - 24 }, at: start + k * 0.45, dur: 0.25 });
+    s.node({ id: 'state-' + k, text: c.review ? OUTRO.review : OUTRO.meets, shape: 'pill', color: c.review ? 'warn' : 'good', rect: { x: t.x + t.w + 20, y: t.y + rowH * 0.9 + k * rowH + 12, w: 260, h: rowH - 24 }, at: start + k * 0.45, dur: 0.25 });
   });
 }
 `;
@@ -746,6 +847,7 @@ function outroBuild(s) {
 export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undefined>, lengths?: VoiceLengths): string {
   const w = WORDS[demo.lang];
   const plans = planDemo(demo, clips, lengths);
+  const reviewIds = reviewCriteria(demo, clips);
   const criteria = demo.criteria.map((c) => {
     const clip = clips[c.id];
     if (!clip) { throw new DemoError(`${c.id}: no footage; run checkCoverage first`); }
@@ -756,6 +858,10 @@ export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undef
       id: c.id,
       title: c.title,
       text: c.text,
+      // An app error was recorded and allowed: the verdict says review, in the warning color.
+      review: reviewIds.has(c.id),
+      // The flow started from this storage file (logged-in or enrolled state): the chapter says so.
+      storage: clip.storage ?? null,
       at: FOOTAGE_AT,
       // The footage, or the last proof plus its box (0.15 + 1.6 s), the verdict card (0.3 + 2.2 s) and a 0.7 s tail.
       dur: Math.round(Math.max(FOOTAGE_AT + plan.play + TAIL, lastProofScene(clip, plan.segments) + VERDICT_AFTER) * 10) / 10,
@@ -776,10 +882,10 @@ export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undef
     `// ${demo.criteria.length} criteria, one scene each. Footage: footage/<id>/ (explain record). Change demo.json and run demo --force to regenerate.`,
     `export const title = ${json(demo.title)};`,
     '',
-    `const T = ${json({ criterion: w.criterion, meets: w.meets })};`,
+    `const T = ${json({ criterion: w.criterion, meets: w.meets, review: w.review, saved: w.saved })};`,
     `const CRITERIA = ${json(criteria)};`,
     `const INTRO = ${json({ intent: plain(demo.intent), columns: [w.id, w.criterionCol] })};`,
-    `const OUTRO = ${json({ summary: w.summary, columns: [w.id, w.criterionCol], state: w.state, meets: w.meets })};`,
+    `const OUTRO = ${json({ summary: w.summary, columns: [w.id, w.criterionCol], state: w.state, meets: w.meets, review: w.review })};`,
     `const SOURCES = ${json(demo.sources)};`,
     `const FOOT = ${json(demo.lang === 'es' ? { prefix: 'Fuente: ', fallback: 'Fuentes: ver evidence.md' } : { prefix: 'Source: ', fallback: 'Sources: see evidence.md' })};`,
     FOOTER_FN.trim(),
@@ -849,16 +955,27 @@ export function evidenceText(demo: Demo, clips: Record<string, ClipMeta | undefi
     const clip = clips[c.id];
     const scene = scenes.find(s => s.name === c.id);
     const t = clip && scene ? proofTime(clip, scene, plans[c.id]?.segments) : null;
-    return `| ${c.id} | ${cell(c.text)} | ${t === null ? '-' : minute(t)} | ${w.meets} |`;
+    const state = reviewCriteria(demo, clips).has(c.id) ? w.review : w.meets;
+    return `| ${c.id} | ${cell(c.text)} | ${t === null ? '-' : minute(t)} | ${state} | ${clip?.storage ? cell(clip.storage) : '-'} |`;
   });
   return [
     `# ${demo.title}`,
     '',
     demo.intent,
     '',
-    `| ${w.id} | ${w.criterionCol} | ${es ? 'Minuto' : 'Minute'} | ${w.state} |`,
-    '| --- | --- | --- | --- |',
+    `| ${w.id} | ${w.criterionCol} | ${es ? 'Minuto' : 'Minute'} | ${w.state} | ${w.savedCol} |`,
+    '| --- | --- | --- | --- | --- |',
     ...rows,
+    '',
+    `## ${es ? 'Grabación' : 'Recording'}`,
+    '',
+    ...demo.criteria.map((c) => {
+      const clip = clips[c.id];
+      const when = clip?.recordedAt ?? '-';
+      const where = clip?.baseUrl ?? '-';
+      const saved = clip?.storage ? ` ${es ? 'Parte de un estado guardado' : 'Starts from saved state'}: ${clip.storage}.` : '';
+      return `- ${c.id}: ${es ? 'grabado' : 'recorded'} ${when} ${es ? 'contra' : 'against'} ${where}.${saved}`;
+    }),
     '',
     `## ${es ? 'Avisos de la grabación' : 'Recording warnings'}`,
     '',
@@ -899,10 +1016,12 @@ export async function demoCommand(positional: string[], flags: Record<string, st
     if (!existsSync(dir)) { throw new DemoUsageError(`explainer folder not found: ${dir}`); }
     const demo = loadDemo(dir);
     const clips = loadClips(dir, demo);
-    const { errors, warnings } = checkCoverage(demo, clips);
+    const { errors: gaps, warnings } = checkCoverage(demo, clips, { allowAppErrors: flags['allow-app-errors'] === true });
+    // A clip that is stale (another flow, another app, a later failed recording) is not evidence: refuse it before anything is written.
+    const errors = [...checkFreshness(dir, demo, clips), ...gaps];
     for (const w of warnings) { console.error(`explain: warning: ${w}`); }
     if (errors.length > 0) {
-      console.error(`explain: the footage does not cover demo.json:\n${errors.map(e => `  - ${e}`).join('\n')}`);
+      console.error(`explain: the footage cannot be approved:\n${errors.map(e => `  - ${e}`).join('\n')}`);
       return 1;
     }
     const scene = join(dir, 'scene.js');
