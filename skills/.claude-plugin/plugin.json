@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "upex-skills",
+  "displayName": "UPEX Skills",
+  "description": "Selected instruction-only skills from UPEX Galaxy, for claude.ai and Claude Code cloud sessions.",
+  "author": {
+    "name": "UPEX Galaxy",
+    "url": "https://github.com/upex-galaxy"
+  },
+  "homepage": "https://github.com/upex-galaxy/agentic-user-skills#readme",
+  "repository": "https://github.com/upex-galaxy/agentic-user-skills",
+  "license": "MIT",
+  "skills": [
+    "./grill-me",
+    "./grilling"
+  ]
+}

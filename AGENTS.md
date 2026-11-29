@@ -118,6 +118,13 @@ to `skills/<name>` here, so editing a skill at user level edits this repo.
   own skill to the primary checkout and reports drift. Never run `skills add` or `skills update` for
   an own skill there: it replaces the link with a copy. Everyone else installs as above. Details:
   `README.md`, "Maintainer setup".
+- **claude.ai and cloud sessions = the `upex-skills` plugin.** Its root is `skills/` (marketplace
+  `source: "./skills"`), and `skills/.claude-plugin/plugin.json` lists the published folders, one
+  `"./<name>"` line each. Publish instruction-only skills (no `cli/`, no symlinks). A push to `main`
+  publishes: leave `version` out of that manifest and its marketplace entry. Keep the list in
+  `plugin.json` and the root at `skills/`: a claude.ai marketplace sync was reported to ignore the
+  entry's `skills` array and to drop symlinks, and a root above `skills/` loads every skill.
+  `scripts/plugin-skills.test.ts` guards this.
 
 ---
 
