@@ -314,6 +314,27 @@ describe('render: media markup', () => {
     expect(findBlockedResources(html)).toEqual([]);
   });
 
+  it('stores an option video poster once: the preview and the viewer copy share it', async () => {
+    for (const optionMediaLayout of ['large', 'compact']) {
+      const raw = { session: 's', title: 't', items: [{ id: 'D1', type: 'decision', title: 'd', problem: 'p', optionMediaLayout, options: [
+        { key: 'A', label: 'a', justification: 'j', media: [{ type: 'video', src: 'https://example.com/v.mp4', poster: 'pic.png' }] },
+        { key: 'B', label: 'b', justification: 'j' },
+      ] }] };
+      const { spec } = await resolveMedia(validateSpec(raw), dir, quiet);
+      const html = render(spec, { mode: 'copy' });
+      expect(html.match(/data:image\/png;base64/g)).toHaveLength(1);
+      expect(html).toContain('data-mkd-src="m0"');
+      expect(html).toMatch(/<video\b[^>]*\sdata-mkd-poster="m0"><source src="https:\/\/example\.com\/v\.mp4"/);
+    }
+  });
+
+  it('leaves a poster used once inline', async () => {
+    const { spec } = await resolveMedia(validateSpec(deck([{ type: 'video', src: 'https://example.com/v.mp4', poster: 'pic.png' }])), dir, quiet);
+    const html = render(spec, { mode: 'copy' });
+    expect(html).toMatch(/<video\b[^>]*\sposter="data:image\/png;base64,/);
+    expect(html).not.toContain('id="mkd-media-pool"');
+  });
+
   it('pools an unencoded data URI as written, not as escaped attribute text', () => {
     const src = 'data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' data-q="a&amp;b"><text>&lt;</text></svg>';
     const media = [{ type: 'image', src, alt: 'a', full: `${src}<!-- full -->` }];

@@ -101,6 +101,31 @@ describe('deck keys while focus is inside a carousel', () => {
   });
 });
 
+describe('pooled pictures', () => {
+  function node(attrs: Record<string, string>) {
+    return {
+      attrs,
+      getAttribute: (name: string) => attrs[name] ?? null,
+      setAttribute: (name: string, value: string) => {
+        attrs[name] = value;
+      },
+    };
+  }
+
+  it('fills image sources and video posters, inside templates too', () => {
+    const img = node({ 'data-mkd-src': 'm0' });
+    const video = node({ 'data-mkd-poster': 'm0' });
+    const nested = node({ 'data-mkd-poster': 'm1' });
+    const root = (found: Record<string, unknown[]>) => ({ querySelectorAll: (selector: string) => found[selector] ?? [] });
+    const template = { content: root({ 'video[data-mkd-poster]': [nested] }) };
+    const { hydratePool } = lift(['hydratePool'], { mediaPool: { m0: 'data:image/png;base64,AA', m1: 'data:image/png;base64,BB' } });
+    hydratePool(root({ 'img[data-mkd-src]': [img], 'video[data-mkd-poster]': [video], 'template': [template] }));
+    expect(img.attrs.src).toBe('data:image/png;base64,AA');
+    expect(video.attrs.poster).toBe('data:image/png;base64,AA');
+    expect(nested.attrs.poster).toBe('data:image/png;base64,BB');
+  });
+});
+
 describe('viewer focus', () => {
   function stage() {
     const focused: string[] = [];

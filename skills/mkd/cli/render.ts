@@ -380,17 +380,19 @@ function stripMedia(spec: NormalizedSpec): NormalizedSpec {
 /**
  * Dedupe inlined pictures. The same data URI often appears several times on
  * one page (an option's preview, its lightbox template, the same file in item
- * media). Every `<img src="data:...">` and `data-full="data:..."` value that
- * occurs more than once is moved to ONE JSON pool entry and the attributes
- * become `data-mkd-src="<key>"` / `data-mkd-full="<key>"`; app.js fills them
- * at start. A payload used once stays inline, so a page without repeats is
+ * media). Every `<img src="data:...">`, `<video poster="data:...">` and
+ * `data-full="data:..."` value that occurs more than once is moved to ONE JSON
+ * pool entry and the attributes become `data-mkd-src="<key>"` /
+ * `data-mkd-poster="<key>"` / `data-mkd-full="<key>"`; app.js fills them at
+ * start. A payload used once stays inline, so a page without repeats is
  * byte-for-byte what it was.
  */
 export function poolDataUris(html: string): { html: string, pool: string } {
   const IMG_SRC = /(<img\b[^>]*?\s)src="(data:[^"]+)"/g;
+  const POSTER = /(<video\b[^>]*?\s)poster="(data:[^"]+)"/g;
   const FULL = /\sdata-full="(data:[^"]+)"/g;
   const counts = new Map<string, number>();
-  for (const m of html.matchAll(IMG_SRC)) {
+  for (const m of [...html.matchAll(IMG_SRC), ...html.matchAll(POSTER)]) {
     counts.set(m[2], (counts.get(m[2]) ?? 0) + 1);
   }
   for (const m of html.matchAll(FULL)) {
@@ -407,6 +409,7 @@ export function poolDataUris(html: string): { html: string, pool: string } {
   }
   const out = html
     .replace(IMG_SRC, (whole, head: string, value: string) => (keys.has(value) ? `${head}data-mkd-src="${keys.get(value)}"` : whole))
+    .replace(POSTER, (whole, head: string, value: string) => (keys.has(value) ? `${head}data-mkd-poster="${keys.get(value)}"` : whole))
     .replace(FULL, (whole, value: string) => (keys.has(value) ? ` data-mkd-full="${keys.get(value)}"` : whole));
   const pool: Record<string, string> = {};
   for (const [value, key] of keys) {

@@ -823,15 +823,20 @@
     }
   })();
 
-  /** Fill pooled `<img data-mkd-src>` sources under `root` (templates included). */
+  /**
+   * Fill pooled picture sources (`<img data-mkd-src>`, `<video data-mkd-poster>`)
+   * under `root`, templates included.
+   */
   function hydratePool(root) {
     if (!root || !root.querySelectorAll) {
       return;
     }
-    for (const img of root.querySelectorAll('img[data-mkd-src]')) {
-      const value = mediaPool[img.getAttribute('data-mkd-src')];
-      if (value && !img.getAttribute('src')) {
-        img.setAttribute('src', value);
+    for (const [tag, attr, ref] of [['img', 'src', 'data-mkd-src'], ['video', 'poster', 'data-mkd-poster']]) {
+      for (const node of root.querySelectorAll(`${tag}[${ref}]`)) {
+        const value = mediaPool[node.getAttribute(ref)];
+        if (value && !node.getAttribute(attr)) {
+          node.setAttribute(attr, value);
+        }
       }
     }
     for (const template of root.querySelectorAll('template')) {
