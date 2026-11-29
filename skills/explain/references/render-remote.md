@@ -1,0 +1,40 @@
+# Where to render: this machine or a cloud session
+
+A release demo records a real web and renders a long, sharp video: it is heavy. Before `record`, ask once where it runs, with your harness's question tool. Record and render in the same place: the clips weigh hundreds of MB and are never moved.
+
+| Option | Pick it when |
+|---|---|
+| This machine | a full Chrome is installed (`check` works and `export` does not refuse it), more than 10 GB are free, and the preview URL answers from here |
+| Claude Code cloud (`claude --cloud`, skill `claude-cloud`) | the video is long, this machine is short on disk, or several demos run in parallel |
+| Codex cloud (`codex cloud exec`) | the project already runs there; check first that its image has a full Chrome |
+
+## The render pack
+
+Everything a cloud session needs travels in `<dir>/render-pack/`, written by `pack <dir>`. It holds no secret.
+
+```
+render-pack/
+  RENDER.md       the brief: exact commands, the gate, where to deliver
+  demo.json       the criteria (secrets only as env var NAMES)
+  flows/*.json    one flow per criterion
+  scene.js        the montage, when it already exists
+  explain.json    preset, sound and voice
+  voice/          narration clips generated here, when the voice is ElevenLabs
+```
+
+## The cloud environment
+
+Set these once per project, in the environment the session uses:
+
+- **Setup script:** Bun, a full Chrome or Chromium (the Playwright headless shell is refused by `export`), and the skill: `bunx skills add upex-galaxy/agentic-user-skills --skill explain -g`. The `upex-skills` plugin does not carry `explain`, because it publishes only skills without a `cli/`.
+- **Network:** the Trusted list covers package registries and GitHub, not your preview host. Use a Custom list that adds the preview domain (for Vercel previews, the project's `*.vercel.app` host).
+- **Variables:** every env var name `demo.json` and the flows use (test accounts, the Vercel protection bypass token). Values live in the environment, never in the pack.
+- **Voice:** a session started from the terminal has no claude.ai connectors. With ElevenLabs, generate the clips here before packing (they travel in `voice/`), or wake the session from the web UI as `claude-cloud` explains. Kokoro needs a 2 GB install: avoid it in the cloud.
+
+## Delivery from the cloud
+
+The MP4 never comes back through git. The session delivers it from inside the VM: as a pull request attachment (`gh pr comment <n> --attach <mp4>`, gh 2.99 or newer; check GitHub's size limit for videos first), or through a connector (Loom, Drive) when the session has one. Only `evidence.md` and the verdicts come back as text.
+
+## With nobody at the keyboard
+
+A worker asks its conductor where to render. With nobody to ask, write the render pack, do not record or render, and say so in the report.

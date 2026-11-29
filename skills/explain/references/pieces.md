@@ -310,3 +310,25 @@ s.squeeze({ targets: ['t1', 't2', 't3'], into: { id: 'all', text: 'One service',
 ```
 
 Layout helpers (`s.row`, `s.stack`, `s.grid`, `s.radial`, `s.tree`), `s.connect`, `s.camera` and `s.raw` live in [scene-api.md](scene-api.md).
+
+## Demo
+
+Real screen recordings for a release demo ([release-demo.md](release-demo.md)). A clip comes from `record` into `<dir>/footage/<clip>/`; the build carries the clip list and the frames load beside the page, so a scene with footage builds only in an explainer folder that has them.
+
+| Piece | Options (defaults) |
+|---|---|
+| `footage` | `clip` (a clip id of `footage/`), `rect \| in`, or `frame: 'browser'` with `area` (a rect or an id; `s.area`) and `url` (the clip's): a browser whose body has the clip's aspect, registered as `<id>.browser`. `segments`: `[{ from, to, speed = 1 }]` and `{ at, hold }` in clip seconds, played one after the other from `at`; default the whole clip at 1x; `'auto'` cuts every wait longer than `cut.minWait` (1.5 s: `edge` 0.4 s kept on each side, the middle squeezed to about `collapse` 1 s, dropped above `hardCut` 20 s; `keep: true` waits untouched), holds the frame `cut.backstageHold` (4.5 s) at every backstage, and adds a `timeSkip` per skip unless `timeSkip: false`. `fit` (`contain`, `cover`), `at`, `until`. Registers `<id>.page`. Members: `backstages` (`[{ id, what, at, end }]`), `skips`, `sceneAt(c)`, `clipAt(t)`, `toScene(rect \| [x, y])` (page CSS px to scene), `segmentsOut`, `end`, `meta` |
+| `backstage` | `footage` (id or item), `at`, `until`, `blur` (14 px), `dim` (0.5), `ramp` (0.4 s). Blurs and dims the footage; draw the diagram of what happens behind on top with the usual pieces |
+| `timeSkip` | `at`, `dur` (1.1), `seconds`, `rect \| cx, cy` (top right of the content area), `color` (`accent`). The "+38 s" marker of a cut; HUD |
+| `follow` | `footage`, `zoom` (1.8, capped like `camera.focus`), `lead` (0.7 s), `move` (0.6 s), `hold` (1 s), `types` (`['click', 'fill', 'select', 'proof']`), `cursor` (true). Camera moves to every event of the clip, a cursor that clicks where the recording clicked; 1x and no cursor during backstage windows. Exposes `focuses`, `resets`, `cursors` |
+
+```js
+const cam = s.footage({ id: 'cam', clip: 'ac2', frame: 'browser', area: { x: 80, y: 120, w: 1760, h: 870 }, segments: 'auto', at: 0.6 });
+s.follow({ footage: 'cam' });
+for (const b of cam.backstages) {
+  s.backstage({ footage: 'cam', at: b.at, until: b.end });
+  s.flow({ id: `bs-${b.id}`, steps: ['Pago aprobado', 'Webhook de pagos', 'Matrícula creada'], area: s.reg.get('cam.page'), at: b.at + 0.4 });
+}
+```
+
+`demo <dir>` writes scenes like this one for every criterion; the scene time of a proof is `cam.sceneAt(proof.t)` and its place `cam.toScene(proof.rect)`.

@@ -119,6 +119,12 @@ t.rects; t.edges.forEach(([from, to], i) => s.edge({ from, to, at: 1 + i * 0.3 }
 
 The camera moves the scene's elements but never the **HUD**: `heading`, `sectionTag`, `caption`, `sourceFooter` and `journeyRail` are drawn in screen space on top (the heading and `journeyRail` fade out while the zoom goes from 1 to 1.15), so zooming never crops them. Ids registered by pieces are in scene coordinates; the camera maps them to the frame.
 
+## Footage and prepare
+
+A scene that uses `s.footage` reads recorded clips from `<dir>/footage/` next to the scene (`record` writes them; [demo-flow.md](demo-flow.md)). The build embeds the clip list, not the frames: the frames stay beside the page and every headless command serves them on loopback under `/assets/`, and `preview` serves the page instead of opening the file. The page is therefore not self-contained and is not an Artifact; the MP4 is the deliverable.
+
+Frames decode asynchronously, so the engine has `prepare(t)`: it loads what the frame at `t` needs, and export, stills, sheets, the player and the QA determinism probe await it before `render(t)`. `render(t)` stays pure; a piece that draws an image does its loading in its item's `prepare` and draws only what is already decoded. Scenes without footage never call it.
+
 ## Raw escape hatch
 
 Prefer a piece; reach for `raw` for a one-off decoration or a diagram no piece covers.
