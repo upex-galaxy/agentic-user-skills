@@ -80,7 +80,7 @@ claude.ai chat and Claude Code cloud sessions don't read the skills on your mach
 2. Turn on **Sync automatically** for that marketplace.
 3. Add **UPEX Skills**, then start a new session.
 
-It publishes `grilling` and `grill-me`. The list is the `skills` array in [`skills/.claude-plugin/plugin.json`](skills/.claude-plugin/plugin.json). To publish another skill, add its `"./<name>"` line and push to `main`. The plugin sets no `version`, so Claude Code treats each new commit as an update.
+It publishes the instruction-only skills listed in the `skills` array in [`skills/.claude-plugin/plugin.json`](skills/.claude-plugin/plugin.json). To publish another skill, add its `"./<name>"` line and push to `main`. The plugin sets no `version`, so Claude Code treats each new commit as an update. claude.ai may not pick up a push by itself: use **Check for updates** on the marketplace.
 
 If a machine also has these skills installed at user level, Claude Code lists both copies (`/grill-me` and `/upex-skills:grill-me`). To keep only the local one, run `claude plugin disable upex-skills@synced`.
 
