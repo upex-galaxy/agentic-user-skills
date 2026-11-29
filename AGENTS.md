@@ -173,14 +173,14 @@ silently dropping unknown fields is the bug class that once bit `rows[]`/`images
 
 ---
 
-## 8. CURRENT STATE — mkd v2 shipped on `feat/mkd`
+## 8. CURRENT STATE
 
-The wokitoki→mkd fusion is implemented on branch `feat/mkd` (rename + unified deck + docs), verified
-with types/lint + `playwright-cli` E2E (copy-mode full flow, persistence hydration, highlight-to-quote,
-`--wait` submit with stdout contract). UX/design reference lives at
-`agentic-qa-boilerplate/.session/pbi-jira-cache-refactor/catchup-decisiones.html` (the validated
-prototype). Pending follow-up in **`agentic-qa-boilerplate`**: its installer's `USER_LEVEL_SKILLS`
-still lists `wokitoki` — update it to `mkd` once this lands on main.
+- **`main` is what ships**: the skills in section 7 install from it.
+- **Sibling installers pick skills by name**: `USER_LEVEL_SKILLS` in `cli/install.ts` of
+  `agentic-qa-boilerplate` and `agentic-dev-boilerplate` lists the ones each installs. Renaming or
+  removing a skill folder needs the matching change there.
+- **CI** (`.github/workflows/ci.yml`) runs on every PR and every push to `main`: types, lint, tests,
+  and a copy-mode render of an `mkd` deck.
 
 ---
 
@@ -202,12 +202,12 @@ after the owner confirms (rule 3); larger work goes worktree → PR → `main`, 
 
 ## 10. MEMORY (engram)
 
-Engram is **per-project** — memories are scoped to this repo's path/remote, so the rich WokiToki build
-history saved under `agentic-qa-boilerplate` will NOT auto-surface here; the §8 handoff is the source of
-truth for the extraction. Going forward, in THIS repo: call `mem_save` proactively after any decision,
-convention, bug fix (with root cause), non-obvious discovery, or established pattern — don't wait to be
-asked. Before saying "done", save a `mem_session_summary` (Goal / Discoveries / Accomplished / Next
-Steps / Relevant Files).
+Engram is **per-project** — memories are scoped to this repo's path/remote, so history saved under
+another repo (the WokiToki build that preceded `mkd`, under `agentic-qa-boilerplate`) will NOT
+auto-surface here. In THIS repo: call `mem_save` proactively after any decision, convention, bug fix
+(with root cause), non-obvious discovery, or established pattern — don't wait to be asked. Before
+saying "done", save a `mem_session_summary` (Goal / Discoveries / Accomplished / Next Steps /
+Relevant Files).
 
 ---
 

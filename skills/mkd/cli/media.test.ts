@@ -21,6 +21,12 @@ function deck(media: unknown[], extra: Record<string, unknown> = {}) {
 
 const quiet = { warn: () => {} };
 
+/**
+ * `local` as written, `local * factor` when `CI` is set, because shared runners stall for reasons the code does not
+ * control. A local copy: each skill stays extractable on its own.
+ */
+const ciLimit = (local: number, factor: number): number => (process.env.CI ? local * factor : local);
+
 /** The error a promise rejects with (fails the test when it resolves). */
 async function failure(promise: Promise<unknown>): Promise<Error> {
   try {
@@ -165,7 +171,9 @@ describe('media: link cards', () => {
   });
   afterAll(async () => server.stop());
   const base = `http://localhost:${server.port}`;
-  const deps = { ...quiet, fetch: async (u: string, i?: RequestInit) => fetch(u, i), ogTimeoutMs: 200, ogMaxBytes: 65536 };
+  // Applies to every request here, so the ones expected to answer (200, 404) must fit inside it on a slow runner.
+  const ogTimeoutMs = ciLimit(200, 10);
+  const deps = { ...quiet, fetch: async (u: string, i?: RequestInit) => fetch(u, i), ogTimeoutMs, ogMaxBytes: 65536 };
 
   it('parses Open Graph, follows redirects and resolves relative images', async () => {
     const preview = await fetchLinkPreview(`${base}/moved`, { ...(await import('./media.ts')).defaultDeps, ...deps });
@@ -177,7 +185,7 @@ describe('media: link cards', () => {
 
   it('falls back to a plain titled link on 404 and on timeout, with a stderr note', async () => {
     const notes: string[] = [];
-    delay = 1000;
+    delay = ogTimeoutMs * 5;
     const raw = deck([{ type: 'link', url: 'https://example.com/a' }, { type: 'link', url: 'https://example.com/b' }]);
     const urls = [`${base}/missing`, `${base}/slow`];
     let call = 0;
