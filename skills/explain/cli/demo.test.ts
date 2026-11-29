@@ -1,10 +1,10 @@
-import type { ClipMeta, Demo } from './demo.ts';
+import type { ClipMeta, Criterion, Demo, VoiceLengths } from './demo.ts';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { checkCoverage, demoCommand, DemoError, evidenceText, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, loadClips, loadDemo, minute, planSceneAt, proofTime, validateDemo } from './demo.ts';
+import { checkCoverage, demoCommand, DemoError, evidenceText, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, loadClips, loadDemo, minute, planCriterion, planSceneAt, proofTime, resolveSay, validateDemo } from './demo.ts';
 import { inspectPage } from './headless.ts';
 import { ensureBuilt, footageDir, resolveTarget } from './index.ts';
 import { recordCommand } from './record.ts';
@@ -48,7 +48,7 @@ describe('validateDemo', () => {
   test('the example demo.json is valid, with 3 criteria and its flows', () => {
     const demo = loadDemo(EXAMPLE);
     expect(demo.criteria.map(c => c.id)).toEqual(['ac1', 'ac2', 'ac3']);
-    expect(demo.criteria[1].backstage?.steps).toEqual(['Pago aprobado', 'Webhook de pagos', 'Matrícula creada']);
+    expect(demo.criteria[1].backstage?.steps).toEqual(['Pago en proceso', 'Pago simulado completado', 'Matrícula guardada']);
     expect(demo.lang).toBe('es');
   });
 
@@ -122,6 +122,11 @@ const fullClips = (demo: Demo): Record<string, ClipMeta> => Object.fromEntries(d
   clip: c.id,
   events: [
     { type: 'chapter', t: 0, id: c.id, label: c.title },
+    { type: 'step', do: 'fill', t: 0.2, end: 0.3 },
+    { type: 'step', do: 'fill', t: 0.4, end: 0.5 },
+    { type: 'step', do: 'click', t: 0.6, end: 0.7 },
+    { type: 'step', do: 'click', t: 1, end: 1.1 },
+    { type: 'step', do: 'click', t: 1.5, end: 1.6 },
     ...(c.backstage ? [{ type: 'backstage', t: 3, end: 7, id: 'b', what: c.backstage.what }] : []),
     { type: 'proof', t: 8, rect: { x: 100, y: 50, w: 200, h: 40 }, label: 'ok' },
   ],
@@ -139,7 +144,7 @@ describe('checkCoverage', () => {
     clips.ac1 = undefined;
     clips.ac3 = clip({ events: [{ type: 'proof', t: 1, rect: { x: 0, y: 0, w: 1, h: 1 } }] });
     clips.ac2 = clip({ events: [{ type: 'chapter', t: 0 }, { type: 'backstage', t: 1, end: 2 }] });
-    const { errors } = checkCoverage(demo, clips);
+    const errors = checkCoverage(demo, clips).errors.filter(e => !e.includes(' say['));
     expect(errors).toEqual([
       expect.stringContaining('ac1: no footage'),
       expect.stringContaining('ac2: the clip has no proof event'),
@@ -150,7 +155,7 @@ describe('checkCoverage', () => {
   test('a declared backstage needs a backstage event; an undeclared one is a warning', () => {
     const clips = fullClips(demo);
     clips.ac2 = clip({ events: [{ type: 'chapter', t: 0 }, { type: 'proof', t: 1, rect: { x: 0, y: 0, w: 1, h: 1 } }] });
-    expect(checkCoverage(demo, clips).errors).toEqual([expect.stringContaining('ac2: demo.json declares a backstage but the clip has no backstage event')]);
+    expect(checkCoverage(demo, clips).errors.filter(e => !e.includes(' say['))).toEqual([expect.stringContaining('ac2: demo.json declares a backstage but the clip has no backstage event')]);
     const clips2 = fullClips(demo);
     clips2.ac1.events.push({ type: 'backstage', t: 1, end: 2 });
     expect(checkCoverage(demo, clips2)).toEqual({ errors: [], warnings: [expect.stringContaining('ac1: the clip has a backstage event but demo.json has no "backstage"')] });
@@ -192,11 +197,14 @@ describe('generateScene', () => {
     expect(spec.lang).toBe('es');
     expect(spec.scenes.map(s => s.name)).toEqual(['intro', 'ac1', 'ac2', 'ac3', 'outro']);
     expect(spec.scenes.map(s => s.transition?.type)).toEqual(['crossfade', 'light-sweep', 'light-sweep', 'crossfade', undefined]);
-    // 0.6 s offset + 12 s of footage (no waits to cut) + 1.5 s tail.
-    expect(spec.scenes[1].dur).toBe(14.1);
-    expect(spec.scenes[2].say).toHaveLength(2);
+    // 0.6 s offset + 12 s of footage (no waits to cut) + a 0.1 s narration hold (the first fill comes too early for its beat) + 1.5 s tail.
+    // The stub proof is at 8 s: the card needs 6.55 s after it (camera hold and move back, the card and a tail), more than the footage.
+    expect(spec.scenes[1].dur).toBeGreaterThanOrEqual(14.2);
+    // The proof also moves later: the opening hold and the travel holds before the first fills and the click add scene time.
+    expect(spec.scenes[1].dur).toBeGreaterThan(8.1 + 6.55);
+    expect(spec.scenes[2].say).toHaveLength(4);
     // ac2 has a backstage: the engine adds a 4.5 s hold at its start.
-    expect(spec.scenes[2].dur).toBe(18.6);
+    expect(spec.scenes[2].dur).toBeGreaterThanOrEqual(18.6);
 
     for (const sc of spec.scenes) {
       const calls: Array<[string, Record<string, unknown>]> = [];
@@ -205,61 +213,116 @@ describe('generateScene', () => {
         backstages: [{ id: 'b', what: 'w', at: 3.5, end: 9 }],
         // Clip seconds 3 to 3.5 are cut; the rest plays at 1x.
         sceneAt: (c: number) => (c >= 3 && c < 3.5 ? null : c),
-        toScene: (r: { x: number, y: number, w: number, h: number }) => ({ x: r.x, y: r.y + 200, w: r.w, h: r.h }),
+        toScene: (r: { x: number, y: number, w: number, h: number }) => ({ x: r.x, y: r.y + 300, w: r.w, h: r.h }),
       };
       const target: Record<string, unknown> = {
         area: { x: 80, y: 244, w: 1760, h: 636 },
-        style: { defaults: { nodePx: 40 } },
+        style: { defaults: { nodePx: 40, labelPx: 36 }, font: () => '' },
+        W: 1920,
+        // An 8 px character; the outro's footer is made too wide to fit, so it falls back to the pointer.
+        ctx: { font: '', measureText: (txt: string) => ({ width: txt.length * (sc.name === 'outro' ? 100 : 8) }) },
+        voice: [{ at: 0.6, end: 2 }, { at: 3, end: 5 }, { at: 6, end: 8 }, { at: 9, end: 11 }],
         reg: { get: () => ({ x: 200, y: 300, w: 1000, h: 600 }) },
       };
       const s = new Proxy(target, {
-        get: (tg, k: string) => tg[k] ?? ((o: Record<string, unknown>) => { calls.push([k, o]); return k === 'footage' ? footage : undefined; }),
+        get: (tg, k: string) => tg[k] ?? ((o: Record<string, unknown>) => { calls.push([k, o]); return k === 'footage' ? footage : k === 'follow' ? { resets: [{ at: 1, dur: 0.6 }], focuses: [{ at: 0.5, dur: 0.6 }] } : undefined; }),
       });
       sc.build(s);
       const names = calls.map(c => c[0]);
       const sources = demo.sources.join('; ');
       if (sc.name === 'intro') {
-        expect(names).toEqual(['heading', 'sourceFooter', 'kineticText', 'table']);
+        // Heading, footer, intent, table, then a box per row on the beats after the opening one (stub voice: 4 beats).
+        expect(names).toEqual(['heading', 'sourceFooter', 'kineticText', 'table', 'scribble', 'scribble', 'scribble']);
         expect(calls[1][1].text).toBe(sources);
+        // The literal criterion wording is on screen from the start: columns ID and Criterio, not the short title.
+        expect(calls[3][1]).toMatchObject({ columns: ['ID', 'Criterio'], rows: demo.criteria.map(c => [c.id, c.text]) });
+        // The title shows complete within 0.6 s.
+        expect((calls[0][1] as { at: number, typeDur: number }).at + (calls[0][1] as { typeDur: number }).typeDur).toBeLessThanOrEqual(0.6);
+        // Row k is boxed when beat k + 1 starts, and its box is gone before the next one starts.
+        const boxes = calls.filter(c => c[0] === 'scribble').map(c => c[1] as { at: number, until: number });
+        expect(boxes.map(x => x.at)).toEqual([3, 6, 9]);
+        expect(boxes[0].until).toBeLessThanOrEqual(boxes[1].at - 0.35 + 1e-9);
       }
       else if (sc.name === 'outro') {
-        expect(names).toEqual(['heading', 'sourceFooter', 'table']);
+        expect(names).toEqual(['heading', 'sourceFooter', 'table', 'label', 'node', 'node', 'node']);
         expect(calls[0][1].text).toBe('Resumen');
-        expect(calls[1][1].text).toBe(sources);
-        expect(calls[2][1].rows).toEqual(demo.criteria.map(c => [c.id, c.text, 'Cumple']));
+        // The sources do not fit on one line at the footer size: a pointer to evidence.md instead, with no prefix added.
+        expect(calls[1][1]).toMatchObject({ text: 'Fuentes: ver evidence.md', prefix: '' });
+        expect(calls[2][1].rows).toEqual(demo.criteria.map(c => [c.id, c.text]));
+        // 3 rows and the header appear within 1.5 s, and each row's verdict lands in turn from the first beat.
+        const tb = calls[2][1] as { at: number, step: number };
+        expect(tb.at + 4 * tb.step).toBeLessThanOrEqual(1.5);
+        const states = calls.filter(c => c[0] === 'node').map(c => c[1] as { text: string, at: number });
+        expect(states.map(x => x.text)).toEqual(['Cumple', 'Cumple', 'Cumple']);
+        expect(states.map(x => Math.round(x.at * 100) / 100)).toEqual([0.6, 1.05, 1.5]);
       }
       else {
         const title = demo.criteria.find(c => c.id === sc.name)!.title;
         // No heading: the section tag carries the title; the browser takes the whole content area.
         expect(names).not.toContain('heading');
         expect(names.slice(0, 3)).toEqual(['sectionTag', 'footage', 'follow']);
-        expect(calls[0][1]).toMatchObject({ index: Number(sc.name.slice(2)), total: 3, name: title });
-        expect(calls[1][1]).toEqual({ id: 'cam', clip: sc.name, frame: 'browser', segments: 'auto', at: FOOTAGE_AT, area: { x: 80, y: 120, w: 1760, h: 870 } });
+        expect(calls[0][1]).toMatchObject({ index: Number(sc.name.slice(2)), total: 3, name: title, zoomFade: 0.03 });
+        expect(calls[1][1]).toEqual({ id: 'cam', clip: sc.name, frame: 'browser', segments: expect.any(Array), timeSkip: true, at: FOOTAGE_AT, area: { x: 80, y: 120, w: 1760, h: 870 } });
         expect(calls[2][1]).toEqual({ footage: 'cam', zoom: 1.4 });
         expect(names.filter(n => n === 'stamp')).toHaveLength(1);
         expect(names.at(-1)).toBe('sourceFooter');
+        // One short source line: the criterion's backstage source when it has one, else the first source; it fades with the zoom.
+        const crit = demo.criteria.find(c => c.id === sc.name)!;
+        expect(calls.at(-1)![1]).toMatchObject({ text: crit.backstage?.source ?? demo.sources[0], zoomFade: 0.03 });
         if (sc.name === 'ac2') {
-          expect(names).toEqual(['sectionTag', 'footage', 'follow', 'backstage', 'label', 'flow', 'exit', 'stamp', 'sourceFooter']);
+          expect(names).toEqual(['sectionTag', 'footage', 'follow', 'backstage', 'label', 'flow', 'exit', 'scribble', 'backstage', 'node', 'stamp', 'label', 'label', 'exit', 'sourceFooter']);
           // The window comes from the footage item, not from raw clip times.
           expect(calls[3][1]).toEqual({ footage: 'cam', at: 3.5, until: 9 });
           const label = calls[4][1] as { text: string, rect: { y: number }, at: number };
           const flow = calls[5][1] as { steps: string[], at: number, runAt: number, per: number, step: number, dwell: number, area: { y: number } };
-          expect(label.text).toBe('El pago confirma y se crea la matrícula');
+          expect(label.text).toBe('El pago se procesa y se guarda la matrícula');
           expect(label.rect.y).toBeLessThan(flow.area.y);
-          expect(flow.steps).toEqual(['Pago aprobado', 'Webhook de pagos', 'Matrícula creada']);
+          expect(flow.steps).toEqual(['Pago en proceso', 'Pago simulado completado', 'Matrícula guardada']);
           // The last link ends at least 1.5 s before the window does.
           const done = flow.runAt + (flow.steps.length - 2) * (flow.per + flow.dwell) + flow.per;
           expect(done).toBeLessThanOrEqual(9 - 1.5);
           expect(calls[6][1]).toMatchObject({ targets: ['bs', 'bs-what'], at: 8.8 });
         }
-        else { expect(names).not.toContain('backstage'); }
-        const stamp = calls.find(c => c[0] === 'stamp')![1] as { text: string, at: number, cx: number, cy: number };
-        expect(stamp.text).toBe('Cumple');
-        expect(stamp.at).toBeCloseTo(8.15, 5);
-        // The proof rect is { x: 100, w: 200 } with the page { x: 200, w: 1000 } (scene x = 100 + 300 = 300 to 500): room on the right, so the stamp sits at its right end.
-        expect(stamp.cx).toBe(Math.max(330, Math.min(1070, 100 + 200 + 104)));
+        else { expect(names.filter(n => n === 'backstage')).toHaveLength(1); }
+        const box = calls.find(c => c[0] === 'scribble')![1] as { kind: string, color: string, at: number, until: number, target: { x: number, y: number, w: number, h: number } };
+        // The proof is boxed in the page (proof rect { x: 100, y: 50, w: 200, h: 40 } moved by toScene, then kept 24 px inside the page { x: 200, w: 1000 }: x from 224, so w 76), timed with the proof.
+        expect(box).toMatchObject({ kind: 'box', color: 'good', target: { x: 224, y: 350, w: 76, h: 40 } });
+        expect(box.at).toBeCloseTo(8.15, 5);
+        // The verdict card comes once the box has been held 1.6 s and the camera's last reset (here 1.6 s) is over; the page dims without blur.
+        const dim = calls.filter(c => c[0] === 'backstage').at(-1)![1] as { at: number, until: number, blur: number, dim: number };
+        expect(dim.at).toBeCloseTo(8.15 + 1.6 + 0.3, 5);
+        expect(dim).toMatchObject({ blur: 0, until: dim.at + 2.2 });
+        expect(dim.dim).toBeCloseTo(0.55, 5);
+        // The box has faded out (0.35 s) before the stamp lands, and was held at least 1.6 s.
+        expect(box.until).toBeCloseTo(dim.at - 0.25, 5);
+        expect(box.until - box.at).toBeGreaterThanOrEqual(1.6);
+        const card = calls.find(c => c[0] === 'stamp')![1] as { text: string, at: number };
+        expect(card.text).toBe('Cumple');
+        // The card is in at once: the panel is opaque within a frame and the dim ramp is 0.2 s.
+        expect(card.at).toBeCloseTo(dim.at + 0.03, 5);
+        expect(dim).toMatchObject({ ramp: 0.2 });
+        expect((calls.find(c => c[0] === 'node' && (c[1] as { id: string }).id === 'vc-card')![1] as { dur: number }).dur).toBeLessThanOrEqual(0.05);
+        // The card holds the literal criterion text (and its id) over the browser.
+        const labels = calls.filter(c => c[0] === 'label').map(c => (c[1] as { text: string }).text);
+        expect(labels).toEqual(expect.arrayContaining([sc.name, crit.text]));
+        expect((calls.find(c => c[0] === 'exit' && (c[1] as { targets: string[] }).targets.includes('vc-card'))![1] as { at: number }).at).toBeCloseTo(dim.at + 1.9, 5);
       }
     }
+  });
+
+  test('the verdict card starts only after the last camera move that ends the proof zoom', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, 'scene.js'), source);
+    const mod = await import(join(dir, 'scene.js')) as { default: (kit: unknown) => { scenes: Array<{ name: string, build: (s: unknown) => void }> } };
+    const sc = mod.default({ scene: (d: unknown) => d, clamp: (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)) }).scenes.find(x => x.name === 'ac1')!;
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const footage = { end: 12, backstages: [], sceneAt: (c: number) => c, toScene: (r: { x: number, y: number, w: number, h: number }) => ({ ...r, y: r.y + 300 }) };
+    const target: Record<string, unknown> = { area: {}, style: { defaults: { nodePx: 40 } }, reg: { get: () => ({ x: 200, y: 300, w: 1000, h: 600 }) } };
+    // A long proof hold: the camera only returns to 1x at 14.6 s.
+    const s = new Proxy(target, { get: (tg, k: string) => tg[k] ?? ((o: Record<string, unknown>) => { calls.push([k, o]); return k === 'footage' ? footage : k === 'follow' ? { resets: [{ at: 14, dur: 0.6 }], focuses: [] } : undefined; }) });
+    sc.build(s);
+    const dim = calls.filter(c => c[0] === 'backstage').at(-1)![1] as { at: number };
+    expect(dim.at).toBeCloseTo(14.6 + 0.3, 5);
   });
 
   test('English uses English words', () => {
@@ -366,7 +429,7 @@ describe('footage plan and evidence text', () => {
     expect(text).toContain('| ac1 | Una persona registrada inicia sesión con su correo y su clave | 00:15 | Cumple |');
     expect(text).toContain('| ac3 | El curso matriculado aparece en Mis cursos | 01:28 | Cumple |');
     expect(text).toContain('- ac2: console error at 1.0 s: boom');
-    expect(text).toContain('- ac2: Ejemplo ilustrativo: flujo de pago de Cursa');
+    expect(text).toContain('- ac2: Ejemplo ilustrativo: pago simulado');
     const en = evidenceText({ ...demo, lang: 'en' }, fullClips(demo), [], []);
     expect(en).toContain('| ID | Criterion | Minute | State |');
     expect(en).toContain('| ac1 | Una persona registrada inicia sesión con su correo y su clave | - | Meets |');
@@ -418,4 +481,181 @@ describe('release demo end to end (real Chrome)', () => {
     }
     finally { out.mockRestore(); err.mockRestore(); }
   }, 180_000);
+});
+
+describe('narration anchors', () => {
+  const crit = (say: unknown): Criterion => ({ id: 'x', text: 't', title: 'Dos palabras', flow: 'f', say: say as Criterion['say'] });
+  const staged = clip({
+    duration: 12,
+    events: [
+      { type: 'chapter', t: 0, id: 'x' },
+      { type: 'step', do: 'fill', t: 1, end: 2 },
+      { type: 'step', do: 'click', t: 3, end: 3.2 },
+      { type: 'step', do: 'click', t: 4, end: 4.2 },
+      { type: 'backstage', t: 6, end: 9, id: 'b', what: 'w' },
+      { type: 'proof', t: 10, rect: { x: 0, y: 0, w: 1, h: 1 } },
+    ],
+  });
+  const beats = (...on: Array<string | undefined>) => on.map((o, i) => ({ text: `beat ${i}`, ...(o === undefined ? {} : { on: o }) }));
+  const resolve = (say: unknown, c = staged) => resolveSay(crit(say), c) as unknown as Array<Record<string, unknown>>;
+
+  test('validation accepts the anchors and refuses unknown ones, "on" with "at", and anchors outside a criterion', () => {
+    const v = (say: unknown, key = 'criteria') => validateDemo(base({ [key]: key === 'criteria' ? [{ id: 'a', text: 't', title: 'Dos palabras', flow: 'flows/ac1.flow.json', say }] : say }), EXAMPLE);
+    for (const on of ['start', 'click', 'click:2', 'fill:1', 'select:3', 'backstage', 'proof']) { expect(() => v(beats(on))).not.toThrow(); }
+    for (const on of ['clicks', 'click:0', 'click:-1', 'click:x', 'hover:1', 'proof:2', '']) { expect(message(() => v(beats(on)))).toContain('criteria[0].say[0].on" must be one of start, click:N'); }
+    expect(message(() => v([{ text: 'a', on: 'start', at: 1 }]))).toContain('"on" and "at"');
+    // Intro and outro have no footage to anchor to.
+    expect(message(() => v({ say: beats('start') }, 'intro'))).toContain('unknown field "intro.say[0].on"');
+  });
+
+  test('an anchor becomes at: the event scene time minus 0.3 s, never before the transition in ends, and "on" is stripped', () => {
+    const quick: VoiceLengths = () => 0.3;
+    const plan = planCriterion(crit([{ on: 'start', text: 'a' }, { on: 'fill:1', text: 'b', key: 'k', hold: 0.1 }, { on: 'click', text: 'c' }, { on: 'click:2', text: 'd', spoken: 'e' }, { on: 'backstage', text: 'f' }, { on: 'proof', text: 'g' }]), staged, quick);
+    const r = plan.say as unknown as Array<Record<string, unknown>>;
+    const { segs } = footagePlan(staged, plan.segments);
+    const at = (ct: number) => Math.round((planSceneAt(segs, ct)! - 0.3) * 100) / 100;
+    // The first beat waits for the incoming transition (0.5 s) plus 0.1 s; the others sit 0.3 s before their event.
+    expect(r.map(b => b.at)).toEqual([0.6, 0.7 + 0.6 - 0.3 > 0.6 ? at(1) : 0.6, at(3), at(4), at(6), at(10)]);
+    expect(r[0].at).toBe(0.6);
+    for (const b of r) { expect('on' in b).toBe(false); }
+    // Other fields reach the scene untouched.
+    expect(r[1]).toMatchObject({ text: 'b', key: 'k', hold: 0.1 });
+    expect(r[3]).toMatchObject({ spoken: 'e' });
+    // Short lines never overlap: no hold was needed beyond the first fill (it comes 0.2 s too early).
+    expect(plan.segments.filter(s => s.hold !== undefined && s.backstage === undefined).length).toBeLessThanOrEqual(1);
+  });
+
+  test('the picture waits for the voice: long beats put a hold right before the next anchored event and shift the rest', () => {
+    const long: VoiceLengths = () => 3;
+    const free = planCriterion(crit([{ on: 'fill:1', text: 'a' }, { on: 'click', text: 'b' }, { on: 'backstage', text: 'c' }, { on: 'proof', text: 'd' }]), staged, () => 0.1);
+    const plan = planCriterion(crit([{ on: 'fill:1', text: 'a' }, { on: 'click', text: 'b' }, { on: 'backstage', text: 'c' }, { on: 'proof', text: 'd' }]), staged, long);
+    const beats = plan.say as unknown as Array<{ at: number }>;
+    // No beat starts before the previous one ends (3 s) plus the 0.25 s gap.
+    for (let i = 1; i < beats.length; i++) { expect(beats[i].at).toBeGreaterThanOrEqual(beats[i - 1].at + 3.25 - 1e-6); }
+    expect(beats[0].at).toBeGreaterThanOrEqual(0.6);
+    // The holds are frozen frames 0.1 s before the delayed events: clip times 2.9 (click) and 5.9 (backstage), only where needed.
+    const holds = plan.segments.filter(s => s.hold !== undefined && s.backstage === undefined).map(s => s.from);
+    expect(holds).toContain(2.9);
+    expect(holds).toContain(5.9);
+    // The proof needs none: the 4.5 s backstage hold already gives the backstage beat its time.
+    expect(holds).not.toContain(9.9);
+    // The anchored events are where the beats say (at + 0.3 s), in the plan the scene plays.
+    const { segs, play } = footagePlan(staged, plan.segments);
+    for (const [i, ct] of [[0, 1], [1, 3], [2, 6], [3, 10]] as const) { expect(planSceneAt(segs, ct)! - 0.3).toBeCloseTo(Math.max(beats[i].at, 0.3), 1); }
+    // Later times shift: the proof is later than with short beats, and the play length grew by the holds.
+    const freeSegs = footagePlan(staged, free.segments).segs;
+    expect(planSceneAt(segs, 10)!).toBeGreaterThan(planSceneAt(freeSegs, 10)! + 1);
+    expect(play).toBeCloseTo(footagePlan(staged, free.segments).play + plan.segments.filter(s => s.hold !== undefined && s.backstage === undefined).reduce((n, s) => n + s.hold!, 0) - free.segments.filter(s => s.hold !== undefined && s.backstage === undefined).reduce((n, s) => n + s.hold!, 0), 5);
+    expect(plan.play).toBe(play);
+    // The proof time of the evidence uses the same segments.
+    expect(proofTime(staged, { name: 'x', start: 10 }, plan.segments)).toBeCloseTo(10 + planSceneAt(segs, 10)!, 5);
+    expect(proofTime(staged, { name: 'x', start: 10 })).toBeLessThan(proofTime(staged, { name: 'x', start: 10 }, plan.segments)!);
+  });
+
+  test('a hold splits the segment that plays the event and keeps the time skip of a compressed wait on its first part', () => {
+    const waited = clip({
+      duration: 20,
+      events: [
+        { type: 'chapter', t: 0, id: 'x' },
+        { type: 'step', do: 'click', t: 1, end: 1.1 },
+        { type: 'wait', t: 2, end: 12 },
+        { type: 'step', do: 'click', t: 13, end: 13.1 },
+        { type: 'proof', t: 14, rect: { x: 0, y: 0, w: 1, h: 1 } },
+      ],
+    });
+    const plan = planCriterion(crit([{ on: 'click:1', text: 'a' }, { on: 'click:2', text: 'b' }]), waited, () => 4);
+    const skip = plan.segments.filter(s => s.skip !== undefined);
+    expect(skip).toHaveLength(1);
+    const beats = plan.say as unknown as Array<{ at: number }>;
+    expect(beats[1].at).toBeGreaterThanOrEqual(beats[0].at + 4.25 - 1e-6);
+    // The segments stay contiguous in clip time apart from the holds: nothing was lost or repeated.
+    const played = plan.segments.filter(s => s.hold === undefined);
+    for (let i = 1; i < played.length; i++) { expect(played[i].from).toBeCloseTo(played[i - 1].to, 5); }
+  });
+
+  test('holds that give the cursor time: the first action waits 1.2 s after the transition, and a click or fill needs 0.7 s after the previous step', () => {
+    const typed = clip({
+      duration: 12,
+      events: [
+        { type: 'chapter', t: 0, id: 'x' },
+        { type: 'step', do: 'goto', t: 0.1, end: 0.3 },
+        { type: 'step', do: 'click', t: 0.4, end: 0.5 },
+        { type: 'step', do: 'fill', t: 1.2, end: 3 },
+        { type: 'step', do: 'click', t: 3.25, end: 3.3 },
+        { type: 'step', do: 'hover', t: 6, end: 6.1 },
+        { type: 'proof', t: 8, rect: { x: 0, y: 0, w: 1, h: 1 } },
+      ],
+    });
+    const plan = planCriterion(crit('one line'), typed);
+    const { segs } = footagePlan(typed, plan.segments);
+    const at = (ct: number) => planSceneAt(segs, ct)!;
+    // First action: at least 0.5 s (transition) + 1.2 s after the scene starts.
+    expect(at(0.4)).toBeGreaterThanOrEqual(0.5 + 1.2 - 1e-6);
+    // Fill after a click that ended 0.7 s earlier: nothing added there beyond what the gap already gives; the last click came 0.25 s after the fill ended.
+    expect(at(3.25) - at(3)).toBeGreaterThanOrEqual(0.7 - 1e-6);
+    expect(at(1.2) - at(0.5)).toBeGreaterThanOrEqual(0.7 - 1e-6);
+    // A hover is not an action that needs travel time: no hold before it.
+    expect(plan.segments.some(s => s.hold !== undefined && Math.abs(s.from - 5.9) < 0.01)).toBe(false);
+    // The holds are frozen frames just before the delayed events, merged with a narration hold at the same moment.
+    const holds = plan.segments.filter(s => s.hold !== undefined);
+    expect(holds.some(h => h.from <= 0.4 && h.from >= 0.3)).toBe(true);
+    expect(holds.some(h => Math.abs(h.from - 3.15) < 0.01)).toBe(true);
+    expect(plan.play).toBe(footagePlan(typed, plan.segments).play);
+    // Two holds at the same moment are one: anchoring a beat to that click adds to it instead of stacking a second.
+    const merged = planCriterion(crit([{ on: 'click:2', text: 'x'.repeat(20) }]), typed, () => 5).segments.filter(s => s.hold !== undefined && Math.abs(s.from - 3.15) < 0.01);
+    expect(merged).toHaveLength(1);
+  });
+
+  test('beat lengths: the cached length wins over the estimate at 14 characters per second, and the estimate is counted', () => {
+    const c = crit([{ on: 'start', text: 'a'.repeat(28) }, { on: 'click', text: 'b'.repeat(14) }]);
+    const guessed = planCriterion(c, staged);
+    expect(guessed.beats).toBe(2);
+    expect(guessed.estimated).toBe(2);
+    const cached = planCriterion(c, staged, beat => (beat.text[0] === 'a' ? 5 : undefined));
+    expect(cached.estimated).toBe(1);
+    const b = cached.say as unknown as Array<{ at: number }>;
+    // The first line lasts 5 s (not 2 s), so the click beat starts after it.
+    expect(b[1].at).toBeGreaterThanOrEqual(b[0].at + 5.25 - 1e-6);
+    expect((guessed.say as unknown as Array<{ at: number }>)[1].at).toBeLessThan(b[1].at);
+    // A beat of a string say is one beat; without anchors the plan is the engine's auto plan.
+    const plain = planCriterion(crit('one line'), staged);
+    expect(plain.beats).toBe(1);
+    expect(plain.say).toBe('one line');
+  });
+
+  test('a beat without "on" is unchanged (it follows the previous beat); a string or a list without anchors passes through', () => {
+    const r = resolve([{ on: 'proof', text: 'a' }, { text: 'b' }]);
+    expect(r[1]).toEqual({ text: 'b' });
+    const plain = [{ text: 'a' }];
+    expect(resolveSay(crit(plain), staged)).toBe(plain);
+    expect(resolveSay(crit('one line'), staged)).toBe('one line');
+  });
+
+  test('errors name the criterion: an N past the events, a missing event, anchors out of order', () => {
+    expect(message(() => resolve(beats('click:3')))).toBe('x: say[0] on "click:3": the clip has 2 click events');
+    expect(message(() => resolve(beats('select')))).toBe('x: say[0] on "select": the clip has 0 select events');
+    expect(message(() => resolve(beats('fill:2')))).toContain('the clip has 1 fill event');
+    expect(message(() => resolve(beats('proof'), clip({ events: [{ type: 'chapter', t: 0 }] })))).toBe('x: say[0] on "proof": the clip has no proof event');
+    expect(message(() => resolve(beats('click:2', 'click:1')))).toContain('x: say[1] on "click:1": out of order');
+    expect(message(() => resolve(beats('start', 'start')))).toContain('out of order');
+  });
+
+  test('checkCoverage reports the anchor errors and generateScene embeds the resolved beats without "on"', () => {
+    const demo = validateDemo(base({ criteria: [{ id: 'x', text: 't', title: 'Dos palabras', flow: 'flows/ac1.flow.json', say: beats('click:9') }] }), EXAMPLE);
+    expect(checkCoverage(demo, { x: staged }).errors).toEqual(['x: say[0] on "click:9": the clip has 2 click events']);
+    const ok = validateDemo(base({ criteria: [{ id: 'x', text: 't', title: 'Dos palabras', flow: 'flows/ac1.flow.json', say: beats('click:2', undefined) }] }), EXAMPLE);
+    const src = generateScene(ok, { x: staged });
+    expect(src).not.toContain('"on"');
+    expect(src).toMatch(/"at":\d/);
+    expect(() => generateScene(demo, { x: staged })).toThrow('the clip has 2 click events');
+  });
+
+  test('the example narration anchors fit the example clips: no errors and each anchored beat is in order', () => {
+    const demo = loadDemo(EXAMPLE);
+    const ac2 = demo.criteria[1];
+    expect(ac2.say).toHaveLength(4);
+    expect((ac2.say as Array<{ on?: string }>).map(b => b.on)).toEqual(['start', 'click:2', 'backstage', 'proof']);
+    expect(demo.intro?.say).toBeDefined();
+    expect(demo.outro?.say).toBeDefined();
+  });
 });

@@ -1,3 +1,4 @@
+import type { AudioConfig } from './audio.ts';
 // explain demo: a release demo from acceptance criteria. demo.json (in the explainer folder) lists the criteria and one
 // flow per criterion; `explain record <dir>` records them all, `explain demo <dir>` checks the footage covers every
 // criterion and writes scene.js. Validation, coverage and scene generation are pure functions (tested without a browser).
@@ -5,7 +6,9 @@ import type { RecordResult } from './record.ts';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { footageEnd, planSegments, sceneAtSegments } from '../engine/pieces/demo.js';
+import { AudioUsageError, resolveProvider, resolveVoice } from './audio.ts';
 import { FlowError, loadFlow, normalizeBase, recordClip, RecordUsageError } from './record.ts';
+import { clipSeconds, planVoice } from './voice.ts';
 
 export class DemoError extends Error {}
 /** A RecordUsageError, so `explain record` reports it with exit 2. */
@@ -19,7 +22,7 @@ export const MAX_CRITERIA = 8;
 // ---------------------------------------------------------------------------
 
 /** One narration beat as references/audio.md describes it. */
-export interface SayBeat { text: string, at?: number, spoken?: string, hold?: number, key?: string }
+export interface SayBeat { text: string, at?: number, spoken?: string, hold?: number, key?: string, on?: string }
 export type Say = string | SayBeat[];
 
 export interface Backstage {
@@ -87,7 +90,10 @@ function text(raw: Record<string, unknown>, key: string, where: string): string 
   return v;
 }
 
-function say(raw: unknown, where: string): Say {
+const ANCHOR = /^(?:start|backstage|proof|(?:click|fill|select)(?::[1-9]\d*)?)$/;
+export const ANCHORS = 'start, click:N, fill:N, select:N, backstage, proof';
+
+function say(raw: unknown, where: string, anchors = false): Say {
   if (typeof raw === 'string' && raw.trim()) {
     if (OPENING_MARK.test(raw)) { throw new DemoError(`demo.json: "${where}" has an opening inverted question or exclamation mark`); }
     return raw;
@@ -95,12 +101,16 @@ function say(raw: unknown, where: string): Say {
   if (Array.isArray(raw) && raw.length > 0) {
     return raw.map((b, i) => {
       if (!isObject(b) || !isText(b.text)) { throw new DemoError(`demo.json: "${where}[${i}]" must be a beat with a non-empty "text"`); }
-      onlyKeys(b, ['text', 'at', 'spoken', 'hold', 'key'], `${where}[${i}]`);
+      onlyKeys(b, anchors ? ['text', 'at', 'spoken', 'hold', 'key', 'on'] : ['text', 'at', 'spoken', 'hold', 'key'], `${where}[${i}]`);
       if (OPENING_MARK.test(b.text)) { throw new DemoError(`demo.json: "${where}[${i}].text" has an opening inverted question or exclamation mark`); }
+      if (b.on !== undefined && (typeof b.on !== 'string' || !ANCHOR.test(b.on))) {
+        throw new DemoError(`demo.json: "${where}[${i}].on" must be one of ${ANCHORS} (N counts from 1)`);
+      }
+      if (b.on !== undefined && b.at !== undefined) { throw new DemoError(`demo.json: "${where}[${i}]" has "on" and "at"; use one`); }
       return b as unknown as SayBeat;
     });
   }
-  throw new DemoError(`demo.json: "${where}" must be a string or a non-empty list of beats ({ text, at?, spoken?, hold?, key? })`);
+  throw new DemoError(`demo.json: "${where}" must be a string or a non-empty list of beats ({ text, at?, spoken?, hold?, key?${anchors ? ', on?' : ''} })`);
 }
 
 function parseBackstage(raw: unknown, where: string): Backstage {
@@ -213,7 +223,7 @@ export function validateDemo(input: unknown, dir?: string): Demo {
       }
     }
     const criterion: Criterion = { id: c.id, text: ctext, title: ctitle, flow };
-    if (c.say !== undefined) { criterion.say = say(c.say, `${where}.say`); }
+    if (c.say !== undefined) { criterion.say = say(c.say, `${where}.say`, true); }
     if (c.backstage !== undefined) { criterion.backstage = parseBackstage(c.backstage, `${where}.backstage`); }
     demo.criteria.push(criterion);
   });
@@ -291,6 +301,7 @@ export interface ClipEvent {
   what?: string
   kind?: string
   text?: string
+  do?: string
   rect?: { x: number, y: number, w: number, h: number }
 }
 
@@ -339,6 +350,8 @@ export function checkCoverage(demo: Demo, clips: Record<string, ClipMeta | undef
     if (!c.backstage && events.some(e => e.type === 'backstage')) {
       warnings.push(`${c.id}: the clip has a backstage event but demo.json has no "backstage" for it; it will not be drawn`);
     }
+    try { planCriterion(c, clip); }
+    catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
     for (const e of events) {
       if (e.type !== 'error') { continue; }
       warnings.push(`${c.id}: ${e.kind ?? 'error'} error at ${clock(e.t)}: ${(e.text ?? '').slice(0, 140)}`);
@@ -359,12 +372,18 @@ const WORDS = {
 const TAIL = 1.5;
 /** Scene time the footage starts at: the incoming transition (0.5 s) is over before the first click. */
 export const FOOTAGE_AT = 0.6;
-interface Seg { from: number, to: number, speed: number, hold?: number, at: number, end: number }
+export interface Seg { from: number, to: number, speed: number, hold?: number, skip?: { seconds: number }, cutBefore?: number, backstage?: { id: string, what: string, end: number }, at: number, end: number }
+/** A segment as the scene gets it (no times: the footage piece lays them out). */
+export type RawSeg = Omit<Seg, 'at' | 'end'>;
 
-/** The segments the engine plays for segments: 'auto' (its own planSegments, holds included) and the play length in seconds. */
-export function footagePlan(clip: ClipMeta): { segs: Seg[], play: number } {
+/**
+ * The segments the footage plays and the play length in seconds. Without `segments` that is the engine's 'auto' plan
+ * (holds included); with them, the explicit list a demo scene carries (planDemo), laid out by the engine's own code.
+ */
+export function footagePlan(clip: ClipMeta, segments?: RawSeg[]): { segs: Seg[], play: number } {
+  const o = segments === undefined ? { segments: 'auto' } : { segments };
   // eslint-disable-next-line ts/no-unsafe-call -- the engine module is untyped JS (shims.d.ts)
-  return { segs: planSegments(clip, { segments: 'auto' }) as Seg[], play: footageEnd(clip, { segments: 'auto' }) as number };
+  return { segs: planSegments(clip, o) as Seg[], play: footageEnd(clip, o) as number };
 }
 
 /** Scene time of clip time c in the plan (offset by the footage start, the engine's mapping); a time inside a cut moves to the next kept moment. */
@@ -376,6 +395,222 @@ export function planSceneAt(segs: Seg[], c: number): number | null {
   return next ? FOOTAGE_AT + next.at : null;
 }
 
+/** How early the voice starts before the action it names. */
+const LEAD = 0.3;
+/** Silence between two beats and the voice speed of an estimate (characters per second), as the engine's layout has them. */
+const GAP = 0.25;
+const EST_CPS = 14;
+/** The incoming transition of a criterion scene; no beat starts before it ends plus 0.1 s. */
+const TR_IN = 0.5;
+const MIN_START = TR_IN + 0.1;
+/** The frozen frame of a narration hold starts this long before the event it delays. */
+const HOLD_BEFORE = 0.1;
+
+/** Real seconds of a beat's line when it is already in the voice cache, else undefined. */
+export type VoiceLengths = (beat: SayBeat) => number | undefined;
+
+export interface CriterionPlan {
+  /** The footage segments the scene plays: the auto cuts, the backstage holds and the narration holds. */
+  segments: RawSeg[]
+  /** The criterion's say with every anchor resolved to an at (and "on" removed); undefined without say. */
+  say: Say | undefined
+  /** Seconds the footage plays (the segments' length). */
+  play: number
+  beats: number
+  /** Beats whose length was estimated because their line is not in the voice cache. */
+  estimated: number
+}
+
+const ceil2 = (n: number) => Math.ceil(n * 100 - 1e-6) / 100;
+const raw = (s: Seg): RawSeg => {
+  const { at: _at, end: _end, ...rest } = s;
+  return rest;
+};
+
+/** Insert a frozen-frame hold of d seconds just before clip time ct, splitting the segment that plays it. */
+function insertHold(list: RawSeg[], ct: number, d: number, before = HOLD_BEFORE): RawSeg[] {
+  const h = Math.max(0, Math.round((ct - before) * 1000) / 1000);
+  const hold: RawSeg = { from: h, to: h, speed: 1, hold: Math.ceil(d * 20 - 1e-6) / 20 };
+  const out = [...list];
+  const i = out.findIndex(s => s.hold === undefined && s.to > h);
+  if (i < 0) { out.push(hold); return out; }
+  const s = out[i];
+  if (s.from < h) {
+    const { skip: _skip, cutBefore: _cut, backstage: _bs, ...second } = s;
+    out.splice(i, 1, { ...s, to: h }, hold, { ...second, from: h });
+  }
+  else { out.splice(i, 0, hold); }
+  return out;
+}
+
+/** Two holds of the same moment (a travel hold and a narration hold) become one. */
+function mergeHolds(list: RawSeg[]): RawSeg[] {
+  const out: RawSeg[] = [];
+  for (const s of list) {
+    const p = out[out.length - 1];
+    if (p && p.hold !== undefined && s.hold !== undefined && !p.backstage && !s.backstage && Math.abs(p.from - s.from) < 1e-6) { out[out.length - 1] = { ...p, hold: Math.round((p.hold + s.hold) * 20) / 20 }; }
+    else { out.push(s); }
+  }
+  return out;
+}
+
+/** A click, fill or select starts at least this long after the previous step ends, so the cursor can be seen travelling to it. */
+const TRAVEL_MIN = 0.7;
+/** The first action of a clip happens at least this long after the incoming transition ends. */
+const OPEN_AFTER = 1.2;
+
+/**
+ * Footage holds that give the viewer time: before the first action of the clip (so it happens OPEN_AFTER s after the
+ * transition in ends, with the page settled) and before every click, fill or select that would start less than
+ * TRAVEL_MIN s after the previous step ends. The same { from, to, hold } segments as the narration holds.
+ */
+function padSegments(clip: ClipMeta, list: RawSeg[]): RawSeg[] {
+  const steps = clip.events.filter(e => e.type === 'step' && e.do !== undefined && e.do !== 'goto').sort((a, b) => a.t - b.t);
+  let segments = list;
+  steps.forEach((e, i) => {
+    const first = i === 0;
+    if (!first && !['click', 'fill', 'select'].includes(e.do ?? '')) { return; }
+    const segs = footagePlan(clip, segments).segs;
+    const t0 = planSceneAt(segs, e.t);
+    if (t0 === null) { return; }
+    const prev = first ? undefined : steps[i - 1];
+    const prevEnd = prev === undefined ? 0 : (prev.end ?? prev.t);
+    let need: number;
+    if (prev === undefined) { need = TR_IN + OPEN_AFTER - t0; }
+    else {
+      const tp = planSceneAt(segs, prevEnd);
+      need = tp === null ? 0 : TRAVEL_MIN - (t0 - tp);
+    }
+    if (need > 0.02) { segments = insertHold(segments, e.t, need, Math.min(HOLD_BEFORE, Math.max(0, e.t - prevEnd))); }
+  });
+  return mergeHolds(segments);
+}
+
+/**
+ * The footage plan and the resolved narration of one criterion. A beat with "on" is anchored to an event of the clip:
+ * its at is the event's scene time minus 0.3 s, and "on" is dropped (it never reaches the voice or a line's cache key).
+ * The picture waits for the voice: beats are walked in order, each one's length is the real clip length when the line
+ * is cached (lengths) else an estimate at 14 characters per second, and when a beat would still be speaking (plus a
+ * 0.25 s gap and its hold) at the next anchored beat's start, a hold (a frozen frame) goes in just before that beat's
+ * event and everything after it moves later. No beat starts before the transition in ends plus 0.1 s. A beat without
+ * "on" follows the previous one. Throws a DemoError that names the criterion for an anchor the clip cannot satisfy or
+ * for anchors out of order.
+ */
+export function planCriterion(c: Criterion, clip: ClipMeta, lengths?: VoiceLengths): CriterionPlan {
+  const base = padSegments(clip, footagePlan(clip).segs.map(raw));
+  const list: SayBeat[] = c.say === undefined ? [] : typeof c.say === 'string' ? [{ text: c.say }] : c.say;
+  const lengthOf = (b: SayBeat) => {
+    const real = lengths?.(b);
+    return Number.isFinite(real) && (real as number) > 0 ? { s: real as number, estimated: false } : { s: Math.max(0.6, (b.spoken ?? b.text).length / EST_CPS), estimated: true };
+  };
+  const estimated = list.filter(b => lengthOf(b).estimated).length;
+  if (!Array.isArray(c.say) || !c.say.some(b => b.on !== undefined)) {
+    return { segments: base, say: c.say, play: footagePlan(clip, base).play, beats: list.length, estimated };
+  }
+
+  let segments = base;
+  let segs = footagePlan(clip, segments).segs;
+  let prev = -1;
+  let prevOn = '';
+  let next = MIN_START;
+  const out = c.say.map((beat, i) => {
+    const { on, ...rest } = beat;
+    const len = lengthOf(beat).s;
+    const hold = beat.hold ?? 0;
+    if (on === undefined) {
+      next += len + hold + GAP;
+      return rest;
+    }
+    const [kind, n] = on.split(':');
+    const where = `${c.id}: say[${i}] on "${on}"`;
+    let ct: number;
+    if (kind === 'start') { ct = 0; }
+    else if (kind === 'backstage' || kind === 'proof') {
+      const e = clip.events.filter(x => x.type === kind).sort((p, q) => p.t - q.t)[0];
+      if (!e) { throw new DemoError(`${where}: the clip has no ${kind} event`); }
+      ct = e.t;
+    }
+    else {
+      const of = clip.events.filter(x => x.type === 'step' && x.do === kind).sort((p, q) => p.t - q.t);
+      const k = n === undefined ? 1 : Number(n);
+      if (k > of.length) { throw new DemoError(`${where}: the clip has ${of.length} ${kind} event${of.length === 1 ? '' : 's'}`); }
+      ct = of[k - 1].t;
+    }
+    if (ct <= prev) { throw new DemoError(`${where}: out of order, it comes at or before "${prevOn}"`); }
+    let t0 = planSceneAt(segs, ct);
+    if (t0 === null) { throw new DemoError(`${where}: that event is not in the footage that plays`); }
+    // The picture waits for the voice: delay the event until this beat can start after the previous one ends.
+    const late = next + LEAD - t0;
+    if (ct > 0 && late > 0.02) {
+      segments = insertHold(segments, ct, late);
+      segs = footagePlan(clip, segments).segs;
+      t0 = planSceneAt(segs, ct) ?? t0;
+    }
+    const at = ceil2(Math.max(t0 - LEAD, next));
+    prev = ct;
+    prevOn = on;
+    next = at + len + hold + GAP;
+    return { ...rest, at };
+  });
+  segments = mergeHolds(segments);
+  return { segments, say: out, play: footagePlan(clip, segments).play, beats: list.length, estimated };
+}
+
+/** The narration of a criterion with its anchors resolved (see planCriterion). */
+export function resolveSay(c: Criterion, clip: ClipMeta, lengths?: VoiceLengths): Say | undefined {
+  return planCriterion(c, clip, lengths).say;
+}
+
+/** planCriterion for every criterion whose clip is recorded. */
+export function planDemo(demo: Demo, clips: Record<string, ClipMeta | undefined>, lengths?: VoiceLengths): Record<string, CriterionPlan> {
+  const out: Record<string, CriterionPlan> = {};
+  for (const c of demo.criteria) {
+    const clip = clips[c.id];
+    if (clip) { out[c.id] = planCriterion(c, clip, lengths); }
+  }
+  return out;
+}
+
+/**
+ * The cached length of each line of this demo's voice: the provider, voice and model come from the flags, then
+ * <dir>/explain.json, then the environment (the same rules as a build), the clip from the voice cache by the same key
+ * and its sidecar. Undefined when there is no voice to look in.
+ */
+export function voiceLengths(dir: string, demo: Demo, flags: Record<string, string | true> = {}): VoiceLengths | undefined {
+  let cfg: AudioConfig = {};
+  try { cfg = JSON.parse(readFileSync(join(dir, 'explain.json'), 'utf8')) as AudioConfig; }
+  catch {}
+  try {
+    const p = resolveProvider(flags, cfg);
+    if (p === 'none') { return undefined; }
+    const settings = resolveVoice(p, flags, cfg, demo.lang);
+    return (beat) => {
+      const [entry] = planVoice([{ id: 'x', scene: 'x', text: beat.text.trim(), spoken: (beat.spoken ?? beat.text).trim() }], settings);
+      if (!entry.cached) { return undefined; }
+      try { return clipSeconds(entry.key); }
+      catch { return undefined; }
+    };
+  }
+  catch (e) {
+    if (e instanceof AudioUsageError) { return undefined; }
+    throw e;
+  }
+}
+
+/** The plans of a demo with the voice found in its folder (see voiceLengths): what the generator and the evidence both use. */
+export function demoPlans(dir: string, demo: Demo, clips: Record<string, ClipMeta | undefined>, flags: Record<string, string | true> = {}): Record<string, CriterionPlan> {
+  return planDemo(demo, clips, voiceLengths(dir, demo, flags));
+}
+
+/** Seconds after the last proof that a criterion scene needs: its box, the verdict card and a tail. */
+/** (the camera holds the proof for up to 2 s plus a 0.6 s move back before the card may start, hence 3.2 s). */
+const VERDICT_AFTER = 0.15 + 3.2 + 0.3 + 2.2 + 0.7;
+
+function lastProofScene(clip: ClipMeta, segments: RawSeg[]): number {
+  const { segs } = footagePlan(clip, segments);
+  return Math.max(0, ...clip.events.filter(e => e.type === 'proof').map(e => planSceneAt(segs, e.t) ?? 0));
+}
+
 const json = (v: unknown) => JSON.stringify(v);
 /** kineticText reads * and | as markup. */
 const plain = (s: string) => s.replace(/\*/g, '').replace(/\|/g, '/');
@@ -384,9 +619,10 @@ const BUILD_CRITERION = String.raw`
 // Everything that depends on the footage is computed from the footage item: sceneAt maps a clip time to scene time and
 // backstages holds the window of each backstage event in scene time.
 function buildCriterion(s, clamp, c, i) {
-  s.sectionTag({ index: i + 1, total: CRITERIA.length, name: c.title, at: 0.1 });
-  const cam = s.footage({ id: 'cam', clip: c.id, frame: 'browser', segments: 'auto', at: c.at, area: { x: 80, y: 120, w: 1760, h: 870 } });
-  s.follow({ footage: 'cam', zoom: 1.4 });
+  // The tag and the footer fade out as soon as the camera starts to zoom, so they never sit over the magnified page.
+  s.sectionTag({ index: i + 1, total: CRITERIA.length, name: c.title, at: 0.1, zoomFade: 0.03 });
+  const cam = s.footage({ id: 'cam', clip: c.id, frame: 'browser', segments: c.segments, timeSkip: true, at: c.at, area: { x: 80, y: 120, w: 1760, h: 870 } });
+  const follow = s.follow({ footage: 'cam', zoom: 1.4 });
   const page = s.reg.get('cam.page');
   // A clip time inside a cut moves to the nearest kept moment (dir 1 forward, -1 back).
   const near = (clipT, dir) => {
@@ -413,17 +649,92 @@ function buildCriterion(s, clamp, c, i) {
     s.flow({ id: 'bs', steps: c.backstage.steps, at, step, runAt, per, dwell, area: { x, y: page.y + page.h * 0.34, w, h: page.h * 0.4 } });
     s.exit({ targets: ['bs', 'bs-what'], at: win.end - 0.2, dur: 0.4 });
   }
-  // The stamp sits on the right end of the proof, centred on it and overlapping its edge a little. With under 200 px of
-  // page to the right of the proof it goes just below it instead, so it never covers the next control.
-  for (const p of c.proofs) {
+  // The proof is boxed in the page and the box is held for 1.6 s. Then, once the camera is back at 1x, a verdict card closes
+  // the criterion: the page dims and a card with the stamp, the id and the literal wording sits over the browser.
+  const ats = c.proofs.map(p => (near(p.t, 1) ?? 0.8) + 0.15);
+  const lastAt = ats.length ? Math.max(...ats) : 0.8;
+  // The card waits for the camera: after the last reset (the one that ends the proof zoom) and after every move it made.
+  const resetEnd = Math.max(0, ...(follow.resets ?? []).map(r => r.at + r.dur), ...(follow.focuses ?? []).map(f => f.at + f.dur));
+  const vAt = Math.max(lastAt + 1.6, resetEnd) + 0.3;
+  c.proofs.forEach((p, k) => {
+    // The box (with its padding) stays inside the page, so a proof at the page edge is not drawn half outside the footage.
     const r = cam.toScene(p.rect);
-    const at = (near(p.t, 1) ?? 0.8) + 0.15;
-    const side = page.x + page.w - (r.x + r.w) >= 200;
-    const cx = side ? r.x + r.w + 104 : r.x + r.w - 40;
-    const cy = side ? r.y + r.h / 2 : r.y + r.h + 70;
-    s.stamp({ text: T.meets, cx: clamp(cx, page.x + 130, page.x + page.w - 130), cy: clamp(cy, page.y + 70, page.y + page.h - 70), at });
+    const [x0, y0] = [Math.max(r.x, page.x + 24), Math.max(r.y, page.y + 24)];
+    const target = { x: x0, y: y0, w: Math.max(8, Math.min(r.x + r.w, page.x + page.w - 24) - x0), h: Math.max(8, Math.min(r.y + r.h, page.y + page.h - 24) - y0) };
+    s.scribble({ target, kind: 'box', color: 'good', at: ats[k], dur: 0.6, until: vAt - 0.25 });
+  });
+  const body = s.reg.get('cam.browser.body');
+  const cx = body.x + body.w / 2;
+  const cw = body.w * 0.76;
+  s.backstage({ footage: 'cam', at: vAt, until: vAt + 2.2, blur: 0, dim: 0.55, ramp: 0.2 });
+  // One card: a panel with the stamp, the id and the literal wording (two lines at most) inside it.
+  s.node({ id: 'vc-card', text: '', rect: { x: cx - cw / 2, y: body.y + body.h * 0.2, w: cw, h: body.h * 0.58 }, at: vAt, dur: 0.03, color: 'good', overlap: true });
+  s.stamp({ id: 'vc-stamp', text: T.meets, cx, cy: body.y + body.h * 0.34, at: vAt + 0.03 });
+  s.label({ id: 'vc-id', text: c.id, rect: { x: cx - cw * 0.4, y: body.y + body.h * 0.46, w: cw * 0.8, h: body.h * 0.09 }, at: vAt + 0.03, dur: 0.1 });
+  s.label({ id: 'vc-text', text: c.text, rect: { x: cx - cw * 0.45, y: body.y + body.h * 0.57, w: cw * 0.9, h: body.h * 0.17 }, at: vAt + 0.03, dur: 0.1, px: Math.round(s.style.defaults.nodePx * 1.3) });
+  s.exit({ targets: ['vc-card', 'vc-stamp', 'vc-id', 'vc-text'], at: vAt + 1.9, dur: 0.3 });
+  s.sourceFooter({ text: c.source, at: 0.5, zoomFade: 0.03 });
+}
+`;
+
+/** Seconds a narration lasts from its first start (the engine's layout: 0.25 s between beats, 15 characters a second unless the clip is cached). */
+function sayEnd(say: Say | undefined, start: number, lengths?: VoiceLengths): number {
+  if (say === undefined) { return start; }
+  const beats: SayBeat[] = typeof say === 'string' ? [{ text: say }] : say;
+  let next = start;
+  let end = start;
+  for (const b of beats) {
+    const real = lengths?.(b);
+    const len = Number.isFinite(real) && (real as number) > 0 ? (real as number) : Math.max(0.6, (b.spoken ?? b.text).length / 15);
+    const at = b.at ?? next;
+    end = at + len + (b.hold ?? 0);
+    next = end + GAP;
   }
-  s.sourceFooter({ text: c.source, at: 0.5 });
+  return end;
+}
+
+const FOOTER_FN = String.raw`
+// One footer line at the normal footer size: the sources joined when they fit, else a pointer to evidence.md.
+function footer(s) {
+  const joined = SOURCES.join('; ');
+  s.ctx.font = s.style.font('body', s.style.defaults.labelPx * 0.5);
+  return s.ctx.measureText(FOOT.prefix + joined).width <= s.W - 160 ? { text: joined } : { text: FOOT.fallback, prefix: '' };
+}
+`;
+
+const INTRO_BUILD = String.raw`
+function introBuild(s) {
+  s.heading({ text: title, at: 0.1, typeDur: 0.4 });
+  s.sourceFooter({ ...footer(s), at: 0.5 });
+  s.kineticText({ rect: { x: 160, y: 244, w: 1600, h: 150 }, text: INTRO.intent, mode: 'rise', at: 0.3 });
+  const rowH = 100;
+  s.table({ id: 'checks', columns: INTRO.columns, rows: CRITERIA.map(c => [c.id, c.text]), area: { x: 160, y: 420, w: 1600, h: 460 }, rowH, at: -0.9, step: 0.25 });
+  // The narration names the checks one by one: each row is boxed while its beat plays (the beats after the opening one).
+  const t = s.reg.get('checks');
+  const v = s.voice;
+  const off = Math.max(0, v.length - CRITERIA.length);
+  CRITERIA.forEach((c, k) => {
+    const b = v[off + k];
+    if (!b) { return; }
+    const next = v[off + k + 1];
+    s.scribble({ target: { x: t.x + 24, y: t.y + rowH * 0.9 + k * rowH + 22, w: t.w - 48, h: rowH - 44 }, kind: 'box', color: 'accent', at: b.at, dur: 0.4, until: next ? Math.max(b.at + 0.5, next.at - 0.35) : b.end + 0.3 });
+  });
+}
+`;
+
+const OUTRO_BUILD = String.raw`
+function outroBuild(s) {
+  s.heading({ text: OUTRO.summary, at: 0.1, typeDur: 0.4 });
+  s.sourceFooter({ ...footer(s), at: 0.5 });
+  const rowH = 100;
+  s.table({ id: 'summary', columns: OUTRO.columns, rows: CRITERIA.map(c => [c.id, c.text]), area: { x: 80, y: 260, w: 1400, h: 520 }, rowH, at: -0.9, step: 0.25 });
+  // The verdict of each row lands in turn, from the first beat on.
+  const t = s.reg.get('summary');
+  const start = s.voice.length ? s.voice[0].at : 0.6;
+  s.label({ id: 'state-head', text: OUTRO.state, rect: { x: t.x + t.w + 20, y: t.y, w: 260, h: rowH * 0.9 }, at: 0.1, color: 'accent' });
+  CRITERIA.forEach((c, k) => {
+    s.node({ id: 'state-' + k, text: OUTRO.meets, shape: 'pill', color: 'good', rect: { x: t.x + t.w + 20, y: t.y + rowH * 0.9 + k * rowH + 12, w: 260, h: rowH - 24 }, at: start + k * 0.45, dur: 0.25 });
+  });
 }
 `;
 
@@ -432,25 +743,34 @@ function buildCriterion(s, clamp, c, i) {
  * durations come from the clips (recorded duration + 1.5 s, an upper bound when automatic cuts shorten the footage);
  * every other time is computed inside build(s) from the footage item.
  */
-export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undefined>): string {
+export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undefined>, lengths?: VoiceLengths): string {
   const w = WORDS[demo.lang];
+  const plans = planDemo(demo, clips, lengths);
   const criteria = demo.criteria.map((c) => {
     const clip = clips[c.id];
     if (!clip) { throw new DemoError(`${c.id}: no footage; run checkCoverage first`); }
     const events = clip.events ?? [];
     const bs = events.find(e => e.type === 'backstage');
+    const plan = plans[c.id];
     return {
       id: c.id,
       title: c.title,
+      text: c.text,
       at: FOOTAGE_AT,
-      dur: Math.round((FOOTAGE_AT + footagePlan(clip).play + TAIL) * 10) / 10,
-      source: [...demo.sources, ...(c.backstage ? [c.backstage.source] : [])].join('; '),
-      ...(c.say === undefined ? {} : { say: c.say }),
+      // The footage, or the last proof plus its box (0.15 + 1.6 s), the verdict card (0.3 + 2.2 s) and a 0.7 s tail.
+      dur: Math.round(Math.max(FOOTAGE_AT + plan.play + TAIL, lastProofScene(clip, plan.segments) + VERDICT_AFTER) * 10) / 10,
+      segments: plan.segments,
+      // One short line per criterion: its own source when it has one, else the first of the demo.
+      source: c.backstage?.source ?? demo.sources[0],
+      ...(plan.say === undefined ? {} : { say: plan.say }),
       backstage: c.backstage && bs ? { what: c.backstage.what, steps: c.backstage.steps } : null,
       proofs: events.filter(e => e.type === 'proof' && e.rect).map(e => ({ t: e.t, rect: e.rect })),
     };
   });
   const last = criteria.length - 1;
+  // The scene lasts its narration plus a tail (and its outgoing transition): the picture does not sit still after the last beat.
+  const introDur = Math.max(3, Math.round((sayEnd(demo.intro?.say, 0.3, lengths) + 0.5 + 0.5) * 10) / 10);
+  const outroDur = Math.max(3, Math.round((sayEnd(demo.outro?.say, MIN_START, lengths) + 0.5) * 10) / 10);
   const lines = [
     GENERATED_HEADER,
     `// ${demo.criteria.length} criteria, one scene each. Footage: footage/<id>/ (explain record). Change demo.json and run demo --force to regenerate.`,
@@ -458,8 +778,15 @@ export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undef
     '',
     `const T = ${json({ criterion: w.criterion, meets: w.meets })};`,
     `const CRITERIA = ${json(criteria)};`,
+    `const INTRO = ${json({ intent: plain(demo.intent), columns: [w.id, w.criterionCol] })};`,
+    `const OUTRO = ${json({ summary: w.summary, columns: [w.id, w.criterionCol], state: w.state, meets: w.meets })};`,
+    `const SOURCES = ${json(demo.sources)};`,
+    `const FOOT = ${json(demo.lang === 'es' ? { prefix: 'Fuente: ', fallback: 'Fuentes: ver evidence.md' } : { prefix: 'Source: ', fallback: 'Sources: see evidence.md' })};`,
+    FOOTER_FN.trim(),
     '',
     BUILD_CRITERION.trim(),
+    INTRO_BUILD.trim(),
+    OUTRO_BUILD.trim(),
     '',
     'export default ({ scene, clamp }) => ({',
     '  title,',
@@ -467,15 +794,10 @@ export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undef
     '  scenes: [',
     '    scene({',
     '      name: \'intro\',',
-    '      dur: 7,',
+    `      dur: ${introDur},`,
     '      transition: { type: \'crossfade\', dur: 0.5 },',
     ...(demo.intro?.say === undefined ? [] : [`      say: ${json(demo.intro.say)},`]),
-    '      build(s) {',
-    '        s.heading({ text: title });',
-    `        s.sourceFooter({ text: ${json(demo.sources.join('; '))}, at: 0.5 });`,
-    `        s.kineticText({ rect: { x: 160, y: 244, w: 1600, h: 150 }, text: ${json(plain(demo.intent))}, mode: 'rise', at: 0.3 });`,
-    `        s.table({ columns: ${json([w.id, w.label])}, rows: ${json(demo.criteria.map(c => [c.id, c.title]))}, area: { x: 160, y: 420, w: 1600, h: 460 }, at: 1 });`,
-    '      },',
+    '      build: introBuild,',
     '    }),',
     '    ...CRITERIA.map((c, i) => scene({',
     '      name: c.id,',
@@ -486,13 +808,9 @@ export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undef
     '    })),',
     '    scene({',
     '      name: \'outro\',',
-    '      dur: 7,',
+    `      dur: ${outroDur},`,
     ...(demo.outro?.say === undefined ? [] : [`      say: ${json(demo.outro.say)},`]),
-    '      build(s) {',
-    `        s.heading({ text: ${json(w.summary)} });`,
-    `        s.sourceFooter({ text: ${json(demo.sources.join('; '))}, at: 0.5 });`,
-    `        s.table({ columns: ${json([w.id, w.criterionCol, w.state])}, rows: ${json(demo.criteria.map(c => [c.id, c.text, w.meets]))}, at: 0.8 });`,
-    '      },',
+    '      build: outroBuild,',
     '    }),',
     '  ],',
     '});',
@@ -514,23 +832,23 @@ export const minute = (t: number): string => {
 };
 
 /** Global time of a criterion's first proof: scene start plus the proof's scene-local time (the engine's segment mapping). */
-export function proofTime(clip: ClipMeta, scene: SceneTiming): number | null {
+export function proofTime(clip: ClipMeta, scene: SceneTiming, segments?: RawSeg[]): number | null {
   const proof = clip.events.filter(e => e.type === 'proof').sort((a, b) => a.t - b.t)[0];
   if (!proof) { return null; }
-  const local = planSceneAt(footagePlan(clip).segs, proof.t);
+  const local = planSceneAt(footagePlan(clip, segments).segs, proof.t);
   return local === null ? null : scene.start + local;
 }
 
 const cell = (s: string) => s.replace(/\|/g, '/').replace(/\s+/g, ' ');
 
 /** evidence.md: title, intent, a table of criterion, literal text, proof minute and state, the recording warnings and the sources. */
-export function evidenceText(demo: Demo, clips: Record<string, ClipMeta | undefined>, scenes: SceneTiming[], warnings: string[]): string {
+export function evidenceText(demo: Demo, clips: Record<string, ClipMeta | undefined>, scenes: SceneTiming[], warnings: string[], plans: Record<string, CriterionPlan> = {}): string {
   const es = demo.lang === 'es';
   const w = WORDS[demo.lang];
   const rows = demo.criteria.map((c) => {
     const clip = clips[c.id];
     const scene = scenes.find(s => s.name === c.id);
-    const t = clip && scene ? proofTime(clip, scene) : null;
+    const t = clip && scene ? proofTime(clip, scene, plans[c.id]?.segments) : null;
     return `| ${c.id} | ${cell(c.text)} | ${t === null ? '-' : minute(t)} | ${w.meets} |`;
   });
   return [
@@ -559,7 +877,7 @@ export function evidenceText(demo: Demo, clips: Record<string, ClipMeta | undefi
 // ---------------------------------------------------------------------------
 
 /** Build the demo (when needed), read the page's scene list and write <dir>/evidence.md. */
-async function evidence(dir: string, demo: Demo, clips: Record<string, ClipMeta | undefined>, warnings: string[]): Promise<number> {
+async function evidence(dir: string, demo: Demo, clips: Record<string, ClipMeta | undefined>, warnings: string[], flags: Record<string, string | true>): Promise<number> {
   if (!existsSync(join(dir, 'scene.js'))) { throw new DemoError(`no scene.js in ${dir}; run: explain demo <dir>`); }
   const { ensureBuilt, footageDir, resolveTarget } = await import('./index.ts');
   const { pageScenes } = await import('./headless.ts');
@@ -567,7 +885,7 @@ async function evidence(dir: string, demo: Demo, clips: Record<string, ClipMeta 
   const build = await ensureBuilt(target, undefined);
   const { scenes } = await pageScenes(readFileSync(build.index, 'utf8'), footageDir(target));
   const file = join(dir, 'evidence.md');
-  writeFileSync(file, evidenceText(demo, clips, scenes, warnings));
+  writeFileSync(file, evidenceText(demo, clips, scenes, warnings, demoPlans(dir, demo, clips, flags)));
   console.log(file);
   return 0;
 }
@@ -588,11 +906,15 @@ export async function demoCommand(positional: string[], flags: Record<string, st
       return 1;
     }
     const scene = join(dir, 'scene.js');
-    if (flags.evidence === true) { return await evidence(dir, demo, clips, warnings); }
+    if (flags.evidence === true) { return await evidence(dir, demo, clips, warnings, flags); }
     if (existsSync(scene) && flags.force !== true && !readFileSync(scene, 'utf8').startsWith(GENERATED_HEADER)) {
       throw new DemoError(`${scene} was not generated by explain demo (no generated header); keep it, or pass --force to overwrite it`);
     }
-    writeFileSync(scene, generateScene(demo, clips));
+    const lengths = voiceLengths(dir, demo, flags);
+    writeFileSync(scene, generateScene(demo, clips, lengths));
+    const plans = Object.values(planDemo(demo, clips, lengths));
+    const guessed = plans.reduce((n, p) => n + p.estimated, 0);
+    if (guessed > 0) { console.error(`explain: estimated ${guessed} of ${plans.reduce((n, p) => n + p.beats, 0)} beat lengths: run demo again after the voice`); }
     const config = join(dir, 'explain.json');
     if (!existsSync(config)) {
       writeFileSync(config, `${JSON.stringify({ preset: demo.preset ?? 'studio', title: demo.title }, null, 2)}\n`);

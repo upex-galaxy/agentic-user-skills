@@ -3,8 +3,8 @@
   "lang": "es",
   "intent": "Demostramos que los tres criterios de aceptación de la versión se cumplen en la aplicación real.",
   "sources": [
-    "Ejemplo ilustrativo: la aplicación Cursa de examples/release-demo no es un producto real",
-    "Criterios de aceptación inventados para esta demo"
+    "Ejemplo ilustrativo: app Cursa",
+    "Criterios inventados para esta demo"
   ],
   "url": "app",
   "viewport": {
@@ -18,7 +18,16 @@
       "text": "Una persona registrada inicia sesión con su correo y su clave",
       "title": "Inicio de sesión",
       "flow": "flows/ac1.flow.json",
-      "say": "Primero, el acceso. Escribimos el correo y la clave, y la sesión queda iniciada."
+      "say": [
+        {
+          "on": "fill:1",
+          "text": "Ella escribe su correo y su clave, y entra."
+        },
+        {
+          "on": "proof",
+          "text": "La aplicación la saluda por su nombre. Con esto, el primer criterio se cumple."
+        }
+      ]
     },
     {
       "id": "ac2",
@@ -27,19 +36,29 @@
       "flow": "flows/ac2.flow.json",
       "say": [
         {
-          "text": "Ahora la matrícula. Elegimos el curso y confirmamos."
+          "on": "start",
+          "text": "Elige el curso."
         },
         {
-          "text": "Detrás, el pago se aprueba y se crea la matrícula."
+          "on": "click:2",
+          "text": "Confirma el pago."
+        },
+        {
+          "on": "backstage",
+          "text": "Mientras se simula el pago, la aplicación espera unos segundos y guarda la matrícula."
+        },
+        {
+          "on": "proof",
+          "text": "La matrícula queda confirmada. Con esto, el segundo criterio se cumple."
         }
       ],
       "backstage": {
-        "what": "El pago confirma y se crea la matrícula",
-        "source": "Ejemplo ilustrativo: flujo de pago de Cursa",
+        "what": "El pago se procesa y se guarda la matrícula",
+        "source": "Ejemplo ilustrativo: pago simulado",
         "steps": [
-          "Pago aprobado",
-          "Webhook de pagos",
-          "Matrícula creada"
+          "Pago en proceso",
+          "Pago simulado completado",
+          "Matrícula guardada"
         ]
       }
     },
@@ -48,7 +67,42 @@
       "text": "El curso matriculado aparece en Mis cursos",
       "title": "Mis cursos",
       "flow": "flows/ac3.flow.json",
-      "say": "Por último, el curso aparece en Mis cursos, listo para empezar."
+      "say": [
+        {
+          "on": "start",
+          "text": "Último paso."
+        },
+        {
+          "on": "proof",
+          "text": "El curso aparece ahí, listo para empezar. Con esto, el tercer criterio se cumple."
+        }
+      ]
     }
-  ]
+  ],
+  "intro": {
+    "say": [
+      {
+        "text": "Esta es la versión nueva de Cursa. Vamos a comprobar tres cosas."
+      },
+      {
+        "text": "Primero, que puedes entrar con tu cuenta."
+      },
+      {
+        "text": "Segundo, que pagar un curso te matricula."
+      },
+      {
+        "text": "Y tercero, que el curso aparece en tus cursos."
+      }
+    ]
+  },
+  "outro": {
+    "say": [
+      {
+        "text": "Los tres criterios se cumplen."
+      },
+      {
+        "text": "Este video es la evidencia para aprobar la versión."
+      }
+    ]
+  }
 }
