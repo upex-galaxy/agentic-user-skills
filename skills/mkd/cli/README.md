@@ -140,7 +140,8 @@ and never changes the Result.
   (5 s timeout, redirects followed, 512 KB cap, no cookies); on failure the card
   is a plain titled link and stderr says why.
 - Budgets: 6 MB per video; a warning when a page passes 8 MB; `--artifact`
-  exits 2 above 14 MB and names the heaviest media.
+  above 14 MB first stops inlining remote `full` pictures (with a warning each),
+  then exits 2 if the page is still over and names the heaviest media.
 
 Mermaid is never bundled: a deck with a diagram loads
 `https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js` (pinned,

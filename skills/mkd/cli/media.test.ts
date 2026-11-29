@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'bun:test';
-import { checkPageBudget, fetchLinkPreview, findBlockedResources, imageSize, MediaError, parsePreview, prepareForArtifact, resolveMedia, sanitizeSvg } from './media.ts';
+import { checkPageBudget, fetchLinkPreview, findBlockedResources, fitArtifactPage, imageSize, MediaError, parsePreview, prepareForArtifact, resolveMedia, sanitizeSvg } from './media.ts';
 import { render } from './render.ts';
 import { SpecError, validateSpec } from './schema.ts';
 
@@ -501,6 +501,87 @@ describe('artifact mode: nothing remote', () => {
     expect(html).toContain('script.crossOrigin = \'anonymous\';');
     expect(html.indexOf('script.integrity = mermaidConfig.integrity')).toBeLessThan(html.indexOf('script.src = mermaidConfig.src'));
     expect(findBlockedResources(html)).toEqual([]);
+  });
+});
+
+describe('artifact mode: optional full pictures give way to the page budget', () => {
+  const MB = 1024 * 1024;
+  /** A remote picture of `size` bytes whose content is its own (never pooled by chance). */
+  const remote = (sizes: Record<string, number>) => async (url: string) => {
+    const name = url.slice(url.lastIndexOf('/') + 1);
+    const bytes = new Uint8Array(sizes[name]);
+    bytes.set(Buffer.from(name));
+    return new Response(bytes, { headers: { 'content-type': 'image/jpeg', 'content-length': String(bytes.length) } });
+  };
+  const url = (name: string) => `https://example.com/${name}`;
+
+  async function fit(media: unknown[], sizes: Record<string, number>) {
+    const notes: string[] = [];
+    const source = validateSpec(deck(media));
+    const prepared = await prepareForArtifact(source, { ...quiet, fetch: remote(sizes) });
+    const out = fitArtifactPage(source, prepared.spec, prepared.report, spec => render(spec, { mode: 'artifact' }), m => notes.push(m));
+    return { ...out, notes, bytes: Buffer.byteLength(out.html) };
+  }
+
+  const picture = (name: string) => ({ type: 'image', src: url(`${name}-small`), alt: name, full: url(name) });
+  /** Seven pictures of about 2.4 MB once encoded: two more than the page holds. */
+  const sizes = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g'].flatMap((name, i) =>
+    [[name, 1.8 * MB + i * 1024], [`${name}-small`, 1024]]));
+
+  it('gives up only as many as it needs, largest first, and says so', async () => {
+    const out = await fit(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(picture), sizes);
+    expect(out.bytes).toBeLessThanOrEqual(14 * MB);
+    expect(out.notes.map(n => n.split(':')[0])).toEqual(['items[0].media[6].full', 'items[0].media[5].full']);
+    expect(out.notes[0]).toContain('over the 14.00 MB artifact budget; the viewer shows `src` with an "Original" link to it.');
+    expect(out.html).toContain(` data-full="${url('g')}"`);
+    expect(out.html).toContain(` data-full="${url('f')}"`);
+    expect(out.html.match(/ data-full="data:/g)).toHaveLength(5);
+    expect(out.report.weights.map(w => w.path)).not.toContain('items[0].media[6].full');
+    expect(() => checkPageBudget(out.bytes, 'artifact', out.report, () => {})).not.toThrow();
+    expect(findBlockedResources(out.html)).toEqual([]);
+  });
+
+  it('keeps every picture on a page within the budget', async () => {
+    const out = await fit(['a', 'b'].map(picture), sizes);
+    expect(out.notes).toEqual([]);
+    expect(out.html.match(/ data-full="data:/g)).toHaveLength(2);
+  });
+
+  it('gives up a `full` the card is showing only after the viewer-only ones', async () => {
+    const media = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(picture);
+    // The largest `full` stands in for a `src` too big to inline: it goes last.
+    const out = await fit(media, { ...sizes, 'g-small': 300 * 1024 });
+    expect(out.notes.map(n => n.split(':')[0])).toEqual(['items[0].media[5].full', 'items[0].media[4].full']);
+    expect(out.html).not.toContain('<div class="mkd-media__missing"');
+
+    const onCards = await fit(media, Object.fromEntries(Object.entries(sizes).map(([name, size]) => [name, name.endsWith('-small') ? 300 * 1024 : size])));
+    expect(onCards.bytes).toBeLessThanOrEqual(14 * MB);
+    expect(onCards.notes[0]).toEndWith('; the card renders without the image.');
+    expect(onCards.html.match(/<div class="mkd-media__missing"/g)).toHaveLength(2);
+  });
+
+  it('drops every use of a repeated picture together, and leaves one a card also holds', async () => {
+    // `shared` is also a card picture, so giving up its `full` would save nothing.
+    const small = { ...sizes, shared: 100 * 1024 };
+    const media = [
+      { type: 'image', src: url('shared'), alt: 'shared' },
+      { type: 'image', src: url('a-small'), alt: 'again', full: url('shared') },
+      picture('g'),
+      picture('g'),
+      ...['a', 'b', 'c', 'd', 'e'].map(picture),
+    ];
+    const out = await fit(media, { ...small, g: 1.9 * MB });
+    expect(out.bytes).toBeLessThanOrEqual(14 * MB);
+    const named = out.notes.map(n => n.split(':')[0]);
+    expect(named.slice(0, 2)).toEqual(['items[0].media[2].full', 'items[0].media[3].full']);
+    expect(named).not.toContain('items[0].media[1].full');
+  });
+
+  it('still exits on a page that is too big without any optional picture', async () => {
+    const source = validateSpec(deck(['a'].map(picture)));
+    const prepared = await prepareForArtifact(source, { ...quiet, fetch: remote(sizes) });
+    const out = fitArtifactPage(source, prepared.spec, prepared.report, spec => `${render(spec, { mode: 'artifact' })}${'x'.repeat(15 * MB)}`, () => {});
+    expect(() => checkPageBudget(Buffer.byteLength(out.html), 'artifact', out.report, () => {})).toThrow('over the 14.00 MB artifact budget');
   });
 });
 

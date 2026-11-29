@@ -132,7 +132,7 @@ Build-time rules (the CLI, not `validateSpec`):
 
 - A missing local file exits 2 and names the path (`items[3].media[0].src: file not found: ...`).
 - A local video is transcoded with ffmpeg to WebM VP9 (480p max height, about 700 kbps, no audio, 24 fps cap) and cached under `~/.mkd/media/`. Without ffmpeg, or for a WebM already under 1.5 MB, it is inlined as is with a warning. A video over 6 MB after processing exits 2.
-- Page budget: a warning above 8 MB; in `--artifact` mode a page over 14 MB exits 2 and names the heaviest media to shrink or host.
+- Page budget: a warning above 8 MB. In `--artifact` mode a page over 14 MB first stops inlining remote `full` pictures, largest first (one that a card shows in place of its `src` goes last), with a stderr warning for each; the viewer then links the original. A page still over 14 MB exits 2 and names the heaviest media to shrink or host.
 - Dedupe: a picture inlined more than once on the page (an option preview and its viewer copy, the same file in item and option media, a video poster and its option preview, a `full` equal to another `src`) is stored once in a `<script type="application/json" id="mkd-media-pool">` and referenced by key (`data-mkd-src`, `data-mkd-poster`, `data-mkd-full`); the page fills them at start. A picture used once stays inline. The budget counts the final page, so repeats cost nothing.
 - `--artifact` mode loads nothing remote, because the artifact viewer blocks remote frames and images:
   - Embeds become poster cards. The thumbnail (YouTube `i.ytimg.com/vi/<id>/hqdefault.jpg`, Loom oEmbed `thumbnail_url`, its still JPEG first) is fetched at build time and inlined when it is under 150 KB; otherwise the card shows a plain play icon.
