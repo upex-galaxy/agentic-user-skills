@@ -3,8 +3,9 @@
 # says what to read and how to describe a change. Zero model tokens while it runs: bash + sleep.
 #
 # Two processes per watch, so no event is lost between a wake-up and the next arm:
-#   watcher  runs until `stop`. It never exits on an event or on a failing poll. Every change is
-#            appended as ONE line to events.log and the baseline moves forward.
+#   watcher  runs until `stop`, or until its preset reports a terminal state. It never exits on an ordinary
+#            event or on a failing poll. Every change is appended as ONE line to events.log and the
+#            baseline moves forward.
 #   wake     blocks until events.log has lines past the saved offset, prints them, advances the
 #            offset and exits 0. That exit is what wakes the session. Re-arm it after handling.
 #            It exits 2 if a watcher died or stopped polling, so a silent death is impossible.
@@ -68,6 +69,16 @@ preset_describe() {
 
 normalize() { sed '/^$/d' | sort -u; }
 
+# $1 = a snapshot. Ends the watcher when the preset says it can no longer change. The here-string matters:
+# with a pipe and pipefail, a preset_terminal that stops reading early would look like a failure.
+finish_if_terminal() {
+  local reason
+  declare -F preset_terminal >/dev/null || return 0
+  reason=$(preset_terminal <<< "$1") || return 0
+  emit "WATCH ENDED: $reason. This is the last notice, the watcher has stopped itself."
+  : > "$D/ended"; rm -f "$PIDF"; exit 0   # event first, marker second: cmd_wake relies on this order
+}
+
 run_watcher() {  # internal: the long-lived process
   use_instance "$1"
   [ -f "$META" ] || die "no such watch: $1"
@@ -87,12 +98,13 @@ run_watcher() {  # internal: the long-lived process
     out=$(preset_snapshot) || { note "first poll failed, nothing is watched"; rm -f "$PIDF"; exit 2; }
     printf '%s\n' "$out" | normalize > "$SEEN"
     note "started with a fresh baseline"
+    finish_if_terminal "$(cat "$SEEN")"
   else
     note "restarted: comparing with the saved baseline, changes made while it was down are reported"
   fi
   if [ "${WAKE_ON_TEST_DROP:-0}" = "1" ]; then tail -n +2 "$SEEN" > "$SEEN.tmp"; mv "$SEEN.tmp" "$SEEN"; fi
 
-  local fails=0 warned=0 added removed reason
+  local fails=0 warned=0 added removed
   while :; do
     touch "$BEAT"
     if out=$(preset_snapshot); then
@@ -105,10 +117,7 @@ run_watcher() {  # internal: the long-lived process
         WAKE_ADDED="$added" WAKE_REMOVED="$removed" preset_describe
         printf '%s\n' "$snap" | sed '/^$/d' > "$SEEN"
       fi
-      if declare -F preset_terminal >/dev/null && reason=$(printf '%s\n' "$snap" | preset_terminal); then
-        emit "WATCH ENDED: $reason. This is the last notice, the watcher has stopped itself."
-        : > "$D/ended"; rm -f "$PIDF"; exit 0
-      fi
+      finish_if_terminal "$snap"
     else
       fails=$((fails + 1))
       if [ "$fails" -ge 10 ] && [ "$warned" = "0" ]; then
@@ -138,7 +147,14 @@ cmd_start() {
   if [ -f "$META" ]; then
     # shellcheck disable=SC1090
     ( . "$META"; [ "$PRESET" = "$preset" ] ) || die "watch '$name' already exists with another preset"
-    if ended; then echo "watch '$name' already ended (its last notice was delivered). Use a new name to watch again."; return 0; fi
+    if ended; then
+      if [ "$(wc -l < "$EVENTS" | tr -d ' ')" -gt "$(cat "$OFFSET" 2>/dev/null || echo 0)" ]; then
+        echo "watch '$name' already ended and has unread events. Read them: bash $SELF wake $name"
+      else
+        echo "watch '$name' already ended and all its events were delivered. Use a new name to watch again."
+      fi
+      return 0
+    fi
     if alive; then echo "watch '$name' already running, pid $(cat "$PIDF")"; return 0; fi
     echo "watch '$name' exists but its watcher is dead: restarting with the saved parameters"
   else
@@ -171,9 +187,11 @@ cmd_wake() {
   local n off total age got stale
   for n in "$@"; do use_instance "$n"; [ -f "$META" ] || die "no such watch: $n"; done
   while :; do
-    got=0
+    got=0; live=0
     for n in "$@"; do
       use_instance "$n"
+      # Checked before reading: a watcher that ends after this check is read again on the next pass.
+      ended || live=1
       off=$(cat "$OFFSET" 2>/dev/null || echo 0)
       total=$(wc -l < "$EVENTS" | tr -d ' ')
       if [ "$total" -gt "$off" ]; then
@@ -182,12 +200,16 @@ cmd_wake() {
       fi
     done
     [ "$got" = "1" ] && exit 0
-    stale=0; recheck=0; live=0
+    if [ "$live" = "0" ]; then
+      for n in "$@"; do echo "[$n] WATCH ENDED: the watcher stopped itself and its last notice was already delivered. Nothing more will arrive."; done
+      exit 0
+    fi
+    stale=0; recheck=0
     for n in "$@"; do
       use_instance "$n"
       ended && continue
-      live=1
       if ! alive; then
+        ended && continue   # it ended between the two checks
         echo "[$n] WATCH DEAD: no watcher process. Nothing is watching. Restart: bash $SELF start <preset> $n"
         exit 2
       fi
@@ -197,10 +219,6 @@ cmd_wake() {
         [ $(( $(interval_of) + 20 )) -gt "$recheck" ] && recheck=$(( $(interval_of) + 20 ))
       fi
     done
-    if [ "$live" = "0" ]; then
-      for n in "$@"; do echo "[$n] WATCH ENDED: the watcher stopped itself and its last notice was already delivered. Nothing more will arrive."; done
-      exit 0
-    fi
     if [ "$stale" = "1" ]; then
       sleep "$recheck"   # a sleeping laptop looks stale until the watcher's next poll
       for n in "$@"; do
@@ -262,5 +280,5 @@ case "${1:-}" in
   log)     shift; cmd_log "$@" ;;
   stop)    shift; cmd_stop "$@" ;;
   _run)    shift; run_watcher "$@" ;;
-  *) sed -n '2,24p' "$SELF" | sed 's/^# \{0,1\}//'; exit 64 ;;
+  *) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$SELF"; exit 64 ;;
 esac
