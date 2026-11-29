@@ -3,13 +3,13 @@
 // values stays out, and a final scan fails the pack when the value of a variable the demo names appears in any file.
 import type { AudioConfig } from './audio.ts';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { resolveAudio } from './audio.ts';
 import { DemoError, DemoUsageError, loadDemo } from './demo.ts';
 import { planVoice } from './voice.ts';
 
 /** A value shorter than this is not scanned for: it would match unrelated text. */
-export const MIN_SCANNED_VALUE = 6;
+export const MIN_SCANNED_VALUE = 3;
 
 export interface PackResult {
   dir: string
@@ -98,7 +98,7 @@ const md = (s: TemplateStringsArray, ...v: unknown[]): string => s.reduce((a, x,
 
 /** RENDER.md: the brief a cloud session follows. */
 export function renderBrief(b: BriefInput): string {
-  const sceneLine = b.hasScene ? md`Çscene.jsÇ and Çexplain.jsonÇ travel in the pack: skip this step.` : 'There is no scene.js yet: this step writes it.';
+  const sceneLine = b.hasScene ? md`Çscene.jsÇ travels in the pack only as a starting point: the scene bakes the clip times and rects, so run this step after every record; it writes the scene again from the new clips.` : 'There is no scene.js yet: this step writes it.';
   const voiceLines = b.voice.clips > 0
     ? [
         md`The narration clips of this video (${b.voice.clips} of ${b.voice.wanted}, voice ${b.voice.provider}) travel in Çrender-pack/voice/Ç. Point the voice cache at them before every build:`,
@@ -136,13 +136,13 @@ export function renderBrief(b: BriefInput): string {
     md`ÇÇÇsh`,
     'SKILL=$(ls -d ~/.agents/skills/explain ~/.claude/skills/explain 2>/dev/null | head -1)',
     'explain() { bun "$SKILL/cli/index.ts" "$@"; }',
-    `DIR=~/explainers/${b.name}`,
+    `DIR="$HOME/explainers/${b.name.replace(/["$`\\]/g, '\\$&')}"`,
     'mkdir -p "$DIR"',
     'cp -R render-pack/. "$DIR"/ && rm -rf "$DIR/voice" "$DIR/RENDER.md"',
     md`ÇÇÇ`,
     '',
     md`1. Record every criterion on the preview: Çexplain record "$DIR"Ç. A failing step names itself: do not edit the flow to hide a bug of the app; report it. An app error in the warnings is news for the owner, never something to edit out.`,
-    md`2. Write the scene, only when Çscene.jsÇ is absent: Çexplain demo "$DIR"Ç. ${sceneLine}`,
+    md`2. Write the scene, always after record: Çexplain demo "$DIR"Ç. ${sceneLine}`,
     md`3. Voice. ${voiceLines[0]}`,
     ...voiceLines.slice(1),
     md`4. Build, check and export: Çexplain build "$DIR"Ç, Çexplain check "$DIR"Ç and Çexplain export "$DIR"Ç. Check must show no error; export refuses a headless shell.`,
@@ -190,7 +190,7 @@ export async function packDemo(dir: string, opts: { env?: Record<string, string 
     const skippedStorage: string[] = [];
     for (const abs of storage.keys()) {
       const rel = relative(root, abs);
-      if (!inside(abs) || !existsSync(abs) || !statSync(abs).isFile() || storageHasValues(readFileSync(abs, 'utf8'))) { skippedStorage.push(inside(abs) ? rel : abs); }
+      if (!inside(abs) || !existsSync(abs) || !statSync(abs).isFile() || storageHasValues(readFileSync(abs, 'utf8'))) { skippedStorage.push(inside(abs) ? rel : basename(abs)); }
       else { put(rel, abs); }
     }
     for (const f of ['scene.js', 'explain.json']) { if (existsSync(join(root, f))) { put(f, join(root, f)); } }

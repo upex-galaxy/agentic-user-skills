@@ -150,10 +150,20 @@ export async function runSession(opts: SessionOptions): Promise<{ chrome: string
     throw new Error(`Chrome exited with code ${code} before the page finished (${opts.label}; Chrome: ${chrome.binary})${tail()}`);
   });
   crashed.catch(() => {});
+  // A SIGINT or SIGTERM must not leave Chrome and its profile behind: kill them, then exit as the signal would.
+  const onSignal = (sig: 'SIGINT' | 'SIGTERM') => {
+    void chrome.kill().finally(() => process.exit(sig === 'SIGINT' ? 130 : 143));
+  };
+  const onInt = () => onSignal('SIGINT');
+  const onTerm = () => onSignal('SIGTERM');
+  process.on('SIGINT', onInt);
+  process.on('SIGTERM', onTerm);
   try {
     await Promise.race([srv.done, timeout, crashed]);
   }
   finally {
+    process.off('SIGINT', onInt);
+    process.off('SIGTERM', onTerm);
     clearTimeout(timer);
     await chrome.kill();
     await srv.stop();

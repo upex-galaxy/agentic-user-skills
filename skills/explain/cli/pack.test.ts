@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { resolveAudio } from './audio.ts';
 import { loadDemo } from './demo.ts';
-import { flowEnvNames, packCommand, packDemo, scanPack, storageHasValues } from './pack.ts';
+import { flowEnvNames, packCommand, packDemo, renderBrief, scanPack, storageHasValues } from './pack.ts';
 import { planVoice } from './voice.ts';
 
 const EXAMPLE = join(import.meta.dir, '..', 'examples', 'release-demo');
@@ -51,11 +51,27 @@ describe('helpers', () => {
     expect(storageHasValues('not json')).toBe(true);
   });
 
-  test('scanPack names the file and the variable, never the value, and skips values too short to scan', () => {
+  test('scanPack names the file and the variable, never the value, and scans values of 3 characters or more only', () => {
     const d = temp();
     writeFileSync(join(d, 'a.txt'), 'hello abc123456 world');
     writeFileSync(join(d, 'b.txt'), 'abc');
-    expect(scanPack(d, ['TOKEN_A', 'SHORT', 'UNSET'], { TOKEN_A: 'abc123456', SHORT: 'abc' })).toEqual(['a.txt (TOKEN_A)']);
+    expect(scanPack(d, ['TOKEN_A', 'SHORT', 'UNSET'], { TOKEN_A: 'abc123456', SHORT: 'abc' })).toEqual(['a.txt (TOKEN_A)', 'a.txt (SHORT)', 'b.txt (SHORT)']);
+  });
+});
+
+describe('RENDER.md details', () => {
+  test('DIR is quoted and escaped', () => {
+    const md = renderBrief({ name: 'a"b$c', title: 'T', envNames: [], host: null, localUrl: false, hasScene: true, voice: { clips: 0, wanted: 0 }, skippedStorage: [], flows: [] });
+    expect(md).toContain('DIR="$HOME/explainers/a\\"b\\$c"');
+  });
+
+  test('an outside storage file is listed by its basename only', async () => {
+    const outside = temp();
+    writeFileSync(join(outside, 'session.storage.json'), '{"cookies":[{"name":"s","value":"x"}],"origins":[]}');
+    const dir = exampleDir((demo) => { demo.auth = { storage: join(outside, 'session.storage.json') }; });
+    const r = await packDemo(dir, { env: {} });
+    expect(r.skippedStorage).toContain('session.storage.json');
+    expect(read(r.dir, 'RENDER.md')).not.toContain(outside);
   });
 });
 
@@ -105,7 +121,9 @@ describe('packDemo', () => {
     expect(r.files).toEqual(expect.arrayContaining(['scene.js', 'explain.json', 'flows/enrolled.storage.json', 'flows/loggedin.storage.json']));
     expect(r.skippedStorage).toEqual([]);
     const md = read(r.dir, 'RENDER.md');
-    expect(md).toContain('travel in the pack: skip this step');
+    expect(md).toContain('run this step after every record');
+    expect(md).not.toContain('travel in the pack: skip');
+    expect(md).toContain('2. Write the scene, always after record');
     expect(md).not.toContain('Provided by the cloud environment');
   });
 

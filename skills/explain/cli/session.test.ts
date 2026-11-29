@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
+import { findChrome } from './chrome.ts';
 import { stillFile, stills } from './export.ts';
 import { runSession, startServer, TOKEN_HEADER } from './session.ts';
 
@@ -85,4 +86,34 @@ describe('dead Chrome', () => {
     // Far under the 60 s session timeout, which is what a missed exit would wait for.
     expect(performance.now() - start).toBeLessThan(ciLimit(2000, 3));
   });
+});
+
+// A signal during a headless session must kill Chrome and remove its profile (spawn a process, signal it).
+describe('signals during a session', () => {
+  const maybe = findChrome() ? test : test.skip;
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+    maybe(`${sig} kills Chrome, removes its profile and exits`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'explain-signal-'));
+      temps.push(dir);
+      const script = join(dir, 'run.ts');
+      await Bun.write(script, `import { launchChrome } from '${join(import.meta.dir, 'chrome.ts')}';
+import { runSession } from '${join(import.meta.dir, 'session.ts')}';
+await runSession({ html: '<p>idle</p>', query: {}, label: 'Idle', timeoutMs: 60000, limits: {}, onPost: () => false, launch: (u) => { const h = launchChrome(u); console.log('PROFILE ' + h.profile); return h; } });
+`);
+      const proc = Bun.spawn(['bun', script], { stdout: 'pipe', stderr: 'ignore' });
+      const reader = proc.stdout.getReader();
+      let out = '';
+      while (!out.includes('\n')) { out += new TextDecoder().decode((await reader.read()).value); }
+      const profile = out.trim().replace('PROFILE ', '');
+      const alive = async () => (await Bun.$`pgrep -f ${profile}`.nothrow().quiet()).exitCode === 0;
+      for (let i = 0; i < 50 && !await alive(); i++) { await Bun.sleep(100); }
+      expect(await alive()).toBe(true);
+      await Bun.sleep(500);
+      proc.kill(sig);
+      const code = await proc.exited;
+      expect(code).toBe(sig === 'SIGINT' ? 130 : 143);
+      expect(await alive()).toBe(false);
+      expect(existsSync(profile)).toBe(false);
+    }, ciLimit(30_000, 3));
+  }
 });
