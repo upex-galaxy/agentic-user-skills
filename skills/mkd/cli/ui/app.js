@@ -3670,6 +3670,18 @@
     return tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true;
   }
 
+  /**
+   * A focused carousel owns its arrow keys (handled on the carousel, except on
+   * a nested video, which keeps its own). Every other key stays a deck key:
+   * focus returns into the carousel when its viewer closes.
+   */
+  function carouselOwnsKey(event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+      return false;
+    }
+    return Boolean(event.target && event.target.closest && event.target.closest('.mkd-carousel'));
+  }
+
   function wireGlobals() {
     const onSelection = throttle(handleSelectionChange, 80);
     document.addEventListener('selectionchange', onSelection);
@@ -3840,8 +3852,7 @@
       if (isConfirmOpen() || isLightboxOpen()) {
         return;
       }
-      // A focused carousel owns its arrow keys (handled on the carousel).
-      if (event.target && event.target.closest && event.target.closest('.mkd-carousel')) {
+      if (carouselOwnsKey(event)) {
         return;
       }
       if (event.key === 'Escape') {

@@ -7,15 +7,18 @@
 import { describe, expect, it } from 'bun:test';
 import APP_JS from './ui/app.js' with { type: 'text' };
 
+/** The source text of a named top-level function of app.js. */
+function sourceOf(name: string): string {
+  const found = new RegExp(`^ {2}function ${name}\\([\\s\\S]*?^ {2}\\}$`, 'm').exec(APP_JS);
+  if (!found) {
+    throw new Error(`app.js has no function ${name}`);
+  }
+  return found[0];
+}
+
 /** The named top-level functions of app.js, closed over the given globals. */
 function lift(names: string[], globals: Record<string, unknown>): Record<string, (...args: unknown[]) => unknown> {
-  const source = names.map((name) => {
-    const found = new RegExp(`^ {2}function ${name}\\([\\s\\S]*?^ {2}\\}$`, 'm').exec(APP_JS);
-    if (!found) {
-      throw new Error(`app.js has no function ${name}`);
-    }
-    return found[0];
-  }).join('\n');
+  const source = names.map(sourceOf).join('\n');
   // The functions only exist as text inside the served script.
   // eslint-disable-next-line no-new-func, ts/no-implied-eval
   const build = new Function(...Object.keys(globals), `${source}\nreturn { ${names.join(', ')} };`) as (...args: unknown[]) => Record<string, (...args: unknown[]) => unknown>;
@@ -70,6 +73,31 @@ describe('pending items confirmation', () => {
     expect(ask(1, 2)).toBe('1 of 2 items has');
     expect(ask(0, 2)).toBe('2 of 2 items have');
     expect(ask(0, 1)).toBe('1 of 1 item has');
+  });
+});
+
+describe('deck keys while focus is inside a carousel', () => {
+  const { carouselOwnsKey } = lift(['carouselOwnsKey'], {});
+  const target = (inCarousel: boolean) => ({ closest: (selector: string) => (inCarousel && selector === '.mkd-carousel' ? {} : null) });
+
+  it('leaves only the arrow keys to the carousel', () => {
+    for (const key of ['ArrowLeft', 'ArrowRight']) {
+      expect(carouselOwnsKey({ key, target: target(true) })).toBe(true);
+    }
+    for (const key of ['v', 'V', 's', '1', '?', 'Enter', 'Escape']) {
+      expect(carouselOwnsKey({ key, target: target(true) })).toBe(false);
+    }
+  });
+
+  it('claims nothing outside a carousel', () => {
+    expect(carouselOwnsKey({ key: 'ArrowRight', target: target(false) })).toBe(false);
+    expect(carouselOwnsKey({ key: 'ArrowRight', target: null })).toBe(false);
+  });
+
+  it('is the only carousel guard of the deck key handler', () => {
+    const body = sourceOf('wireGlobals');
+    expect(body).toContain('if (carouselOwnsKey(event)) {');
+    expect(body).not.toContain('.mkd-carousel');
   });
 });
 
@@ -134,7 +162,7 @@ describe('viewer focus', () => {
 
   it('is applied wherever the viewer disables, hides or removes controls', () => {
     for (const name of ['showSlide', 'applyTransform']) {
-      const body = new RegExp(`^ {2}function ${name}\\([\\s\\S]*?^ {2}\\}$`, 'm').exec(APP_JS)?.[0] ?? '';
+      const body = sourceOf(name);
       expect(body).toContain('const held = heldViewerFocus();');
       expect(body).toContain('keepViewerFocus(held);');
     }
