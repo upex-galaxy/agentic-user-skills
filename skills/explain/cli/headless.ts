@@ -11,10 +11,26 @@ export interface SceneInfo {
   settle?: number
 }
 
+export interface VoiceBeat {
+  id: string
+  scene: string
+  sceneIndex: number
+  /** Global time of the beat in seconds. */
+  t: number
+  /** Scene-local start and end. */
+  at: number
+  end: number
+  seconds: number
+  text: string
+  estimated?: boolean
+}
+
 export interface PageInfo {
   /** The page's QA report; `qa.audio` (loudness, peak, voice seconds, effect count) is present when the page has sound or voice. */
   qa: QaReport
   scenes: SceneInfo[]
+  /** The narration beats with their global time (engine.voice); `estimated` when no clip fixed the length. */
+  voice?: VoiceBeat[]
   duration: number
   fps: number
   width?: number
@@ -34,7 +50,7 @@ const PROBE = `<script>
     var eng = window.__explainEngine;
     if (window.__ready && pre && eng) {
       clearInterval(timer);
-      fetch('/__info', { method: 'POST', headers: headers, body: JSON.stringify({ qa: JSON.parse(pre.textContent), scenes: eng.scenes, duration: eng.duration, fps: eng.fps, width: eng.W, height: eng.H }) });
+      fetch('/__info', { method: 'POST', headers: headers, body: JSON.stringify({ qa: JSON.parse(pre.textContent), scenes: eng.scenes, voice: eng.voice || [], duration: eng.duration, fps: eng.fps, width: eng.W, height: eng.H }) });
     }
     else if (Date.now() - started > 60000) {
       clearInterval(timer);

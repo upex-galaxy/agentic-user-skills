@@ -25,10 +25,12 @@ import { buildHash, buildPage, insideSkillDir, PAGE_WARN_BYTES, readBuildHash, s
 import { demoCommand } from './demo.ts';
 import { exportVideo, readPageAudio, sheet, sheetFromMp4, stillName, stills, stillsFromMp4 } from './export.ts';
 import { inspectPage, pageScenes } from './headless.ts';
+import { packCommand } from './pack.ts';
 import { findPreset, listPresets, loadPreset, newPreset, presetNames, promotePreset } from './presets.ts';
 import { deleteFile, explainerDirsUnder, findMp4s, isExplainerDir } from './prune.ts';
 import { summarizeReport } from './qa.ts';
 import { recordCommand } from './record.ts';
+import { reviewCommand } from './review.ts';
 import { startServer } from './session.ts';
 import { formatPlan, ingest, planJson, planVoice, runKokoro, voiceDir, voiceDoctor } from './voice.ts';
 
@@ -760,6 +762,8 @@ function cmdAudio(p: ParsedArgs): number {
 const HELP: Record<string, string> = {
   new: 'new <slug> [--preset <name>] [--title "..."]\n  Create ~/explainers/<yyyy-mm-dd>-<slug>/scene.js from a 2-scene template and explain.json with the preset; prints its path.',
   demo: 'demo <dir> [--force] [--evidence]\n  Release demo: validate <dir>/demo.json (criteria, flows, env var names only), check that every criterion has a recorded clip with a chapter and a proof, and write <dir>/scene.js (one chapter per criterion) and explain.json (preset studio) when absent. --force rewrites a scene.js that lost its generated header. --evidence, after a build, writes <dir>/evidence.md with the minute of every proof.',
+  review: 'review <dir> [--from-mp4]\n  Release demo: write <dir>/review/ for the verifier gate (references/verifiers.md): a contact sheet per scene, frames before and after every click, cut, backstage and proof (named <scene>@<global t>-<why>.png), transcript.md, review.json, demo.json and clips.json. Frames render in the page; --from-mp4 cuts them from the exported MP4 with ffmpeg.',
+  pack: 'pack <dir>\n  Release demo: write <dir>/render-pack/ for a cloud session (references/render-remote.md): demo.json, flows, scene.js, explain.json, cached voice clips and RENDER.md with the setup and the exact commands. Env vars appear by NAME only; the pack is deleted if a set value of one shows up in it.',
   record: 'record <dir> [--flow <file> --clip <name>] [--url <base>] [--width 1440] [--height 900] [--dpr 2]\n  With a demo.json in <dir> and no --flow, record every criterion (--clip <id> for one). Drive Chrome through a flow (JSON steps) and record the page as timestamped JPEG frames plus clip.json in <dir>/footage/<name>/, for s.footage in a release demo. Prints a one-line JSON summary. A failing step names the step and leaves <dir>/footage/<name>.fail.png.',
   build: 'build <dir|scene.js> [--preset <name>] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Build the self-contained index.html into the explainer folder (a scene file other than scene.js builds into ~/explainers/<date>-<name>/); prints its path. A --preset other than the configured one (explain.json, else the scene, else hologram) is a one-off build in <dir>/presets/<name>/; explain.json is never rewritten. --style is an alias of --preset.',
   check: 'check <dir|scene.js> [--preset <name>] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Build if needed, run the QA gate headless; QA JSON on stdout. Exit 1 on errors, 0 on warnings only.',
@@ -802,6 +806,8 @@ export async function main(argv: string[]): Promise<number> {
       case 'audio': return cmdAudio(p);
       case 'record': return await recordCommand(p.positional, p.flags);
       case 'demo': return await demoCommand(p.positional, p.flags);
+      case 'review': return await reviewCommand(p.positional, p.flags);
+      case 'pack': return await packCommand(p.positional, p.flags);
       default: return await cmdPreview(p);
     }
   }
