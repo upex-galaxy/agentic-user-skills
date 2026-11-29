@@ -51,6 +51,60 @@ describe('a remote picture that fails to load', () => {
   });
 });
 
+describe('a picture that fails inside the viewer', () => {
+  function fake(tag: string, className: string, attrs: Record<string, string> = {}) {
+    const node = {
+      tag,
+      className,
+      attrs,
+      textContent: '',
+      children: [] as unknown[],
+      append: (...kids: unknown[]) => node.children.push(...kids),
+      appendChild: (kid: unknown) => node.children.push(kid),
+    };
+    return node;
+  }
+
+  it('shows a labelled box, turns the zoom tools off and keeps focus', () => {
+    const log: unknown[] = [];
+    const classes = new Set(['is-image', 'is-zoomed']);
+    const viewer = { img: {} as unknown };
+    let stage: ReturnType<typeof fake> | undefined;
+    const { showBrokenPicture } = lift(['showBrokenPicture'], {
+      el: fake,
+      viewer,
+      heldViewerFocus: () => 'held',
+      keepViewerFocus: (held: string) => log.push(`keep ${held}`),
+      setZoomTools: (on: boolean) => log.push(`zoom ${on}`),
+      lightbox: { classList: { remove: (...names: string[]) => names.forEach(name => classes.delete(name)) } },
+      lightboxBody: { replaceChildren: (node: ReturnType<typeof fake>) => {
+        stage = node;
+      } },
+    });
+    showBrokenPicture({ alt: 'Signups chart' });
+    const box = stage?.children[0] as ReturnType<typeof fake>;
+    expect(box.className).toBe('mkd-media__missing');
+    expect(box.attrs['aria-label']).toBe('This picture could not be loaded: Signups chart');
+    expect((box.children as ReturnType<typeof fake>[]).map(kid => kid.textContent)).toEqual(['This picture could not be loaded', 'Signups chart']);
+    expect(viewer.img).toBeNull();
+    expect(classes.size).toBe(0);
+    expect(log).toEqual(['zoom false', 'keep held']);
+  });
+
+  it('keeps a failed card picture under a label, so the viewer can still try it', () => {
+    const log: string[] = [];
+    const zoom = { prepend: (note: { textContent: string }) => log.push(note.textContent) };
+    const img = {
+      closest: (selector: string) => (selector === '.mkd-media__zoom' ? zoom : null),
+      classList: { add: (name: string) => log.push(name) },
+      remove: () => log.push('removed'),
+    };
+    const { dropBrokenImage } = lift(['dropBrokenImage'], { el: fake });
+    dropBrokenImage(img);
+    expect(log).toEqual(['is-broken', 'Image not available']);
+  });
+});
+
 describe('pending items confirmation', () => {
   function ask(answered: number, total: number): string {
     const confirmBody = { textContent: '' };

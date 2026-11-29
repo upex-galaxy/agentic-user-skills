@@ -1072,6 +1072,23 @@
     const img = el('img', 'mkd-lightbox__img', { alt: slide.alt, draggable: 'false' });
     viewer.img = img;
     setZoomTools(true);
+    // A higher-resolution `full` source replaces the card picture once it has
+    // loaded. An https one in an artifact page is never loaded (the viewer
+    // blocks remote images): "Original" links it.
+    const full = slide.full;
+    const remoteBlocked = window.__MKD_MODE__ === 'artifact' && /^https?:/i.test(full || '');
+    let awaitingFull = Boolean(full && full !== slide.src && !remoteBlocked);
+    img.addEventListener('error', () => {
+      if (viewer.img !== img) {
+        return;
+      }
+      if (awaitingFull) {
+        img.style.visibility = 'hidden';
+      }
+      else {
+        showBrokenPicture(slide);
+      }
+    });
     img.addEventListener('load', () => {
       if (viewer.img === img) {
         fitImage();
@@ -1083,17 +1100,22 @@
       fitImage();
     }
     keepViewerFocus(held);
-    // A higher-resolution `full` source replaces the card picture once it
-    // has loaded, keeping the current zoom. An https one in an artifact page
-    // is never loaded (the viewer blocks remote images): "Original" links it.
-    const full = slide.full;
-    const remoteBlocked = window.__MKD_MODE__ === 'artifact' && /^https?:/i.test(full || '');
-    if (full && full !== slide.src && !remoteBlocked) {
+    if (awaitingFull) {
       const hi = new Image();
+      hi.addEventListener('error', () => {
+        awaitingFull = false;
+        // Neither source loads (the card picture already failed).
+        if (viewer.img === img && img.complete && !img.naturalWidth) {
+          showBrokenPicture(slide);
+        }
+      }, { once: true });
+      // Swapping it in keeps the current zoom.
       hi.addEventListener('load', () => {
+        awaitingFull = false;
         if (viewer.img !== img) {
           return;
         }
+        img.style.visibility = '';
         const w = img.naturalWidth;
         const atFit = Math.abs(viewer.scale - viewer.fit) < 1e-3;
         img.src = full;
@@ -1110,6 +1132,25 @@
       }, { once: true });
       hi.src = full;
     }
+  }
+
+  /** What stands for a picture that cannot load, never the browser's broken icon. */
+  function showBrokenPicture(slide) {
+    const held = heldViewerFocus();
+    viewer.img = null;
+    lightbox.classList.remove('is-image', 'is-zoomed');
+    const text = 'This picture could not be loaded';
+    const box = el('div', 'mkd-media__missing', { 'role': 'img', 'aria-label': slide.alt ? `${text}: ${slide.alt}` : text });
+    const label = el('span', 'mkd-media__missing-label');
+    label.textContent = text;
+    const alt = el('span', 'mkd-media__missing-alt');
+    alt.textContent = slide.alt || '';
+    box.append(label, alt);
+    const wrap = el('div', 'mkd-lightbox__node');
+    wrap.appendChild(box);
+    lightboxBody.replaceChildren(wrap);
+    setZoomTools(false);
+    keepViewerFocus(held);
   }
 
   function syncPick() {
@@ -1567,6 +1608,16 @@
       const chip = el('span', 'mkd-opt__chip');
       chip.textContent = shot.querySelector('.mkd-opt__play') ? 'Video preview not available' : 'Image not available';
       shot.replaceChildren(chip);
+      return;
+    }
+    // A card picture stays, hidden, under a label: the box still opens the
+    // viewer, where its `full` source may load.
+    const zoom = img.closest('.mkd-media__zoom');
+    if (zoom) {
+      img.classList.add('is-broken');
+      const note = el('span', 'mkd-media__broken');
+      note.textContent = 'Image not available';
+      zoom.prepend(note);
       return;
     }
     img.remove();

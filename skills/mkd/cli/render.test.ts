@@ -141,18 +141,19 @@ describe('render: copy and wait modes are unchanged', () => {
   // Original link, prev/next, caption and Choose-option foot), the large
   // option previews CSS, and the V key in the intro legend.
   // Copy mode re-pinned: its confirmation button reads "Copy JSON anyway".
+  // Both re-pinned: CSS for a card picture that failed to load.
   // Update these only for an intentional change to the copy/wait markup.
   const shellHash = (html: string): string =>
     createHash('sha256').update(html.replace(APP_JS, () => '<app.js>')).digest('hex');
 
   it('copy mode', () => {
     expect(shellHash(render(spec, { mode: 'copy' })))
-      .toBe('7521c9bf7b6c0dd4e17a75b0cfa968b8a2b25adc82af16d03565979ba1fb9c88');
+      .toBe('37ae44a8e3cad75dbc51fad03e66bbeba3ce76a43a267afe1aa661040fe62eed');
   });
 
   it('wait mode', () => {
     expect(shellHash(render(spec, { mode: 'wait', submitToken: 'tok-123' })))
-      .toBe('f8f25177c1fd029c1735629591477e86e983a07f5075b14447b754d1e1369227');
+      .toBe('23ef9f7b5db5477d063fc0f022128d59f48cde9a888d10e51d15c7e9c1e99494');
   });
 
   it('never leaks the artifact globals into copy or wait pages', () => {
