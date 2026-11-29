@@ -1,5 +1,6 @@
 import type { CdpParams } from './cdp.ts';
 import type { Flow, RecordResult } from './record.ts';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -109,6 +110,10 @@ describe('record the example app (real Chrome)', () => {
       const text = readFileSync(join(dir, 'footage', 'ac2', 'clip.json'), 'utf8');
       expect(text).not.toContain(APP);
       expect(text).not.toContain(homedir());
+      expect(clip.flowHash).toMatch(/^[0-9a-f]{16}$/);
+      expect(clip.baseUrl).toBe(publicUrl(normalizeBase(APP)!));
+      expect(new Date(clip.recordedAt).toISOString()).toBe(clip.recordedAt);
+      expect(clip.storage).toBe('loggedin.storage.json');
       expect(clip.viewport).toEqual({ w: 1440, h: 900 });
       expect(clip.dpr).toBe(2);
       expect(clip.size).toEqual({ w: 2880, h: 1800 });
@@ -141,10 +146,10 @@ describe('record the example app (real Chrome)', () => {
       expect(click.rect.w).toBeGreaterThan(50);
       expect(click.point.x).toBeCloseTo(click.rect.x + click.rect.w / 2, 0);
       expect(click.end).toBeGreaterThan(click.t);
-      const wait = ev.find(e => e.type === 'wait')!;
+      const confirm = ev.find(e => e.type === 'step' && e.do === 'click' && e.label === 'Confirmar matrícula')!;
+      const wait = ev.find(e => e.type === 'wait' && e.t >= confirm.t)!;
       expect(wait.end).toBeGreaterThan(wait.t);
       // The 3 s payment starts at the confirm click; under load the wait may begin late, so assert on the timeline.
-      const confirm = ev.find(e => e.type === 'step' && e.do === 'click' && e.label === 'Confirmar matrícula')!;
       expect(ev.find(e => e.type === 'proof')!.t - confirm.end).toBeGreaterThan(2.5);
       expect(wait.keep).toBe(true);
       const proof = ev.find(e => e.type === 'proof')!;
@@ -245,12 +250,38 @@ describe('record the example app (real Chrome)', () => {
     expect(exit).toBe(0);
     expect(existsSync(join(dir, 'footage', 'ac3', 'stale.txt'))).toBe(false);
     const clip = readClip(dir, 'ac3');
+    expect(clip.flowHash).toBe(createHash('sha256').update(readFileSync(flowPath)).digest('hex').slice(0, 16));
+    expect(clip.storage).toBe('enrolled.storage.json');
     expect(clip.events.find((e: CdpParams) => e.type === 'proof')).toMatchObject({ label: 'El curso aparece en Mis cursos' });
     expect(clip.events.some((e: CdpParams) => e.type === 'step' && e.do === 'hover' && e.rect)).toBe(true);
   }, 60_000);
 });
 
 describe('record command', () => {
+  test('demo mode prints one line per clip as it lands, so a failing criterion does not hide the ones that recorded (real Chrome)', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'flows'));
+    const ok = { steps: [{ do: 'chapter', id: 'c1', label: 'Uno' }, { do: 'goto', url: 'login.html' }, { do: 'proof', target: { testid: 'login-email' }, label: 'Formulario' }] };
+    const bad = { steps: [{ do: 'chapter', id: 'c2', label: 'Dos' }, { do: 'goto', url: 'login.html' }, { do: 'click', target: { testid: 'does-not-exist' }, timeout: 300 }] };
+    writeFileSync(join(dir, 'flows', 'c1.flow.json'), JSON.stringify(ok));
+    writeFileSync(join(dir, 'flows', 'c2.flow.json'), JSON.stringify(bad));
+    const criterion = (id: string, title: string) => ({ id, text: `Criterio ${id}`, title, flow: `flows/${id}.flow.json` });
+    writeFileSync(join(dir, 'demo.json'), JSON.stringify({ title: 'Prueba', lang: 'es', intent: 'Probar la salida.', sources: ['prueba'], url: APP, criteria: [criterion('c1', 'Criterio uno'), criterion('c2', 'Criterio dos')] }));
+    const lines: string[] = [];
+    const log = console.log;
+    const err = console.error;
+    console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+    console.error = () => {};
+    let code: number;
+    try { code = await recordCommand([dir], {}); }
+    finally {
+      console.log = log;
+      console.error = err;
+    }
+    expect(code).toBe(1);
+    expect(lines.some(l => l.includes('"clip":"c1"'))).toBe(true);
+    expect(lines.some(l => l.includes('"clip":"c2"'))).toBe(false);
+  }, ciLimit(60_000, 3));
   test('usage problems exit 2, a bad flow file or a run failure exits 1', async () => {
     expect(await silently(async () => recordCommand([], { flow: 'a', clip: 'b' }))).toBe(2);
     expect(await silently(async () => recordCommand(['x'], { clip: 'b' }))).toBe(2);
@@ -274,3 +305,125 @@ async function silently(fn: () => Promise<number>): Promise<number> {
     console.error = err;
   }
 }
+
+const pageUrl = (html: string) => `data:text/html,${encodeURIComponent(html)}`;
+const run = async (steps: object[], env: Record<string, string> = {}, extra: object = {}) => {
+  const dir = temp();
+  const result = await recordClip({ dir, clip: 'r', flow: parseFlow({ steps, ...extra }), env });
+  return { dir, result, ev: readClip(dir, 'r').events as CdpParams[] };
+};
+
+describe('review fixes', () => {
+  test('B1: starting a recording removes the old clip and its fail.png, even when the run then fails', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'footage', 'old'), { recursive: true });
+    writeFileSync(join(dir, 'footage', 'old', 'clip.json'), '{}');
+    writeFileSync(join(dir, 'footage', 'old.fail.png'), 'x');
+    const flow = parseFlow({ steps: [{ do: 'type', textEnv: 'NOT_SET_ANYWHERE' }] });
+    expect(await errorOf(recordClip({ dir, clip: 'old', flow, env: {} }))).toContain('NOT_SET_ANYWHERE');
+    expect(readdirSync(join(dir, 'footage'))).toEqual([]);
+  });
+
+  test('S1: a proof is exact by default (whole text, case-sensitive); exact: false and other steps keep the substring match', async () => {
+    const page = pageUrl('<p>Estado: No inscrito</p><button>Pagar ahora</button>');
+    const proof = async (target: object) => run([{ do: 'goto', url: page }, { do: 'proof', label: 'x', timeout: 600, target }]);
+    // One run at a time: several Chromes at once make the frame clock slow for reasons this test does not cover.
+    const settle = async (p: Promise<unknown>) => (await Promise.allSettled([p]))[0];
+    const passes = await settle(run([
+      { do: 'goto', url: page },
+      { do: 'waitFor', timeout: 600, target: { text: 'INSCRITO' } },
+      { do: 'hover', target: { role: 'button', name: 'pagar' } },
+      { do: 'proof', label: 'whole text', timeout: 600, target: { text: 'Estado: No inscrito' } },
+      { do: 'proof', label: 'asked for a part', timeout: 600, target: { text: 'inscrito', exact: false } },
+    ]));
+    expect(passes.status === 'rejected' ? String(passes.reason) : 'fulfilled').toBe('fulfilled');
+    const partial = await settle(proof({ text: 'Inscrito' }));
+    const cased = await settle(proof({ text: 'estado: no inscrito' }));
+    const role = await settle(proof({ role: 'button', name: 'Pagar' }));
+    for (const r of [partial, cased, role]) {
+      expect(r.status).toBe('rejected');
+      expect(String((r as PromiseRejectedResult).reason)).toContain('timed out after 600 ms');
+    }
+  }, 60_000);
+
+  test('S2, S3, S5 and the short secret: storage values and a 3-character env value are masked, goto drops its query, 404 is an http error', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/page.html') { return new Response('missing', { status: 404 }); }
+        const html = `<!doctype html><input data-testid="plain"><img src="/missing.png"><script>console.error('ls=' + localStorage.getItem('tok') + ' ck=' + document.cookie + ' hdr=${req.headers.get('x-tiny')}');</script>`;
+        return new Response(html, { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    const flowDir = temp();
+    const dir = temp();
+    try {
+      writeFileSync(join(flowDir, 'state.json'), JSON.stringify({
+        cookies: [{ name: 'sid', value: `cookie-${SENTINEL}`, domain: '127.0.0.1', path: '/' }],
+        origins: [{ origin: `http://127.0.0.1:${server.port}`, localStorage: [{ name: 'tok', value: `ls-${SENTINEL}` }] }],
+      }));
+      const flow = parseFlow({ storage: 'state.json', headersEnv: { 'x-tiny': 'TINY' }, steps: [{ do: 'goto', url: `page.html?token=${SENTINEL}` }, { do: 'pause', ms: 300 }] });
+      await recordClip({ dir, clip: 's', flow, flowDir, url: `http://127.0.0.1:${server.port}/`, env: { TINY: 'k9z' } });
+    }
+    finally { void server.stop(true); }
+    const text = readFileSync(join(dir, 'footage', 's', 'clip.json'), 'utf8');
+    for (const leak of [SENTINEL, 'k9z', 'token=']) { expect(text).not.toContain(leak); }
+    const ev: CdpParams[] = JSON.parse(text).events;
+    const logged = ev.find(e => e.type === 'error' && e.kind === 'console' && String(e.text).startsWith('ls='))!;
+    expect(logged.text).toBe('ls=•••••• ck=sid=•••••• hdr=••••••');
+    expect(ev.find(e => e.type === 'step' && e.do === 'goto')!.label).toBe('page.html');
+    expect(ev.find(e => e.type === 'error' && e.kind === 'http')).toMatchObject({ status: 404 });
+  }, 60_000);
+
+  test('S6: valueEnv or textEnv into a field that is not a password fails the step unless visibleSecret is set', async () => {
+    const page = pageUrl('<input data-testid="plain"><input type="password" data-testid="pw">');
+    const env = { PW_VALUE: `${SENTINEL}-pw` };
+    const plain = { testid: 'plain' };
+    const fill = (await Promise.allSettled([run([{ do: 'goto', url: page }, { do: 'fill', target: plain, valueEnv: 'PW_VALUE' }], env)]))[0];
+    const typed = (await Promise.allSettled([run([{ do: 'goto', url: page }, { do: 'click', target: plain }, { do: 'type', textEnv: 'PW_VALUE' }], env)]))[0];
+    const allowed = (await Promise.allSettled([run([
+      { do: 'goto', url: page },
+      { do: 'fill', target: plain, valueEnv: 'PW_VALUE', visibleSecret: true },
+      { do: 'fill', target: { testid: 'pw' }, valueEnv: 'PW_VALUE' },
+    ], env)]))[0];
+    for (const r of [fill, typed]) {
+      expect(r.status).toBe('rejected');
+      const msg = String((r as PromiseRejectedResult).reason);
+      expect(msg).toContain('visibleSecret');
+      expect(msg).toContain('PW_VALUE');
+      expect(msg).not.toContain(SENTINEL);
+    }
+    expect(allowed.status === 'rejected' ? String(allowed.reason) : 'fulfilled').toBe('fulfilled');
+    const fills = (allowed as PromiseFulfilledResult<Awaited<ReturnType<typeof run>>>).value.ev.filter(e => e.do === 'fill');
+    expect(fills.map(e => e.text)).toEqual(['••••••', '••••••']);
+  }, 60_000);
+
+  test('S7: SIGTERM and SIGINT during a recording kill Chrome, remove the temp folder and the profile, and exit 143 and 130', async () => {
+    const script = join(temp(), 'child.ts');
+    writeFileSync(script, `import { recordCommand } from ${JSON.stringify(join(import.meta.dir, 'record.ts'))};
+process.exit(await recordCommand([process.argv[2]], { flow: process.argv[3], clip: 'sig', url: process.argv[4] }));`);
+    const flowFile = join(temp(), 'long.flow.json');
+    writeFileSync(flowFile, JSON.stringify({ steps: [{ do: 'goto', url: 'login.html' }, { do: 'pause', ms: 60_000 }] }));
+    const profiles = join(homedir(), '.explain', 'chrome-profile');
+    const one = async (signal: 'SIGTERM' | 'SIGINT', code: number) => {
+      const dir = temp();
+      const proc = Bun.spawn(['bun', script, dir, flowFile, APP], { stdout: 'ignore', stderr: 'ignore' });
+      const tmp = join(dir, 'footage', `.sig.tmp-${proc.pid}`);
+      const deadline = Date.now() + 20_000;
+      while (!existsSync(join(tmp, 'frames', '000001.jpg')) && Date.now() < deadline) { await Bun.sleep(100); }
+      expect(existsSync(join(tmp, 'frames', '000001.jpg'))).toBe(true);
+      proc.kill(signal);
+      const exited = await Promise.race([proc.exited, Bun.sleep(20_000).then(() => -1)]);
+      expect(exited).toBe(code);
+      expect(existsSync(tmp)).toBe(false);
+      expect(readdirSync(join(dir, 'footage'))).toEqual([]);
+      expect(readdirSync(profiles).filter(p => p.startsWith(`p-${proc.pid}-`))).toEqual([]);
+      // Chrome's helper processes follow the browser process out within a moment.
+      const alive = () => Bun.spawnSync(['pgrep', '-f', `chrome-profile/p-${proc.pid}-`]).exitCode === 0;
+      for (let i = 0; i < 50 && alive(); i++) { await Bun.sleep(100); }
+      expect(alive()).toBe(false);
+    };
+    await one('SIGTERM', 143);
+    await one('SIGINT', 130);
+  }, 90_000);
+});

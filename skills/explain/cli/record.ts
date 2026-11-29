@@ -1,8 +1,9 @@
 /* eslint-disable ts/no-unsafe-assignment, ts/no-unsafe-member-access, ts/no-unsafe-argument, ts/no-unsafe-call */
 // CDP events and results are free-form JSON read by field name, so those values are untyped on purpose.
 import type { CdpParams } from './cdp.ts';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CdpClient } from './cdp.ts';
 import { launchChrome } from './chrome.ts';
@@ -24,6 +25,8 @@ export interface Target {
   placeholder?: string
   css?: string
   nth?: number
+  /** Set by the recorder for proofs: the whole trimmed text, case-sensitive. */
+  strict?: boolean
 }
 
 export const STEP_KINDS = ['goto', 'click', 'hover', 'fill', 'type', 'press', 'select', 'scroll', 'waitFor', 'chapter', 'proof', 'backstage', 'backstage-end', 'pause'] as const;
@@ -43,6 +46,8 @@ export interface Step {
   idle?: boolean
   timeout?: number
   keep?: boolean
+  /** Allow valueEnv/textEnv into a field that is not type=password (the value is then visible in the frames). */
+  visibleSecret?: boolean
   id?: string
   label?: string
   what?: string
@@ -135,6 +140,7 @@ function parseStep(raw: unknown, index: number): Step {
   }
   if (raw.idle !== undefined) { step.idle = raw.idle === true; }
   if (raw.keep !== undefined) { step.keep = raw.keep === true; }
+  if (raw.visibleSecret !== undefined) { step.visibleSecret = raw.visibleSecret === true; }
 
   switch (k) {
     case 'goto':
@@ -293,6 +299,8 @@ export interface RecordOptions {
   dir: string
   clip: string
   flow: Flow
+  /** The flow file's bytes as recorded; their hash goes into clip.json (default: the flow re-serialized). */
+  flowSource?: string | Uint8Array
   /** Folder of the flow file: a relative "storage" path resolves against it. */
   flowDir?: string
   /** Base URL (or local folder) that relative goto URLs resolve against. */
@@ -356,7 +364,7 @@ const storageScript = (origins: NonNullable<StorageState['origins']>) => `(funct
 const FINDER = String.raw`
 (function () {
   if (window.__explainFind) { return; }
-  var norm = function (s) { return String(s || '').replace(/\s+/g, ' ').trim().toLowerCase(); };
+  var norm = function (s) { return String(s || '').replace(/\s+/g, ' ').trim(); };
   var visible = function (el) {
     var r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) { return false; }
@@ -405,26 +413,32 @@ const FINDER = String.raw`
     }
     return '';
   };
-  var match = function (have, want, exact) { return exact ? have === norm(want) : have.indexOf(norm(want)) >= 0; };
+  // strict (proofs): the whole trimmed text, case-sensitive. Otherwise case-insensitive, whole text (exact) or a part.
+  var match = function (have, want, exact, strict) {
+    if (strict) { return have === norm(want); }
+    have = have.toLowerCase();
+    want = norm(want).toLowerCase();
+    return exact ? have === want : have.indexOf(want) >= 0;
+  };
   var candidates = function (t) {
     var all = Array.prototype.slice.call(document.querySelectorAll('*'));
     if (t.testid !== undefined) { return Array.prototype.slice.call(document.querySelectorAll('[data-testid="' + String(t.testid).replace(/"/g, '\\"') + '"]')); }
     if (t.css !== undefined) { return Array.prototype.slice.call(document.querySelectorAll(t.css)); }
     if (t.role !== undefined) {
-      return all.filter(function (el) { return roleOf(el) === t.role && (t.name === undefined || match(nameOf(el), t.name, t.exact)); });
+      return all.filter(function (el) { return roleOf(el) === t.role && (t.name === undefined || match(nameOf(el), t.name, t.exact, t.strict)); });
     }
     if (t.label !== undefined) {
       return all.filter(function (el) {
         if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.hasAttribute('aria-label')) { return false; }
-        return match(nameOf(el), t.label, t.exact);
+        return match(nameOf(el), t.label, t.exact, t.strict);
       });
     }
     if (t.placeholder !== undefined) {
-      return all.filter(function (el) { return el.hasAttribute('placeholder') && match(norm(el.getAttribute('placeholder')), t.placeholder, t.exact); });
+      return all.filter(function (el) { return el.hasAttribute('placeholder') && match(norm(el.getAttribute('placeholder')), t.placeholder, t.exact, t.strict); });
     }
     if (t.text !== undefined) {
       var hits = all.filter(function (el) {
-        return !/^(SCRIPT|STYLE|HEAD|META|TITLE|HTML|BODY)$/.test(el.tagName) && match(norm(el.textContent), t.text, t.exact);
+        return !/^(SCRIPT|STYLE|HEAD|META|TITLE|HTML|BODY)$/.test(el.tagName) && match(norm(el.textContent), t.text, t.exact, t.strict);
       });
       return hits.filter(function (el) { return !hits.some(function (o) { return o !== el && el.contains(o); }); });
     }
@@ -505,7 +519,25 @@ async function connectToPage(profile: string, exited: Promise<number>, stderrTai
   return CdpClient.connect(wsUrl);
 }
 
+const visibleSecretMessage = (what: string) => `${what} would be typed into a field that is not type=password, so the value would be visible in the video. Type it into a password field, or set "visibleSecret": true on the step to accept that`;
+
 const CLIP_NAME = /^[a-z0-9][\w-]*$/i;
+
+/** First 16 hex chars of the SHA-256 of a flow file's bytes: what clip.json stores as flowHash. */
+export const hashFlow = (bytes: string | Uint8Array): string => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+
+// Cleanups of the recordings in progress. A SIGINT or SIGTERM kills their Chrome, removes their temp folders, then exits.
+const liveRecordings = new Set<() => Promise<void>>();
+let signalsHooked = false;
+function hookSignals() {
+  if (signalsHooked) { return; }
+  signalsHooked = true;
+  for (const [name, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
+    process.on(name, () => {
+      void Promise.allSettled([...liveRecordings].map(async fn => fn())).then(() => process.exit(code));
+    });
+  }
+}
 
 /**
  * Drive a flow in headless Chrome and store the screencast as <dir>/footage/<clip>/ (clip.json plus frames/*.jpg).
@@ -524,34 +556,47 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
   if (!existsSync(opts.dir) || !statSync(opts.dir).isDirectory()) { throw new RecordUsageError(`explainer folder not found: ${opts.dir}`); }
   const base = normalizeBase(opts.url);
 
+  // A new recording of this clip starts here: the old clip and its failure screenshot go now, so a run that fails
+  // later never leaves an older recording behind to be mistaken for this one.
+  const footage = join(opts.dir, 'footage');
+  const finalDir = join(footage, clip);
+  const failPng = join(footage, `${clip}.fail.png`);
+  rmSync(finalDir, { recursive: true, force: true });
+  rmSync(failPng, { force: true });
+  const recordedAt = new Date().toISOString();
+
   // Secrets: read here, never printed or written. A missing variable is reported by name only.
   const env = opts.env ?? process.env;
   const secrets: string[] = [];
   const fromEnv = (name: string): string => {
     const v = env[name];
     if (!v) { throw new FlowError(`environment variable ${name} is not set`); }
-    if (v.length >= 4) { secrets.push(v); }
+    secrets.push(v);
     return v;
   };
   const headers: Record<string, string> = {};
   for (const [h, name] of Object.entries(flow.headersEnv ?? {})) { headers[h] = fromEnv(name); }
   const typed = flow.steps.map(s => s.valueEnv ? fromEnv(s.valueEnv) : s.textEnv ? fromEnv(s.textEnv) : s.value ?? s.text);
-  const scrub = (s: string) => secrets.reduce((acc, v) => acc.split(v).join(SECRET_MASK), s);
+  // Only values that come from the environment or the storage file are masked (never a word the page happens to show).
+  // Values under 3 characters are skipped: they would mask half of any text.
+  const addSecret = (v: unknown) => { if (typeof v === 'string' && v.length >= 3) { secrets.push(v); } };
+  const scrub = (s: string) => secrets.reduce((acc, v) => (v.length >= 3 ? acc.split(v).join(SECRET_MASK) : acc), s);
 
   let storage: StorageState | undefined;
+  let storageName: string | null = null;
   if (flow.storage) {
     const path = isAbsolute(flow.storage) ? flow.storage : join(opts.flowDir ?? process.cwd(), flow.storage);
     if (!existsSync(path)) { throw new FlowError(`storage file not found: ${path}`); }
     try { storage = JSON.parse(readFileSync(path, 'utf8')) as StorageState; }
     catch { throw new FlowError(`storage file is not valid JSON: ${path}`); }
+    storageName = basename(path);
+    for (const ck of storage.cookies ?? []) { addSecret(ck.value); }
+    for (const o of storage.origins ?? []) { for (const kv of o.localStorage ?? []) { addSecret(kv.value); } }
   }
   const firstGoto = flow.steps.find(s => s.do === 'goto');
   const startUrl = publicUrl(firstGoto ? resolveUrl(firstGoto.url!, base) : base ?? 'about:blank');
 
-  const footage = join(opts.dir, 'footage');
-  const finalDir = join(footage, clip);
   const tmp = join(footage, `.${clip}.tmp-${process.pid}`);
-  const failPng = join(footage, `${clip}.fail.png`);
   mkdirSync(footage, { recursive: true });
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(join(tmp, 'frames'), { recursive: true });
@@ -561,6 +606,13 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
   });
   let cdp: CdpClient | undefined;
   let stepLabel = '';
+  const cleanup = async () => {
+    cdp?.close();
+    await chrome.kill();
+    rmSync(tmp, { recursive: true, force: true });
+  };
+  liveRecordings.add(cleanup);
+  hookSignals();
   try {
     if (!chrome.profile) { throw new Error('Chrome handle has no profile folder.'); }
     cdp = await connectToPage(chrome.profile, chrome.exited, chrome.stderrTail);
@@ -620,7 +672,7 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     });
 
     const push = (e: CdpParams) => events.push(e);
-    const fail = (kind: string, text: string) => { if (t0 !== undefined) { push({ type: 'error', t: round(T(), 3), kind, text: scrub(text).slice(0, 300) }); } };
+    const fail = (kind: string, text: string, extra: CdpParams = {}) => { if (t0 !== undefined) { push({ type: 'error', t: round(T(), 3), kind, text: scrub(text).slice(0, 300), ...extra }); } };
     c.on('Page.frameNavigated', (p) => {
       if (!p.frame?.parentId && t0 !== undefined) { push({ type: 'nav', t: round(T(), 3), url: publicUrl(String(p.frame.url)) }); }
     });
@@ -632,7 +684,7 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     });
     c.on('Runtime.exceptionThrown', (p) => { fail('exception', String(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text)); });
     c.on('Network.responseReceived', (p) => {
-      if (p.response?.status >= 500) { fail('http', `${p.response.status} ${publicUrl(String(p.response.url))}`); }
+      if (p.response?.status >= 400) { fail('http', `${p.response.status} ${publicUrl(String(p.response.url))}`, { status: p.response.status }); }
     });
     let inflight = 0;
     let lastNet = Date.now();
@@ -721,7 +773,7 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     let openBackstage: { t: number, id: string, what: string } | undefined;
     for (let i = 0; i < flow.steps.length; i++) {
       const step = flow.steps[i];
-      stepLabel = `step ${i + 1} (${step.do}${step.target ? ` ${describeTarget(step.target)}` : step.url ? ` ${step.url}` : ''})`;
+      stepLabel = `step ${i + 1} (${step.do}${step.target ? ` ${describeTarget(step.target)}` : step.url ? ` ${step.url.split(/[?#]/)[0]}` : ''})`;
       const timeout = step.timeout ?? DEFAULT_TIMEOUT_MS;
       const t = round(T(), 3);
       const value = typed[i];
@@ -734,10 +786,16 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
           break;
         case 'goto': {
           const loaded = c.once('Page.loadEventFired', undefined, 30_000);
-          const nav = await c.send('Page.navigate', { url: resolveUrl(step.url!, base) });
+          loaded.catch(() => {});
+          // Chrome answers ERR_ABORTED when the navigation is superseded (the initial about:blank still settling under load): try again.
+          let nav = await c.send('Page.navigate', { url: resolveUrl(step.url!, base) });
+          for (let attempt = 0; nav.errorText === 'net::ERR_ABORTED' && attempt < 3; attempt++) {
+            await sleep(200);
+            nav = await c.send('Page.navigate', { url: resolveUrl(step.url!, base) });
+          }
           if (nav.errorText) { throw new Error(`navigation failed: ${nav.errorText}`); }
           await loaded;
-          record({ label: step.url });
+          record({ label: hasScheme(step.url!) ? publicUrl(step.url!) : step.url!.split(/[?#]/)[0] });
           break;
         }
         case 'click':
@@ -751,6 +809,7 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
         }
         case 'fill': {
           const f = await locate(step.target!, timeout, true, true);
+          if (step.valueEnv !== undefined && !f.secret && !step.visibleSecret) { throw new Error(visibleSecretMessage(`valueEnv ${step.valueEnv}`)); }
           const p = centre(f.rect);
           await clickAt(p);
           await evalPage(c, '(function () { var e = document.activeElement; if (e && typeof e.select === "function") { e.select(); } })()');
@@ -761,6 +820,9 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
           break;
         }
         case 'type':
+          if (step.textEnv !== undefined && !step.visibleSecret && !await evalPage(c, '!!document.activeElement && document.activeElement.type === "password"')) {
+            throw new Error(visibleSecretMessage(`textEnv ${step.textEnv}`));
+          }
           await typeText(value!);
           record({ text: step.textEnv !== undefined ? SECRET_MASK : value });
           break;
@@ -816,7 +878,8 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
           break;
         }
         case 'proof': {
-          const f = await locate(step.target!, timeout, false, false);
+          // A proof must not pass on a partial match ("Inscrito" inside "No inscrito"): text locators are exact unless the step says exact: false.
+          const f = await locate({ ...step.target!, strict: step.target!.exact !== false }, timeout, false, false);
           push({ type: 'proof', t: round(T(), 3), rect: rectOut(f.rect), label: step.label });
           settle = false;
           break;
@@ -853,6 +916,10 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       version: 1,
       clip,
       url: startUrl,
+      baseUrl: base ? publicUrl(base) : null,
+      recordedAt,
+      flowHash: hashFlow(opts.flowSource ?? JSON.stringify(flow)),
+      storage: storageName,
       viewport: { w: width, h: height },
       dpr,
       size,
@@ -860,10 +927,10 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       frames,
       events: events.sort((a, b) => a.t - b.t),
     };
-    writeFileSync(join(tmp, 'clip.json'), scrub(JSON.stringify(clipJson, null, 1)));
-    rmSync(finalDir, { recursive: true, force: true });
+    // Mask secret values in the free-text fields only, never in structural ones (a short secret must not touch "true" or a file name).
+    for (const e of clipJson.events) { for (const k of ['label', 'text', 'url', 'what']) { if (typeof e[k] === 'string') { e[k] = scrub(e[k]); } } }
+    writeFileSync(join(tmp, 'clip.json'), JSON.stringify(clipJson, null, 1));
     renameSync(tmp, finalDir);
-    rmSync(failPng, { force: true });
     return { clip, path: finalDir, duration, frames: frames.length, size, events: events.length, bytes };
   }
   catch (e) {
@@ -878,9 +945,8 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     throw new Error(scrub(stepLabel ? `${stepLabel}: ${message}` : message));
   }
   finally {
-    cdp?.close();
-    await chrome.kill();
-    rmSync(tmp, { recursive: true, force: true });
+    liveRecordings.delete(cleanup);
+    await cleanup();
   }
 }
 
@@ -913,16 +979,19 @@ export async function recordCommand(positional: string[], flags: Record<string, 
     // No --flow and a demo.json in the folder: record every criterion's flow (or only --clip <id>), one JSON line per clip.
     if (!flowFile && existsSync(join(dir, 'demo.json'))) {
       const { loadDemo, recordDemo } = await import('./demo.ts');
-      for (const r of await recordDemo(resolve(dir), loadDemo(resolve(dir)), { only: clip })) { console.log(JSON.stringify(r)); }
+      // One line per clip as it lands, so a run where a later criterion fails still reports the ones that recorded.
+      await recordDemo(resolve(dir), loadDemo(resolve(dir)), { only: clip, onResult: r => console.log(JSON.stringify(r)) });
       return 0;
     }
     if (!flowFile) { throw new RecordUsageError('record needs --flow <file>'); }
     if (!clip) { throw new RecordUsageError('record needs --clip <name>'); }
     const flowPath = resolve(flowFile);
+    const flowSource = existsSync(flowPath) ? readFileSync(flowPath) : undefined;
     const result = await recordClip({
       dir: resolve(dir),
       clip,
       flow: loadFlow(flowPath),
+      flowSource,
       flowDir: dirname(flowPath),
       url: text('url'),
       width: num('width'),
