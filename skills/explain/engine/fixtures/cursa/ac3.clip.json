@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "clip": "ac3",
+  "url": "file:///Users/ely/Desktop/projects/boilerplates/agentic-user-skills-worktrees/explain-release-demo/skills/explain/examples/release-demo/app/mis-cursos.html",
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "dpr": 2,
+  "size": {
+    "w": 2880,
+    "h": 1800
+  },
+  "duration": 1.804,
+  "frames": [
+    {
+      "t": 0,
+      "f": "000001.jpg"
+    },
+    {
+      "t": 0.1167,
+      "f": "000002.jpg"
+    },
+    {
+      "t": 0.7333,
+      "f": "000003.jpg"
+    },
+    {
+      "t": 0.7666,
+      "f": "000004.jpg"
+    },
+    {
+      "t": 0.7999,
+      "f": "000005.jpg"
+    },
+    {
+      "t": 0.8332,
+      "f": "000006.jpg"
+    },
+    {
+      "t": 0.8665,
+      "f": "000007.jpg"
+    },
+    {
+      "t": 0.8998,
+      "f": "000008.jpg"
+    },
+    {
+      "t": 0.9331,
+      "f": "000009.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "chapter",
+      "t": 0.066,
+      "id": "ac3",
+      "label": "Mis cursos"
+    },
+    {
+      "type": "step",
+      "do": "goto",
+      "t": 0.066,
+      "end": 0.092,
+      "label": "mis-cursos.html"
+    },
+    {
+      "type": "nav",
+      "t": 0.073,
+      "url": "file:///Users/ely/Desktop/projects/boilerplates/agentic-user-skills-worktrees/explain-release-demo/skills/explain/examples/release-demo/app/mis-cursos.html"
+    },
+    {
+      "type": "step",
+      "do": "hover",
+      "t": 0.659,
+      "end": 0.844,
+      "rect": {
+        "x": 1049.8,
+        "y": 239,
+        "w": 159.3,
+        "h": 48
+      },
+      "point": {
+        "x": 1129.4,
+        "y": 263
+      },
+      "label": "Empezar curso"
+    },
+    {
+      "type": "proof",
+      "t": 1.159,
+      "rect": {
+        "x": 208,
+        "y": 208,
+        "w": 1024,
+        "h": 110
+      },
+      "label": "El curso aparece en Mis cursos"
+    }
+  ]
+}

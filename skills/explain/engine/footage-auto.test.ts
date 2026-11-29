@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { createAssets } from './assets.js';
 import { createEngine, kit } from './index.js';
-import { autoSegments, footageEnd, shortUrl, skipLabel } from './pieces/demo.js';
+import { autoSegments, footageEnd, leadIn, shortUrl, skipLabel } from './pieces/demo.js';
 import { installRoughStub, makeStubCtx } from './stub-ctx.ts';
 import { hologram } from './test-presets.ts';
 
@@ -28,13 +28,13 @@ describe('automatic cuts', () => {
     // 5-8 s compresses (2.2 s of middle into 1 s); 8.5-9.5 is under 1.5 s; 10-12 is keep; 16-60 is cut.
     expect(segs.map(g => [g.from, g.to])).toEqual([[0, 5.4], [5.4, 7.6], [7.6, 16.4], [59.6, 70]]);
     expect(segs[1].speed).toBeCloseTo(2.2, 6);
-    expect(segs[1].skip).toEqual({ seconds: 2.2 });
+    expect(segs[1].skip).toEqual({ seconds: 3 }); // the real wait (5 to 8 s), not the compressed middle
     expect(segs[0].speed).toBe(1);
     expect(segs[0].to - segs[0].from).toBeCloseTo(5.4, 6); // edge seconds kept at 1x after the wait starts
     // The waits' scene duration is edge + collapse + edge.
     const length = (from: number, to: number) => segs.filter(g => g.from >= from && g.to <= to).reduce((n, g) => n + (g.to - g.from) / g.speed, 0);
     expect(length(4.6, 8)).toBeCloseTo(1, 6); // the fast middle alone
-    expect(segs[3].cutBefore).toBe(43.2);
+    expect(segs[3].cutBefore).toBe(44);
     expect(segs.every(g => g.speed >= 1)).toBe(true);
   });
 
@@ -53,7 +53,7 @@ describe('automatic cuts', () => {
     const { items } = build((s) => { made.f = s.footage({ id: 'f', clip: 'clip-flow', rect: AREA, segments: 'auto' }); });
     const f = made.f;
     expect(f.end).toBeCloseTo(0.4 + 5 + 1 + 8.8 + 10.4, 6);
-    expect(f.skips).toEqual([{ at: 5.4, end: 6.4, seconds: 2.2 }, { at: 15.2, end: 15.2, seconds: 43.2 }]);
+    expect(f.skips).toEqual([{ at: 5.4, end: 6.4, seconds: 3 }, { at: 15.2, end: 15.2, seconds: 44 }]);
     expect(f.segmentsOut[1]).toMatchObject({ from: 5.4, to: 7.6, at: 5.4 });
     expect(f.segmentsOut[1].speed).toBeCloseTo(2.2, 6);
     expect(f.segmentsOut[1].end).toBeCloseTo(6.4, 6);
@@ -61,7 +61,7 @@ describe('automatic cuts', () => {
     expect(f.sceneAt(59.6)).toBeCloseTo(15.2, 6);
     expect(f.clipAt(15.2)).toBeCloseTo(59.6, 6);
     const marks = items.filter(it => it.kind === 'timeskip');
-    expect(marks.map(m => m.texts())).toEqual([['+2 s'], ['+43 s']]);
+    expect(marks.map(m => m.texts())).toEqual([['+3 s'], ['+44 s']]);
     expect(marks.every(m => m.hud === true)).toBe(true);
     const off = build((s) => { s.footage({ id: 'f', clip: 'clip-flow', rect: AREA, segments: 'auto', timeSkip: false }); });
     expect(off.items.filter(it => it.kind === 'timeskip').length).toBe(0);
@@ -115,7 +115,7 @@ describe('footage frame: browser', () => {
     expect(made.f.rect).toEqual(body);
     expect(made.f.page.w).toBeCloseTo(body.w, 3);
     const browser = items.find(it => it.kind === 'browser');
-    expect(browser.texts()).toEqual(['app.example.com/courses']);
+    expect(browser.texts()).toEqual(['app.example.com/courses', 'app.example.com/pay']); // one entry per page of the clip
     // Fits the content area and is centered in it.
     const r = s.reg.get('f.browser');
     expect(r.y).toBeGreaterThanOrEqual(s.area.y - 1);
@@ -216,8 +216,8 @@ describe('s.follow', () => {
       const [x, y] = f.toScene([e.point.x, e.point.y]);
       const [cx, cy] = cur.pos(te);
       expect(Math.hypot(cx - x, cy - y)).toBeLessThan(0.5);
-      // It arrived before the click (0.15 s earlier) and was already on the point.
-      const [bx, by] = cur.pos(te - 0.14);
+      // It arrived with the ring (0.04 s before the click) and was already on the point.
+      const [bx, by] = cur.pos(te - 0.03);
       expect(Math.hypot(bx - x, by - y)).toBeLessThan(0.5);
     }
     const lastKey = cur.end;
@@ -357,5 +357,120 @@ describe('backstage holds, follow windows and the browser area', () => {
     expect(a0.x + a0.w / 2).toBeCloseTo(big.x + big.w / 2, 1);
     expect(a0.y + a0.h / 2).toBeCloseTo(big.y + big.h / 2, 1);
     expect(body.w / body.h).toBeCloseTo(1440 / 900, 2);
+  });
+});
+
+describe('lead-in, URL bar, cursor targets and the badge', () => {
+  const nav = (tt: number, url: string) => ({ type: 'nav', t: tt, url });
+  const BLANK = withEvents([
+    nav(0.05, 'https://a.io/login'),
+    { type: 'step', do: 'goto', t: 0.05, end: 0.9, label: 'login' },
+    nav(0.95, 'https://a.io/courses?x=1'),
+    { type: 'step', do: 'click', t: 0.5, end: 0.6, rect: { x: 100, y: 100, w: 100, h: 40 }, point: { x: 150, y: 120 }, label: 'early' },
+    { type: 'step', do: 'click', t: 3, end: 3.2, rect: { x: 300, y: 300, w: 100, h: 40 }, point: { x: 350, y: 320 }, label: 'Open' },
+    { type: 'proof', t: 8, rect: { x: 500, y: 100, w: 300, h: 60 }, label: 'Seen' },
+    { type: 'wait', t: 10, end: 12.8, keep: false },
+    nav(20, 'https://a.io/pay'),
+  ]);
+
+  test('the default and auto segments start where the first page has painted (first goto end + 0.1 s)', () => {
+    expect(leadIn(BLANK)).toBeCloseTo(1, 9);
+    expect(leadIn(CLIP)).toBe(0);
+    expect(auto(BLANK)[0].from).toBeCloseTo(1, 9);
+    const made: any = {};
+    build((b) => { made.p = b.footage({ id: 'p', clip: 'clip-flow', rect: AREA }); made.a = b.footage({ id: 'a', clip: 'clip-flow', rect: { ...AREA, y: 100 }, segments: 'auto', timeSkip: false }); }, BLANK);
+    expect(made.p.segmentsOut[0]).toMatchObject({ from: expect.closeTo(1, 9), to: 70, at: 0 });
+    expect(made.p.end).toBeCloseTo(69, 9);
+    expect(footageEnd(BLANK)).toBeCloseTo(69, 9);
+    expect(made.p.sceneAt(0.5)).toBeNull(); // the early click lies before the lead-in
+    expect(made.p.clipAt(0)).toBeCloseTo(1, 9);
+    expect(made.p.sceneAt(3)).toBeCloseTo(2, 9);
+    expect(made.a.sceneAt(0.5)).toBeNull();
+  });
+
+  test('the browser URL bar takes a list of { at, url }: the first types, later ones switch at their time', () => {
+    const { s, engine } = build((b) => { b.browser({ id: 'w', rect: AREA, at: 0, url: [{ at: 0, url: 'a.io/one' }, { at: 4, url: 'a.io/two' }] }); });
+    const shown = (t: number) => engine.sample(t)[0].records.find((r: any) => r.id === 'w').texts.map((x: any) => x.text);
+    expect(shown(2)).toEqual(['a.io/one']);
+    expect(shown(3.99)).toEqual(['a.io/one']);
+    expect(shown(4.5)).toEqual(['a.io/two']);
+    expect(s.reg.has('w.body')).toBe(true);
+    const one = build((b) => { b.browser({ id: 'w', rect: AREA, url: 'a.io/only' }); });
+    expect(one.engine.sample(2)[0].records.find((r: any) => r.id === 'w').texts.map((x: any) => x.text)).toEqual(['a.io/only']);
+  });
+
+  test('footage frame: \'browser\' feeds the URL bar from the nav events: the page at the start, then each page change', () => {
+    const { engine } = build((b) => { b.footage({ id: 'f', clip: 'clip-flow', frame: 'browser', segments: 'auto', timeSkip: false, at: 0.5 }); }, BLANK);
+    const shown = (t: number) => engine.sample(t)[0].records.find((r: any) => r.id === 'f.browser').texts.map((x: any) => x.text);
+    // The login page (nav at 0.05) is gone before the lead-in: the bar opens on the courses page, then switches to /pay.
+    expect(shown(1)).toEqual(['a.io/courses']);
+    expect(shown(15)).toEqual(['a.io/courses']);
+    const payAt = 0.5 + (20 - 1) - 2.8 + 1 + 0; // clip 20 s minus the part of the 2.8 s wait the compression removes
+    expect(shown(payAt + 1)).toEqual(['a.io/pay']);
+    // An explicit url wins.
+    const x = build((b) => { b.footage({ id: 'f', clip: 'clip-flow', frame: 'browser', url: 'fixed.app/x' }); }, BLANK);
+    expect(x.engine.sample(5)[0].records.find((r: any) => r.id === 'f.browser').texts.map((q: any) => q.text)).toEqual(['fixed.app/x']);
+  });
+
+  test('a proof is a camera target but never a cursor target', () => {
+    const made: any = {};
+    const { items } = build((b) => {
+      made.f = b.footage({ id: 'f', clip: 'clip-flow', rect: AREA, segments: 'auto', timeSkip: false });
+      made.follow = b.follow({ footage: 'f' });
+    }, BLANK);
+    const fl = made.follow;
+    expect(fl.focuses.some((x: any) => x.event.label === 'Seen')).toBe(true);
+    const cur = items.find((it: any) => it.kind === 'cursor');
+    const open = made.f.sceneAt(3);
+    // The cursor ends 0.1 s after the click plus the fade; it never travels to the proof 5 s later.
+    expect(fl.cursors[0].until).toBeLessThan(open + 2);
+    const [px, py] = made.f.toScene([650, 130]);
+    const [cx, cy] = cur.pos(made.f.sceneAt(8));
+    expect(Math.hypot(cx - px, cy - py)).toBeGreaterThan(50);
+    const only = withEvents([{ type: 'proof', t: 3, rect: { x: 500, y: 100, w: 300, h: 60 }, label: 'Seen' }]);
+    const r = build((b) => { b.footage({ id: 'f', clip: 'clip-flow', rect: AREA }); b.follow({ footage: 'f' }); }, only);
+    expect(r.items.some((it: any) => it.kind === 'cursor')).toBe(false);
+  });
+
+  test('the badge sits in the top-right corner of the footage page, opaque, readable, and tells the real wait', () => {
+    const made: any = {};
+    const { items, engine, log } = build((b) => { made.f = b.footage({ id: 'f', clip: 'clip-flow', rect: AREA, segments: 'auto' }); }, BLANK);
+    const mark = items.find((it: any) => it.kind === 'timeskip');
+    const page = made.f.page;
+    expect(mark.rect.x + mark.rect.w).toBeLessThanOrEqual(page.x + page.w);
+    expect(mark.rect.x + mark.rect.w).toBeGreaterThan(page.x + page.w - 40);
+    expect(mark.rect.y).toBeGreaterThanOrEqual(page.y);
+    expect(mark.rect.y).toBeLessThan(page.y + 40);
+    expect(mark.hud).toBe(true);
+    // The recorded wait was 2.8 s: the badge says +3 s (whole seconds, not the 1.99 s of the compressed middle).
+    expect(mark.texts()).toEqual(['+3 s']);
+    expect(made.f.skips[0].seconds).toBe(2.8);
+    const at = made.f.skips[0].at;
+    const rec = engine.sample(at + 0.6)[0].records.find((r: any) => r.id === mark.id);
+    expect(rec.alpha).toBe(1);
+    expect(rec.texts[0].px).toBeGreaterThanOrEqual(hologram.defaults.labelPx * 0.8);
+    // A solid backing under the translucent panel: two rounded rects of the badge's size are drawn.
+    log.length = 0;
+    engine.render(at + 0.6);
+    const pills = log.filter(e => e[0] === 'roundRect' && Math.abs(Number(e[3]) - mark.rect.w) < 1);
+    expect(pills.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('footage frame: browser does not type the URL', () => {
+  test('the address is fully drawn from the first frame the browser shows (never an empty bar)', () => {
+    const { engine, log } = build((b) => { b.footage({ id: 'f', clip: 'clip-flow', frame: 'browser' }); });
+    // The URL text is drawn whole: no typed prefix, at any time the browser has appeared.
+    const urlTexts = (time: number) => {
+      log.length = 0;
+      engine.render(time);
+      return log.filter(e => e[0] === 'fillText').map(e => String(e[1])).filter(x => x.includes('app.example'));
+    };
+    for (const time of [0.4, 0.6, 1]) { expect(urlTexts(time)).toEqual(['app.example.com/courses']); }
+    // Plain browser pieces keep typing as before.
+    const typed = build((b) => { b.browser({ id: 'w', rect: AREA, url: 'a.io/typed' }); });
+    typed.log.length = 0;
+    typed.engine.render(0.45);
+    expect(typed.log.filter(e => e[0] === 'fillText').map(e => String(e[1])).includes('a.io/typed')).toBe(false);
   });
 });

@@ -22,7 +22,8 @@ const labelsOf = (s, o) => ({ ...(s.lang === 'en' ? LABELS.en : LABELS.es), ...o
 // ---- browser ------------------------------------------------------------------------------------------------------
 
 /**
- * Browser window with a tab bar and a URL pill that types the address. o: id, rect | in, url, typeUrl (true), at,
+ * Browser window with a tab bar and a URL pill that types the address. o: id, rect | in, url (a string, or a list of
+ * { at, url } in scene seconds: the first types as usual, later ones switch instantly), typeUrl (true), at,
  * dur (0.7), color, until, z. Registers `<id>.body`, the page area: place pieces with `in: '<id>.body'`.
  */
 export function browser(s, o) {
@@ -34,14 +35,15 @@ export function browser(s, o) {
   const upx = uiPx(s, 0.6);
   const bar = Math.round(upx * 2.5);
   const pill = { x: rect.x + bar * 1.9, y: rect.y + bar * 0.17, w: rect.w - bar * 2.4, h: bar * 0.66 };
-  const url = o.url ?? '';
+  const urls = Array.isArray(o.url) ? o.url.filter(e => e?.url).sort((a, b) => a.at - b.at) : (o.url ? [{ at, url: o.url }] : []);
   const tk = textKit(s);
-  const spec = url ? tk.make(url, pill.x + bar * 0.7, pill.y + pill.h / 2, pill.w - bar * 0.95, { px: size(s, 'code', 0.7), role: 'mono', color: 'dim', at }) : null;
+  const specs = urls.map((e, i) => tk.make(e.url, pill.x + bar * 0.7, pill.y + pill.h / 2, pill.w - bar * 0.95, { px: size(s, 'code', 0.7), role: 'mono', color: 'dim', at: i === 0 ? at : e.at, until: urls[i + 1]?.at }));
+  const spec = specs[0] ?? null;
   const gap = Math.round(bar * 0.16);
   const body = { x: rect.x + gap, y: rect.y + bar + gap, w: rect.w - gap * 2, h: rect.h - bar - gap * 2 };
   s.reg.add(`${id}.body`, body);
   const typeAt = at + dur * 0.6;
-  const typeDur = spec && o.typeUrl !== false ? Math.max(0.4, url.length * 0.03) : 0;
+  const typeDur = spec && o.typeUrl !== false ? Math.max(0.4, urls[0].url.length * 0.03) : 0;
   return piece(s, { ...o, id }, {
     kind: 'browser',
     rect,
@@ -59,7 +61,8 @@ export function browser(s, o) {
       ['bad', 'warn', 'good'].forEach((c, i) => dot(api, rect.x + bar * 0.52 + i * bar * 0.42, rect.y + bar / 2, bar * 0.11, c, { alpha: a * 0.9 }));
       box(api, pill, { kind: 'pill', stroke: 'dim', fill: null, lw: 1.5, glow: 0, alpha: a * 0.8 });
       dot(api, pill.x + bar * 0.3, pill.y + pill.h / 2, bar * 0.09, 'good', { alpha: a });
-      if (spec) { drawT(api, spec, { alpha: a, p: typeDur ? prog(t, typeAt, typeDur) : 1 }); }
+      const cur = specs.reduce((c, sp) => (t >= sp.at ? sp : c), null);
+      if (cur) { drawT(api, cur, { alpha: a, p: cur === spec && typeDur ? prog(t, typeAt, typeDur) : 1 }); }
     },
   });
 }

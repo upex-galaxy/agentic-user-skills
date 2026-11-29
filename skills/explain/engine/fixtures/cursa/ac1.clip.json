@@ -1,0 +1,278 @@
+{
+  "version": 1,
+  "clip": "ac1",
+  "url": "file:///Users/ely/Desktop/projects/boilerplates/agentic-user-skills-worktrees/explain-release-demo/skills/explain/examples/release-demo/app/login.html",
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "dpr": 2,
+  "size": {
+    "w": 2880,
+    "h": 1800
+  },
+  "duration": 3.825,
+  "frames": [
+    {
+      "t": 0,
+      "f": "000001.jpg"
+    },
+    {
+      "t": 0.0667,
+      "f": "000002.jpg"
+    },
+    {
+      "t": 0.1,
+      "f": "000003.jpg"
+    },
+    {
+      "t": 0.5,
+      "f": "000004.jpg"
+    },
+    {
+      "t": 0.5333,
+      "f": "000005.jpg"
+    },
+    {
+      "t": 0.5666,
+      "f": "000006.jpg"
+    },
+    {
+      "t": 0.5999,
+      "f": "000007.jpg"
+    },
+    {
+      "t": 0.6332,
+      "f": "000008.jpg"
+    },
+    {
+      "t": 0.6665,
+      "f": "000009.jpg"
+    },
+    {
+      "t": 0.7,
+      "f": "000010.jpg"
+    },
+    {
+      "t": 0.7333,
+      "f": "000011.jpg"
+    },
+    {
+      "t": 0.7666,
+      "f": "000012.jpg"
+    },
+    {
+      "t": 0.8,
+      "f": "000013.jpg"
+    },
+    {
+      "t": 0.85,
+      "f": "000014.jpg"
+    },
+    {
+      "t": 0.8833,
+      "f": "000015.jpg"
+    },
+    {
+      "t": 0.9166,
+      "f": "000016.jpg"
+    },
+    {
+      "t": 0.95,
+      "f": "000017.jpg"
+    },
+    {
+      "t": 1,
+      "f": "000018.jpg"
+    },
+    {
+      "t": 1.0333,
+      "f": "000019.jpg"
+    },
+    {
+      "t": 1.0666,
+      "f": "000020.jpg"
+    },
+    {
+      "t": 1.5333,
+      "f": "000021.jpg"
+    },
+    {
+      "t": 1.5666,
+      "f": "000022.jpg"
+    },
+    {
+      "t": 1.5999,
+      "f": "000023.jpg"
+    },
+    {
+      "t": 1.6332,
+      "f": "000024.jpg"
+    },
+    {
+      "t": 1.6665,
+      "f": "000025.jpg"
+    },
+    {
+      "t": 1.6998,
+      "f": "000026.jpg"
+    },
+    {
+      "t": 1.7333,
+      "f": "000027.jpg"
+    },
+    {
+      "t": 1.7666,
+      "f": "000028.jpg"
+    },
+    {
+      "t": 1.7999,
+      "f": "000029.jpg"
+    },
+    {
+      "t": 1.8332,
+      "f": "000030.jpg"
+    },
+    {
+      "t": 1.8666,
+      "f": "000031.jpg"
+    },
+    {
+      "t": 1.9166,
+      "f": "000032.jpg"
+    },
+    {
+      "t": 1.9499,
+      "f": "000033.jpg"
+    },
+    {
+      "t": 1.9833,
+      "f": "000034.jpg"
+    },
+    {
+      "t": 2.0166,
+      "f": "000035.jpg"
+    },
+    {
+      "t": 2.0666,
+      "f": "000036.jpg"
+    },
+    {
+      "t": 2.0999,
+      "f": "000037.jpg"
+    },
+    {
+      "t": 2.4333,
+      "f": "000038.jpg"
+    },
+    {
+      "t": 2.4666,
+      "f": "000039.jpg"
+    },
+    {
+      "t": 2.4999,
+      "f": "000040.jpg"
+    },
+    {
+      "t": 2.5332,
+      "f": "000041.jpg"
+    },
+    {
+      "t": 2.5665,
+      "f": "000042.jpg"
+    },
+    {
+      "t": 2.5998,
+      "f": "000043.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "chapter",
+      "t": 0.027,
+      "id": "ac1",
+      "label": "Inicio de sesión"
+    },
+    {
+      "type": "step",
+      "do": "goto",
+      "t": 0.027,
+      "end": 0.045,
+      "label": "login.html"
+    },
+    {
+      "type": "nav",
+      "t": 0.033,
+      "url": "file:///Users/ely/Desktop/projects/boilerplates/agentic-user-skills-worktrees/explain-release-demo/skills/explain/examples/release-demo/app/login.html"
+    },
+    {
+      "type": "step",
+      "do": "fill",
+      "t": 0.297,
+      "end": 1.082,
+      "rect": {
+        "x": 541,
+        "y": 434.5,
+        "w": 358,
+        "h": 50
+      },
+      "point": {
+        "x": 720,
+        "y": 459.5
+      },
+      "label": "Correo electrónico",
+      "text": "lucia@correo.com"
+    },
+    {
+      "type": "step",
+      "do": "fill",
+      "t": 1.334,
+      "end": 2.114,
+      "rect": {
+        "x": 541,
+        "y": 532.5,
+        "w": 358,
+        "h": 50
+      },
+      "point": {
+        "x": 720,
+        "y": 557.5
+      },
+      "label": "Contraseña",
+      "text": "••••••"
+    },
+    {
+      "type": "step",
+      "do": "click",
+      "t": 2.365,
+      "end": 2.552,
+      "rect": {
+        "x": 541,
+        "y": 608.5,
+        "w": 358,
+        "h": 48
+      },
+      "point": {
+        "x": 720,
+        "y": 632.5
+      },
+      "label": "Iniciar sesión"
+    },
+    {
+      "type": "nav",
+      "t": 2.555,
+      "url": "file:///Users/ely/Desktop/projects/boilerplates/agentic-user-skills-worktrees/explain-release-demo/skills/explain/examples/release-demo/app/courses.html"
+    },
+    {
+      "type": "proof",
+      "t": 3.18,
+      "rect": {
+        "x": 1262.7,
+        "y": 16.5,
+        "w": 129.3,
+        "h": 34
+      },
+      "label": "Sesión iniciada"
+    }
+  ]
+}

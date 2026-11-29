@@ -11,6 +11,15 @@ import { clamp, ease, prog } from '../math.js';
 
 const CUT = { minWait: 1.5, edge: 0.4, collapse: 1.0, hardCut: 20, backstageHold: 4.5 };
 
+/**
+ * Clip time where the first page has painted: the end of the clip's first goto step plus 0.1 s, or 0 without one. A clip
+ * starts blank before that, so the default and 'auto' segments begin there (events before it map to null).
+ */
+export function leadIn(meta) {
+  const g = (meta.events ?? []).find(e => e.type === 'step' && e.do === 'goto' && Number.isFinite(e.end));
+  return g ? Math.min(g.end + 0.1, Math.max(0, meta.duration - 0.1)) : 0;
+}
+
 /** Scene seconds a segment lasts: a hold lasts its `hold`, any other (to - from) / speed. */
 const segLen = g => (g.hold !== undefined ? g.hold : (g.to - g.from) / g.speed);
 
@@ -49,7 +58,8 @@ function checkSegments(raw, meta, id) {
 export function autoSegments(meta, cut = {}) {
   const c = { ...CUT, ...cut };
   const segs = [];
-  let cur = 0;
+  const start = leadIn(meta);
+  let cur = start;
   let pending;
   const push = (from, to, speed = 1, extra = {}) => {
     if (to - from <= 1e-6) { return; }
@@ -63,15 +73,17 @@ export function autoSegments(meta, cut = {}) {
     const b = Math.min(w.end, meta.duration) - c.edge;
     const middle = b - a;
     const hard = w.end - w.t > c.hardCut;
+    // The badge tells the real length of the wait: end - t, not the compressed middle.
+    const len = round(Math.min(w.end, meta.duration) - w.t);
     if (a < cur || middle <= 0 || (!hard && middle <= c.collapse)) { continue; }
     push(cur, a);
-    if (hard) { pending = round(middle); }
-    else { push(a, b, middle / c.collapse, { skip: { seconds: round(middle) } }); }
+    if (hard) { pending = len; }
+    else { push(a, b, middle / c.collapse, { skip: { seconds: len } }); }
     cur = b;
   }
   push(cur, meta.duration);
   if (c.backstageHold > 0) {
-    const stages = (meta.events ?? []).filter(e => e.type === 'backstage' && Number.isFinite(e.t) && e.t >= 0 && e.t <= meta.duration).sort((a, b) => a.t - b.t);
+    const stages = (meta.events ?? []).filter(e => e.type === 'backstage' && Number.isFinite(e.t) && e.t >= start && e.t <= meta.duration).sort((a, b) => a.t - b.t);
     for (const b of stages) {
       const hold = { from: b.t, to: b.t, speed: 1, hold: c.backstageHold, backstage: { id: b.id, what: b.what, end: b.end } };
       const i = segs.findIndex(g => g.to > b.t + 1e-9);
@@ -131,6 +143,22 @@ export function footage(s, o) {
   const ar = meta.viewport.w / meta.viewport.h;
   const framed = o.frame === 'browser';
   if (o.frame !== undefined && !framed) { throw new Error(`footage "${id}": frame must be 'browser' (got ${JSON.stringify(o.frame)})`); }
+  const at = o.at ?? 0;
+  let cursor = at;
+  const auto = o.segments === 'auto';
+  const segs = checkSegments(auto ? autoSegments(meta, o.cut) : (o.segments ?? [{ from: leadIn(meta), to: meta.duration }]), meta, id).map((g) => {
+    const seg = { ...g, at: cursor, end: cursor + segLen(g) };
+    cursor = seg.end;
+    return seg;
+  });
+  const end = cursor;
+  const last = segs[segs.length - 1];
+  const sceneAt = (c) => {
+    for (const g of segs) {
+      if (c >= g.from - 1e-9 && c <= g.to + 1e-9) { return g.at + (c - g.from) / g.speed; }
+    }
+    return null;
+  };
   let place = { ...o, id };
   if (framed) {
     // The browser piece sizes its body from the style (bar and gap, as engine/pieces/devices.js does): fit a body of the
@@ -141,7 +169,18 @@ export function footage(s, o) {
     const bh = Math.min(host.h - bar - gap * 2, (host.w - gap * 2) / ar);
     const rect = { x: host.x + (host.w - bh * ar - gap * 2) / 2, y: host.y + (host.h - bh - bar - gap * 2) / 2, w: bh * ar + gap * 2, h: bh + bar + gap * 2 };
     const bid = `${id}.browser`;
-    s.browser({ id: bid, rect, url: o.url ?? shortUrl(meta.url), at: o.at ?? 0, until: o.until, dur: 0.35 });
+    // The URL bar follows the clip's page changes: the page at the start, then one entry per nav event.
+    let url = o.url;
+    if (url === undefined) {
+      const navs = (meta.events ?? []).filter(e => e.type === 'nav' && e.url);
+      const from = segs[0].from;
+      url = [{ at, url: shortUrl([...navs].reverse().find(e => e.t <= from + 1e-9)?.url ?? meta.url) }];
+      for (const e of navs) {
+        const te = e.t > from + 1e-9 ? sceneAt(e.t) : null;
+        if (te !== null && shortUrl(e.url) !== url[url.length - 1].url) { url.push({ at: te, url: shortUrl(e.url) }); }
+      }
+    }
+    s.browser({ id: bid, rect, url, at, until: o.until, dur: 0.35, typeUrl: false });
     place = { ...o, id, rect: undefined, in: `${bid}.body`, inset: 0 };
   }
   const area = resolveRect(s, place, 'footage');
@@ -155,16 +194,6 @@ export function footage(s, o) {
       })();
   s.reg.add(`${id}.page`, page);
 
-  const at = o.at ?? 0;
-  let cursor = at;
-  const auto = o.segments === 'auto';
-  const segs = checkSegments(auto ? autoSegments(meta, o.cut) : (o.segments ?? [{ from: 0, to: meta.duration }]), meta, id).map((g) => {
-    const seg = { ...g, at: cursor, end: cursor + segLen(g) };
-    cursor = seg.end;
-    return seg;
-  });
-  const end = cursor;
-  const last = segs[segs.length - 1];
   const backstages = segs.flatMap((g, i) => {
     if (!g.backstage) { return []; }
     const later = segs.slice(i + 1).find(h => h.hold === undefined && g.backstage.end >= h.from - 1e-9 && g.backstage.end <= h.to + 1e-9);
@@ -174,8 +203,9 @@ export function footage(s, o) {
     if (g.skip) { return [{ at: g.at, end: g.end, seconds: g.skip.seconds }]; }
     return g.cutBefore !== undefined ? [{ at: g.at, end: g.at, seconds: g.cutBefore }] : [];
   });
-  if (auto && o.timeSkip !== false) {
-    for (const k of skips) { s.timeSkip({ at: k.at, dur: Math.max(1.1, k.end - k.at), seconds: k.seconds }); }
+  // 'auto' adds a marker per skip unless timeSkip: false; explicit segments that carry skip info get them with timeSkip: true.
+  if (auto ? o.timeSkip !== false : o.timeSkip === true) {
+    for (const k of skips) { s.timeSkip({ at: k.at, dur: Math.max(1.1, k.end - k.at), seconds: k.seconds, within: page }); }
   }
 
   const clipAt = (t) => {
@@ -184,12 +214,6 @@ export function footage(s, o) {
       if (t < g.end) { return g.hold !== undefined ? g.from : g.from + (t - g.at) * g.speed; }
     }
     return last.to;
-  };
-  const sceneAt = (c) => {
-    for (const g of segs) {
-      if (c >= g.from - 1e-9 && c <= g.to + 1e-9) { return g.at + (c - g.from) / g.speed; }
-    }
-    return null;
   };
   const k = page.w / meta.viewport.w;
   const toScene = (v) => {
@@ -272,8 +296,8 @@ export function backstage(s, o) {
 
 /**
  * The "time travel" marker: a pill with a small clock whose hand spins fast and the time skipped ("+38 s", "+2 min").
- * HUD (the camera never moves it). o: at, dur (1.1), seconds, rect | cx, cy (default: top-right of the content area,
- * clear of the heading), color ('accent'), id, z. Its text goes to QA like any text; QA lets it sit over footage.
+ * HUD (the camera never moves it), opaque on a solid panel. o: at, dur (1.1), seconds, rect | cx, cy | within (a rect: its
+ * top-right corner; default the content area, clear of the heading; footage passes its page rect), color ('accent'), id, z. Its text goes to QA like any text; QA lets it sit over footage.
  */
 export function timeSkip(s, o = {}) {
   const id = o.id ?? s.uid('timeskip');
@@ -282,7 +306,7 @@ export function timeSkip(s, o = {}) {
   if (!(o.seconds > 0)) { throw new Error(`timeSkip "${id}": seconds must be above 0 (got ${o.seconds})`); }
   const label = skipLabel(o.seconds);
   const color = o.color ?? 'accent';
-  const px = size(s, 'label', 0.8);
+  const px = size(s, 'label', 0.9);
   const h = Math.round(px * 2.2);
   const r = h * 0.28;
   const pad = h * 0.3;
@@ -290,7 +314,7 @@ export function timeSkip(s, o = {}) {
   const w = Math.round(pad + r * 2 + h * 0.22 + tw + h * 0.4);
   const rect = o.rect ?? (Number.isFinite(o.cx) && Number.isFinite(o.cy)
     ? { x: o.cx - w / 2, y: o.cy - h / 2, w, h }
-    : { x: s.area.x + s.area.w - w - 8, y: s.area.y + 12, w, h });
+    : { x: (o.within ?? s.area).x + (o.within ?? s.area).w - w - (o.within ? 16 : 8), y: (o.within ?? s.area).y + (o.within ? 16 : 12), w, h });
   const ccx = rect.x + pad + r;
   const ccy = rect.y + rect.h / 2;
   const tx = ccx + r + h * 0.22;
@@ -307,6 +331,8 @@ export function timeSkip(s, o = {}) {
     draw(api, t) {
       const pop = ease.out(prog(t, at, 0.25));
       around(api, rect.x + rect.w / 2, ccy, { scale: 0.85 + 0.15 * pop }, () => {
+        // A solid backing first: the badge sits over a recorded screen and must stay readable and opaque.
+        fillRect(api, rect, 'bg', 1, rect.h / 2);
         box(api, rect, { kind: 'pill', stroke: color, fill: 'panel', lw: 2.5, glow: 6 });
         ring(api, ccx, ccy, r, { color, lw: 2.5, glow: 0 });
         const a = (t - at) * 16;
@@ -321,7 +347,7 @@ export function timeSkip(s, o = {}) {
 /**
  * Camera and cursor that follow the clip's events. o: footage (id or item), zoom (1.8: a wish, capped by camera.focus so
  * the padded target fits), lead (0.7 s: the camera arrives this long before the event), move (0.6 s), hold (1.0 s on a
- * target), types (['click', 'fill', 'select', 'proof']: step kinds and event types), cursor (true). Events map to scene
+ * target, counted from arrival), holdProof (2.0 s: a proof is held until this long after the proof itself), types (['click', 'fill', 'select', 'proof']: step kinds and event types), cursor (true: it moves through click, fill, select and hover events only; a proof is a camera target, never a cursor one). Events map to scene
  * time with sceneAt; one in no segment is skipped. Moves never overlap: one that would is shortened, or dropped when
  * a previous move leaves it under 0.25 s (an event too close to the scene start arrives late instead). The camera goes back to 1x when the next event is more than hold + 2 x move away, on a page change
  * (nav event) and after the last event. It is at 1x during every backstage window of the footage (f.backstages): it
@@ -338,6 +364,7 @@ export function follow(s, o = {}) {
   const lead = o.lead ?? 0.7;
   const move = o.move ?? 0.6;
   const hold = o.hold ?? 1.0;
+  const holdProof = o.holdProof ?? 2.0;
   const types = o.types ?? ['click', 'fill', 'select', 'proof'];
   const MIN = 0.25;
   const xy = p => (Array.isArray(p) ? p : p && Number.isFinite(p.x) && Number.isFinite(p.y) ? [p.x, p.y] : null);
@@ -366,7 +393,7 @@ export function follow(s, o = {}) {
   let wi = 0;
   // `deadline`: the reset must be over by then (a backstage window starts).
   const reset = (deadline) => {
-    let at = Math.max(last.arrive + hold, last.tEnd + 0.2, prevEnd);
+    let at = Math.max(last.until, last.tEnd + 0.2, prevEnd);
     if (deadline !== undefined) { at = Math.max(Math.min(at, deadline - move), prevEnd); }
     s.camera.reset(at, move);
     resets.push({ at, dur: move });
@@ -382,11 +409,11 @@ export function follow(s, o = {}) {
   for (const e of events) {
     flushWindows(e.te);
     if (inWindow(e.te)) { continue; }
-    if (last && (e.te - last.te > hold + 2 * move || navBetween(last.te, e.te))) { reset(); }
+    if (last && (e.te - last.te > (last.until - last.arrive) + 2 * move || navBetween(last.te, e.te))) { reset(); }
     // The earliest start is the scene start, or right after the previous move. An event too early for a full move still
     // gets its zoom, arriving as soon as a MIN-second move allows; only a previous move can make a move too short to keep.
     // After a backstage window the camera may not start before it ends: that too arrives late instead of being dropped.
-    const bound = prevEnd + (last ? Math.min(hold, 0.35) : 0);
+    const bound = Math.max(prevEnd + (last ? Math.min(hold, 0.35) : 0), last?.proof ? last.until : 0);
     const afterWindow = Math.max(0, ...wins.filter(w => w.end > e.te - lead - move && w.end <= e.te).map(w => w.end));
     const start = Math.max(e.te - lead - move, bound, afterWindow, 0);
     let arrive = e.te - lead;
@@ -400,7 +427,9 @@ export function follow(s, o = {}) {
     s.camera.focus(fid, start, arrive - start, { zoom });
     focuses.push({ id: fid, at: start, dur: arrive - start, rect, event: e.event });
     prevEnd = arrive;
-    last = { te: e.te, tEnd: e.tEnd, arrive };
+    // A proof is held longer, counted from the proof itself: the zoom stays while the generator's box is on it.
+    const proof = e.kind === 'proof';
+    last = { te: e.te, tEnd: e.tEnd, arrive, proof, until: proof ? Math.max(arrive + hold, e.te + holdProof) : arrive + hold };
   }
   flushWindows(Infinity);
   if (last) { reset(); }
@@ -408,7 +437,7 @@ export function follow(s, o = {}) {
   const cursors = [];
   if (o.cursor !== false) {
     // One cursor per stretch between backstage windows: it is gone while a window runs.
-    const acts = events.filter(e => e.kind !== 'proof' && e.pt && !inWindow(e.te));
+    const acts = events.filter(e => ['click', 'fill', 'select', 'hover'].includes(e.kind) && e.pt && !inWindow(e.te));
     const groups = [];
     for (const e of acts) {
       const n = wins.filter(w => w.end <= e.te).length;
@@ -418,12 +447,30 @@ export function follow(s, o = {}) {
     groups.forEach((g, gi) => {
       const floor = Math.max(0, ...wins.filter(w => w.end <= g.acts[0].te).map(w => w.end));
       const keys = [];
-      const key = (t, x, y) => keys.push([Math.max(t, keys.length ? keys[keys.length - 1][0] + 0.02 : floor), x, y]);
-      key(g.acts[0].te - 0.15 - 0.7, f.page.x + f.page.w / 2, f.page.y + f.page.h / 2);
+      const isRelease = [];
+      const key = (t, x, y, release = false) => {
+        keys.push([Math.max(t, keys.length ? keys[keys.length - 1][0] + 0.02 : floor), x, y]);
+        isRelease.push(release);
+      };
+      // The cursor starts in the middle of the page. For each event it leaves the previous point late enough to travel
+      // in about 0.5 to 1.1 s and arrives 0.04 s before the event time (the click ring), so it is moving toward the point
+      // during the 0.4 s before the click. A short gap after the previous event takes priority over its release (the
+      // cursor leaves a typing field slightly early instead of teleporting).
+      key(Math.max(floor, g.acts[0].te - 0.9), f.page.x + f.page.w / 2, f.page.y + f.page.h / 2, true);
+      let prev = { x: keys[0][1], y: keys[0][2], release: keys[0][0] };
       for (const e of g.acts) {
         const [x, y] = f.toScene(e.pt);
-        key(e.te - 0.15, x, y);
-        key(e.tEnd + 0.1, x, y);
+        const arrive = e.te - 0.04;
+        let depart = Math.max(prev.release, arrive - clamp(Math.hypot(x - prev.x, y - prev.y) / 900, 0.5, 1.1));
+        if (arrive - depart < 0.4) { depart = arrive - 0.4; }
+        while (keys.length > 1 && isRelease[isRelease.length - 1] && keys[keys.length - 1][0] > depart - 0.02) {
+          keys.pop();
+          isRelease.pop();
+        }
+        if (keys[keys.length - 1][0] < depart - 0.02) { key(depart, prev.x, prev.y); }
+        key(arrive, x, y);
+        key(Math.max(e.tEnd + 0.05, e.te + 0.1), x, y, true);
+        prev = { x, y, release: keys[keys.length - 1][0] };
       }
       const lastKey = keys[keys.length - 1][0];
       const nextWin = wins.find(w => w.at >= lastKey - 1e-9);
@@ -442,7 +489,7 @@ export function follow(s, o = {}) {
  * scene (dur = footageEnd(...) plus margins) before building anything.
  */
 export function footageEnd(meta, o = {}) {
-  const raw = o.segments === 'auto' ? autoSegments(meta, o.cut) : (o.segments ?? [{ from: 0, to: meta.duration }]);
+  const raw = o.segments === 'auto' ? autoSegments(meta, o.cut) : (o.segments ?? [{ from: leadIn(meta), to: meta.duration }]);
   return checkSegments(raw, meta, 'footage').reduce((n, g) => n + segLen(g), 0);
 }
 

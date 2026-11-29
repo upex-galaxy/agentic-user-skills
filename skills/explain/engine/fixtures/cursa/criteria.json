@@ -1,0 +1,121 @@
+[
+  {
+    "id": "ac1",
+    "at": 0.6,
+    "dur": 8.7,
+    "segments": [
+      {
+        "from": 0.14500000000000002,
+        "to": 0.197,
+        "speed": 1
+      },
+      {
+        "from": 0.197,
+        "to": 0.197,
+        "speed": 1,
+        "hold": 0.15
+      },
+      {
+        "from": 0.197,
+        "to": 3.825,
+        "speed": 1
+      }
+    ],
+    "backstage": null
+  },
+  {
+    "id": "ac2",
+    "at": 0.6,
+    "dur": 15.6,
+    "segments": [
+      {
+        "from": 0.14300000000000002,
+        "to": 0.951,
+        "speed": 1
+      },
+      {
+        "from": 0.951,
+        "to": 0.951,
+        "speed": 1,
+        "hold": 0.95
+      },
+      {
+        "from": 0.951,
+        "to": 2.143,
+        "speed": 1
+      },
+      {
+        "from": 2.143,
+        "to": 2.143,
+        "speed": 1,
+        "hold": 0.4
+      },
+      {
+        "from": 2.143,
+        "to": 2.243,
+        "speed": 1
+      },
+      {
+        "from": 2.243,
+        "to": 2.243,
+        "speed": 1,
+        "hold": 4.5,
+        "backstage": {
+          "id": "payment",
+          "what": "Cobro y activación de la matrícula",
+          "end": 5.361
+        }
+      },
+      {
+        "from": 2.243,
+        "to": 2.644,
+        "speed": 1
+      },
+      {
+        "from": 2.644,
+        "to": 4.709,
+        "speed": 2.0649999999999995,
+        "skip": {
+          "seconds": 2.9
+        }
+      },
+      {
+        "from": 4.709,
+        "to": 6.069,
+        "speed": 1
+      }
+    ],
+    "backstage": {
+      "what": "El pago se procesa y se guarda la matrícula",
+      "steps": [
+        "Pago en proceso",
+        "Respuesta del pago",
+        "Matrícula guardada"
+      ]
+    }
+  },
+  {
+    "id": "ac3",
+    "at": 0.6,
+    "dur": 7.3,
+    "segments": [
+      {
+        "from": 0.192,
+        "to": 1.059,
+        "speed": 1
+      },
+      {
+        "from": 1.059,
+        "to": 1.059,
+        "speed": 1,
+        "hold": 0.75
+      },
+      {
+        "from": 1.059,
+        "to": 1.804,
+        "speed": 1
+      }
+    ],
+    "backstage": null
+  }
+]

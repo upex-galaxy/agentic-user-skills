@@ -16,7 +16,8 @@ export * from './math.js';
 const LAYOUTS = { row, stack, grid, radial, tree };
 // Pieces that lay out many items by themselves: without an explicit area they are scaled to fill the default area.
 const FILL_PIECES = new Set(['flow', 'stateMachine', 'architecture', 'timeline']);
-// HUD items flagged zoomFade (the heading) fade out between camera zoom 1 and 1 + ZOOM_FADE.
+// HUD items flagged zoomFade (the heading) fade out between camera zoom 1 and 1 + ZOOM_FADE; a number is the zoom delta
+// over which that item fades out completely (zoomFade: 0.02 is gone at zoom 1.02).
 const ZOOM_FADE = 0.15;
 
 export { TRANSITIONS };
@@ -134,6 +135,11 @@ function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice, ass
       const item = items.includes(made) ? made : s.add(made);
       // Items built without piece() still carry their `at` and `sound` option for engine.events().
       if (item.at === undefined) { item.at = o.at ?? 0; }
+      // zoomFade (true, or the zoom delta that fades the HUD item out) reaches every piece, also those built without piece().
+      if (item.zoomFade === undefined && o.zoomFade !== undefined) {
+        if (o.zoomFade !== true && !(o.zoomFade > 0 && Number.isFinite(o.zoomFade))) { throw new Error(`${key} "${item.id}": zoomFade must be true or a zoom delta above 0 (got ${JSON.stringify(o.zoomFade)})`); }
+        item.zoomFade = o.zoomFade;
+      }
       if (item.sound === undefined && o.sound !== undefined) { item.sound = checkSound(o.sound, `${key} "${item.id}"`); }
       if (FILL_PIECES.has(key) && o.fill !== false && !o.area && !o.rect) { fillItems(first, known); }
       return item;
@@ -293,10 +299,11 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
     ctx.restore();
     // HUD furniture (section tag, heading, caption, footer, rail) is screen space: the camera never moves it.
     // zoomFade items (the heading) fade out while the camera zooms in, so they never sit over the magnified part.
-    const zoomOut = clamp((sc.camera.at(layer.lt).z - 1) / ZOOM_FADE);
+    const zoomIn = sc.camera.at(layer.lt).z - 1;
     for (const it of sc.hud) {
       ctx.save();
-      it.draw(it.zoomFade && zoomOut > 0 ? api.fade(1 - zoomOut) : api, layer.lt);
+      const zoomOut = it.zoomFade ? clamp(zoomIn / (it.zoomFade === true ? ZOOM_FADE : it.zoomFade)) : 0;
+      it.draw(zoomOut > 0 ? api.fade(1 - zoomOut) : api, layer.lt);
       ctx.restore();
     }
     ctx.restore();
@@ -358,7 +365,7 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
       const records = [];
       for (const it of [...sc.items, ...sc.hud]) {
         const rec = it.qa?.(api, layer.lt);
-        if (rec) { records.push({ id: it.id, kind: it.kind, hud: it.hud === true, zoomFade: it.zoomFade === true, ...rec, alpha: rec.alpha * layer.sa }); }
+        if (rec) { records.push({ id: it.id, kind: it.kind, hud: it.hud === true, zoomFade: Boolean(it.zoomFade), ...rec, alpha: rec.alpha * layer.sa }); }
       }
       const target = sc.camera.targetAt(layer.lt);
       const targetRect = target && sc.reg.has(target) ? sc.reg.get(target) : null;

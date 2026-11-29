@@ -40,7 +40,7 @@ const contains = (outer, inner, tol = 1) => inner.x >= outer.x - tol && inner.y 
 
 const area = r => r.w * r.h;
 /** HUD record that fades out as the zoom comes in. The heading counts even when the sample does not carry the flag. */
-const zoomFades = r => r.zoomFade === true || r.kind === 'heading';
+const zoomFades = r => Boolean(r.zoomFade) || r.kind === 'heading';
 /** The same string in the same box: an item reported twice draws over itself, which no viewer sees as a collision. */
 const sameText = (a, b) => a.text === b.text && ['x', 'y', 'w', 'h'].every(k => Math.abs(a.screen[k] - b.screen[k]) < 0.5);
 /** a was placed with `in:` into b (or into one of b's registered sub-rects such as `b.body`). */
