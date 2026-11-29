@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "upex-agentic",
-  "description": "User-level agentic tooling from UPEX Galaxy. Cross-agent skills installable with the skills CLI, plus Claude Code plugins for what skills cannot carry: lifecycle hooks.",
+  "description": "User-level agentic tooling from UPEX Galaxy. Cross-agent skills installable with the skills CLI, plus plugins for what the CLI cannot deliver: lifecycle hooks, and skills in claude.ai and cloud sessions.",
   "owner": {
     "name": "UPEX Galaxy",
     "url": "https://github.com/upex-galaxy"
@@ -26,6 +26,22 @@
         "tts",
         "accessibility",
         "readback"
+      ]
+    },
+    {
+      "name": "upex-skills",
+      "displayName": "UPEX Skills",
+      "source": "./skills",
+      "description": "Selected instruction-only skills from UPEX Galaxy, for claude.ai and Claude Code cloud sessions.",
+      "author": {
+        "name": "UPEX Galaxy"
+      },
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "skills",
+        "claude-ai",
+        "cloud"
       ]
     }
   ]

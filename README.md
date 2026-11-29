@@ -55,7 +55,7 @@ Skills marked Manual only run when you type their command. Each adapted skill ke
 | [`wake-on`](skills/wake-on/SKILL.md) | — | **Watches something until it changes and wakes the session**, at zero model tokens while waiting: a PR review, a CI run, or anything a shell command prints. A watcher survives any number of events, reports its own failure, and ends when you say so or when the PR it watches is merged or closed. Bash only (`gh` and `jq` for the GitHub presets); state under `~/.wake-on/`. Own skill. MIT. |
 | [`claude-cloud`](skills/claude-cloud/SKILL.md) | — | **Runs Claude Code cloud sessions in parallel**, one per unit of work: launch, wake from the web UI so the session gets the claude.ai connectors, queue, watch, harvest through git, and a table of measured traps. Bash scripts; needs `claude`, `git`, `playwright-cli`, Chrome and `python3`, plus a signed-in Playwright profile in `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE`. State under `~/.claude-cloud/`. Own skill. MIT. |
 
-## Plugins (Claude Code)
+## Plugins
 
 Some tooling cannot travel as a skill, because a skill is instructions and nothing more.
 Anything that has to run **automatically on a lifecycle event** needs a plugin: the host
@@ -72,6 +72,18 @@ That is a different install path, in the same repo:
 | --- | --- | --- |
 | [`readback`](plugins/readback/README.md) | `/readback:speak` | Speaks a short summary at the end of every reply, **without changing the reply itself**. Output only: no microphone, no conversation loop. Built for your own ElevenLabs voice (`PROVIDER=auto` falls back to Kokoro, then the system voice), with four personas, volume leveling and a user-only credit footer. Hooks `Stop` and `UserPromptSubmit`; failures are logged and reported, never fatal. Ships its own deck: [`how-it-works.es.html`](plugins/readback/how-it-works.es.html) / [`.en.html`](plugins/readback/how-it-works.en.html). |
 
+### Skills in claude.ai and cloud sessions
+
+claude.ai chat and Claude Code cloud sessions don't read the skills on your machine. The `upex-skills` plugin delivers selected instruction-only skills to your claude.ai account:
+
+1. In claude.ai, open **Customize > Plugins > Add > Add marketplace** and enter `upex-galaxy/agentic-user-skills`.
+2. Turn on **Sync automatically** for that marketplace.
+3. Add **UPEX Skills**, then start a new session.
+
+It publishes `grilling` and `grill-me`. The list is the `skills` array in [`skills/.claude-plugin/plugin.json`](skills/.claude-plugin/plugin.json). To publish another skill, add its `"./<name>"` line and push to `main`. The plugin sets no `version`, so Claude Code treats each new commit as an update.
+
+If a machine also has these skills installed at user level, Claude Code lists both copies (`/grill-me` and `/upex-skills:grill-me`). To keep only the local one, run `claude plugin disable upex-skills@synced`.
+
 ### Skills or plugin?
 
 | | `bunx skills add` | Claude Code plugin |
@@ -80,7 +92,7 @@ That is a different install path, in the same repo:
 | Runs on a lifecycle event | no | **yes** |
 | Cross-agent | yes (Claude Code, OpenCode, Cursor, Codex) | Claude Code today; see each plugin's compatibility table |
 
-Prefer a skill. Reach for a plugin only when the thing has to fire on its own.
+Prefer a skill. Reach for a plugin only when the thing has to fire on its own, or has to reach claude.ai and cloud sessions.
 
 
 ## Maintainer setup
@@ -130,6 +142,8 @@ agentic-user-skills/
   .claude-plugin/
     marketplace.json      # the plugin marketplace index for this repo
   skills/
+    .claude-plugin/
+      plugin.json         # the upex-skills plugin: which skill folders it publishes
     <skill-name>/
       SKILL.md            # frontmatter + when/what/how + first-run setup
       references/         # deep docs loaded on demand
