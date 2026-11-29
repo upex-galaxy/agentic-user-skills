@@ -695,16 +695,56 @@ async function embedThumbnailUrl(entry: { provider: 'loom' | 'youtube', url: str
 /** What a figure does when its picture cannot be inlined. */
 const NO_PICTURE = 'it renders without the image';
 
-async function inlineRemote(url: string, max: number, path: string, kind: string, deps: MediaDeps, report: MediaReport, otherwise = NO_PICTURE): Promise<string | undefined> {
+/** One remote picture as a data URI, or the start of the warning that says why not. */
+async function tryInline(url: string, max: number, path: string, kind: string, deps: MediaDeps, report: MediaReport): Promise<{ data?: string, failed?: string }> {
   try {
     const data = await fetchImageData(url, max, deps);
     report.weights.push({ path, kind, bytes: data.length });
-    return data;
+    return { data };
   }
   catch (error) {
-    deps.warn(`${path}: could not inline ${url} for the artifact (${error instanceof Error ? error.message : String(error)}); ${otherwise}.`);
-    return undefined;
+    return { failed: `${path}: could not inline ${url} for the artifact (${error instanceof Error ? error.message : String(error)})` };
   }
+}
+
+async function inlineRemote(url: string, max: number, path: string, kind: string, deps: MediaDeps, report: MediaReport): Promise<string | undefined> {
+  const { data, failed } = await tryInline(url, max, path, kind, deps, report);
+  if (failed) {
+    deps.warn(`${failed}; ${NO_PICTURE}.`);
+  }
+  return data;
+}
+
+/**
+ * An image's two sources together, because what a failed one leaves on the
+ * page depends on the other: without an inlined `src` the card shows an
+ * inlined `full` (render.ts), and without an inlined `full` the viewer shows
+ * `src` and links the original.
+ */
+async function prepareImage(entry: ImageMedia, path: string, deps: MediaDeps, caps: ArtifactCaps, report: MediaReport): Promise<ImageMedia> {
+  const src = /^https:/i.test(entry.src)
+    ? await tryInline(entry.src, caps.imageMax, `${path}.src`, 'image', deps, report)
+    : undefined;
+  // Kept as a URL when it cannot be inlined: the viewer then offers it as an
+  // "Original" link instead of loading it.
+  const full = entry.full && /^https:/i.test(entry.full)
+    ? await tryInline(entry.full, caps.fullMax ?? 2 * MB, `${path}.full`, 'image-full', deps, report)
+    : undefined;
+  const out: ImageMedia = { ...entry };
+  if (src?.data) {
+    out.src = src.data;
+  }
+  if (full?.data) {
+    out.full = full.data;
+  }
+  const noSrc = /^https:/i.test(out.src);
+  if (src?.failed) {
+    deps.warn(`${src.failed}; ${/^data:/i.test(out.full ?? '') ? 'the card shows its `full` picture instead' : NO_PICTURE}.`);
+  }
+  if (full?.failed) {
+    deps.warn(`${full.failed}; ${noSrc ? NO_PICTURE : 'the viewer shows `src` with an "Original" link to it'}.`);
+  }
+  return out;
 }
 
 async function prepareEntry(entry: MediaEntry, path: string, deps: MediaDeps, caps: ArtifactCaps, report: MediaReport): Promise<MediaEntry> {
@@ -732,24 +772,8 @@ async function prepareEntry(entry: MediaEntry, path: string, deps: MediaDeps, ca
       }
       return thumbnail ? { ...entry, thumbnail } : entry;
     }
-    case 'image': {
-      let out: ImageMedia = entry;
-      if (/^https:/i.test(entry.src)) {
-        const src = await inlineRemote(entry.src, caps.imageMax, `${path}.src`, 'image', deps, report);
-        out = src ? { ...entry, src } : entry;
-      }
-      if (entry.full && /^https:/i.test(entry.full)) {
-        // Kept as a URL when it cannot be inlined: the viewer then offers it
-        // as an "Original" link instead of loading it. With no picture to
-        // show (a remote `src` that was not inlined) there is no viewer slide.
-        const otherwise = /^https:/i.test(out.src ?? '') ? NO_PICTURE : 'the viewer shows `src` with an "Original" link to it';
-        const full = await inlineRemote(entry.full, caps.fullMax ?? 2 * MB, `${path}.full`, 'image-full', deps, report, otherwise);
-        if (full) {
-          out = { ...out, full };
-        }
-      }
-      return out;
-    }
+    case 'image':
+      return prepareImage(entry, path, deps, caps, report);
     case 'link':
       if (entry.image && /^https:/i.test(entry.image)) {
         const image = await inlineRemote(entry.image, caps.imageMax, `${path}.image`, 'image', deps, report);

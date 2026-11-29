@@ -161,8 +161,8 @@ With `--artifact`, `prepareForArtifact` (in `media.ts`) runs after
   150 KB, with a play icon and an "Open video in a new tab" link. No iframe is
   emitted.
 - https images, link-card images and video posters are fetched and inlined when
-  under 200 KB; otherwise images show their `alt` text and link cards render
-  without a picture.
+  under 200 KB; otherwise images show their inlined `full` when they have one and
+  their `alt` text when not, and link cards render without a picture.
 - `findBlockedResources` scans the final HTML and prints a stderr warning for
   any remaining remote resource (img, iframe, video, audio, source, track,
   embed, object, a stylesheet other than Google Fonts, a script outside

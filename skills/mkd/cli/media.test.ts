@@ -454,6 +454,35 @@ describe('artifact mode: nothing remote', () => {
     expect(about('2].full')).toEndWith('; it renders without the image.');
   });
 
+  it('shows an inlined `full` in place of a remote `src` the artifact cannot load', async () => {
+    const notes: string[] = [];
+    const fetch = net({ 'https://example.com/big.png': img(PNG, 'image/png') });
+    const entry = { type: 'image', src: 'https://example.com/gone.png', alt: 'Signups chart', full: 'https://example.com/big.png' };
+    for (const optionMediaLayout of ['large', 'compact']) {
+      notes.length = 0;
+      const raw = { session: 's', title: 't', items: [{ id: 'D1', type: 'decision', title: 'd', problem: 'p', media: [entry], optionMediaLayout, options: [
+        { key: 'A', label: 'a', justification: 'j', media: [entry] },
+        { key: 'B', label: 'b', justification: 'j' },
+      ] }] };
+      const { spec } = await prepareForArtifact(validateSpec(raw), { warn: (m: string) => notes.push(m), fetch });
+      const html = render(spec, { mode: 'artifact' });
+      expect(html).not.toContain('<div class="mkd-media__missing"');
+      expect(html).not.toContain('<span class="mkd-opt__chip">Image</span>');
+      expect(html).toContain('<img class="mkd-media__img" data-mkd-src="m0" alt="Signups chart"');
+      expect(html).toContain(optionMediaLayout === 'large' ? '<span class="mkd-opt__shot" data-opt-zoom="0"><img data-mkd-src="m0"' : '<span class="mkd-opt__thumb"><img data-mkd-src="m0"');
+      // One picture, no second copy as the viewer's `full`.
+      expect(html).not.toMatch(/ data-(?:mkd-)?full="/);
+      expect(html.match(/data:image\/png;base64/g)).toHaveLength(1);
+      expect(notes.every(n => n.endsWith('; the card shows its `full` picture instead.'))).toBe(true);
+      expect(findBlockedResources(html)).toEqual([]);
+    }
+  });
+
+  it('keeps the remote `src` and the `full` as written in copy mode', () => {
+    const spec = validateSpec(deck([{ type: 'image', src: 'https://example.com/a.png', alt: 'a', full: 'data:image/png;base64,AA==' }]));
+    expect(render(spec, { mode: 'copy' })).toContain('<img class="mkd-media__img" src="https://example.com/a.png" alt="a" loading="lazy" decoding="async" data-remote data-full="data:image/png;base64,AA==">');
+  });
+
   it('leaves copy and wait pages as they were (frames and remote images stay)', () => {
     const spec = validateSpec(deck([...embeds, { type: 'image', src: 'https://example.com/a.png', alt: 'a' }]));
     for (const mode of ['copy', 'wait'] as const) {

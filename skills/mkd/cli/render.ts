@@ -28,7 +28,7 @@
  * offline the page still renders correctly on the fallback stacks.
  */
 
-import type { MediaEntry, NormalizedItem, NormalizedSpec } from './schema.ts';
+import type { ImageMedia, MediaEntry, NormalizedItem, NormalizedSpec, SvgMedia } from './schema.ts';
 
 import { md } from './markdown.ts';
 import APP_CSS from './ui/app.css' with { type: 'text' };
@@ -161,12 +161,24 @@ function renderVideoCard(url: string, thumbnail: string | undefined, label: stri
           </figure>`;
 }
 
+/**
+ * The picture a card shows for an image or svg entry: its `src`, except on an
+ * artifact page that cannot load a remote `src` but holds an inlined `full`.
+ */
+function shownSrc(entry: ImageMedia | SvgMedia): string {
+  const src = entry.src ?? '';
+  if (entry.type === 'image' && blockedRemote(src) && /^data:/i.test(entry.full ?? '')) {
+    return entry.full ?? src;
+  }
+  return src;
+}
+
 /** One media entry as a full-size figure (item, intro, or lightbox slide). */
 function renderMediaFigure(entry: MediaEntry): string {
   switch (entry.type) {
     case 'image':
     case 'svg': {
-      const src = entry.src ?? '';
+      const src = shownSrc(entry);
       if (blockedRemote(src)) {
         return `<figure class="mkd-media__fig mkd-media__fig--missing">
             <div class="mkd-media__missing" role="img" aria-label="${escapeHtml(entry.alt)}"><span class="mkd-media__missing-label">Image not available here</span><span class="mkd-media__missing-alt">${escapeHtml(entry.alt)}</span></div>
@@ -174,7 +186,8 @@ function renderMediaFigure(entry: MediaEntry): string {
           </figure>`;
       }
       const remote = /^https:/i.test(src) ? ' data-remote' : '';
-      const full = entry.type === 'image' && entry.full ? ` data-full="${escapeHtml(entry.full)}"` : '';
+      // A `full` standing in for `src` is the viewer's picture already.
+      const full = entry.type === 'image' && entry.full && src === entry.src ? ` data-full="${escapeHtml(entry.full)}"` : '';
       return `<figure class="mkd-media__fig mkd-media__fig--image">
             <button type="button" class="mkd-media__zoom" data-lightbox aria-label="Enlarge: ${escapeHtml(entry.alt)}"><img class="mkd-media__img" src="${escapeHtml(src)}" alt="${escapeHtml(entry.alt)}"${sizeAttrs(entry)} loading="lazy" decoding="async"${remote}${full}><span class="mkd-media__zoom-icon">${ICON_EXPAND}</span></button>
             ${caption(entry.caption)}
@@ -257,8 +270,10 @@ function renderMediaBlock(media: MediaEntry[] | undefined, label: string): strin
 function optionPreviewSrc(entry: MediaEntry): { src: string, video: boolean } | null {
   switch (entry.type) {
     case 'image':
-    case 'svg':
-      return entry.src && !blockedRemote(entry.src) ? { src: entry.src, video: false } : null;
+    case 'svg': {
+      const src = shownSrc(entry);
+      return src && !blockedRemote(src) ? { src, video: false } : null;
+    }
     case 'video':
       return entry.poster && !blockedRemote(entry.poster) ? { src: entry.poster, video: true } : null;
     case 'embed':
@@ -334,11 +349,13 @@ function renderOptionMedia(media: MediaEntry[] | undefined, layout: 'large' | 'c
   const thumbs = media.map((entry) => {
     switch (entry.type) {
       case 'image':
-      case 'svg':
-        if (blockedRemote(entry.src)) {
+      case 'svg': {
+        const src = shownSrc(entry);
+        if (blockedRemote(src)) {
           return '<span class="mkd-opt__chip">Image</span>';
         }
-        return `<span class="mkd-opt__thumb"><img src="${escapeHtml(entry.src ?? '')}" alt="" loading="lazy" decoding="async"${/^https:/i.test(entry.src ?? '') ? ' data-remote' : ''}></span>`;
+        return `<span class="mkd-opt__thumb"><img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async"${/^https:/i.test(src) ? ' data-remote' : ''}></span>`;
+      }
       case 'video':
         return entry.poster && !blockedRemote(entry.poster)
           ? `<span class="mkd-opt__thumb mkd-opt__thumb--video"><img src="${escapeHtml(entry.poster)}" alt="" loading="lazy" decoding="async"><span class="mkd-opt__play">${ICON_PLAY}</span></span>`
