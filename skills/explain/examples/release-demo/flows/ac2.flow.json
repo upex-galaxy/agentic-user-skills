@@ -44,7 +44,7 @@
     {
       "do": "backstage",
       "id": "payment",
-      "what": "Cobro y activación de la matrícula"
+      "what": "El pago se procesa y se guarda la matrícula"
     },
     {
       "do": "waitFor",
