@@ -58,6 +58,16 @@ describe('render: artifact mode', () => {
   });
 });
 
+describe('pending confirmation button', () => {
+  const button = (label: string) => `value="send" id="mkd-confirm-send">${label}</button>`;
+
+  it('names the action the message names: copy in copy mode, send elsewhere', () => {
+    expect(render(spec, { mode: 'copy' })).toContain(button('Copy JSON anyway'));
+    expect(render(spec, { mode: 'wait', submitToken: 't' })).toContain(button('Send anyway'));
+    expect(render(spec, { mode: 'artifact' })).toContain(button('Send anyway'));
+  });
+});
+
 describe('app.js: wake hint after Send', () => {
   const hint = 'If Claude does not answer within a minute, type "listo" in the chat: your answers are saved.';
 
@@ -130,18 +140,21 @@ describe('render: copy and wait modes are unchanged', () => {
   // Re-pinned for the full-viewport media viewer (bar with zoom tools and
   // Original link, prev/next, caption and Choose-option foot), the large
   // option previews CSS, and the V key in the intro legend.
+  // Copy mode re-pinned: its confirmation button reads "Copy JSON anyway".
+  // Both re-pinned: CSS for a card picture that failed to load.
+  // Both re-pinned: CSS for zoom and pan on a diagram in the viewer.
   // Update these only for an intentional change to the copy/wait markup.
   const shellHash = (html: string): string =>
     createHash('sha256').update(html.replace(APP_JS, () => '<app.js>')).digest('hex');
 
   it('copy mode', () => {
     expect(shellHash(render(spec, { mode: 'copy' })))
-      .toBe('59283e77730e6615969a495e6ab6355c13200f0ed2774bc87fd8b2c824f9270a');
+      .toBe('0332a4516039e88272992b0e7dc2b4c085d9200ea1eb5d76f5d9d2e668ad5318');
   });
 
   it('wait mode', () => {
     expect(shellHash(render(spec, { mode: 'wait', submitToken: 'tok-123' })))
-      .toBe('f8f25177c1fd029c1735629591477e86e983a07f5075b14447b754d1e1369227');
+      .toBe('3a72a305106f935b22ad2970a8f6f459ce395ac027d1d925deb37213285109f9');
   });
 
   it('never leaks the artifact globals into copy or wait pages', () => {

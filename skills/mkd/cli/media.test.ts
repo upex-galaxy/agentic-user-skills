@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'bun:test';
-import { checkPageBudget, fetchLinkPreview, findBlockedResources, imageSize, MediaError, parsePreview, prepareForArtifact, resolveMedia, sanitizeSvg } from './media.ts';
+import { checkPageBudget, fetchLinkPreview, findBlockedResources, fitArtifactPage, imageSize, MediaError, parsePreview, prepareForArtifact, resolveMedia, sanitizeSvg } from './media.ts';
 import { render } from './render.ts';
 import { SpecError, validateSpec } from './schema.ts';
 
@@ -314,6 +314,27 @@ describe('render: media markup', () => {
     expect(findBlockedResources(html)).toEqual([]);
   });
 
+  it('stores an option video poster once: the preview and the viewer copy share it', async () => {
+    for (const optionMediaLayout of ['large', 'compact']) {
+      const raw = { session: 's', title: 't', items: [{ id: 'D1', type: 'decision', title: 'd', problem: 'p', optionMediaLayout, options: [
+        { key: 'A', label: 'a', justification: 'j', media: [{ type: 'video', src: 'https://example.com/v.mp4', poster: 'pic.png' }] },
+        { key: 'B', label: 'b', justification: 'j' },
+      ] }] };
+      const { spec } = await resolveMedia(validateSpec(raw), dir, quiet);
+      const html = render(spec, { mode: 'copy' });
+      expect(html.match(/data:image\/png;base64/g)).toHaveLength(1);
+      expect(html).toContain('data-mkd-src="m0"');
+      expect(html).toMatch(/<video\b[^>]*\sdata-mkd-poster="m0"><source src="https:\/\/example\.com\/v\.mp4"/);
+    }
+  });
+
+  it('leaves a poster used once inline', async () => {
+    const { spec } = await resolveMedia(validateSpec(deck([{ type: 'video', src: 'https://example.com/v.mp4', poster: 'pic.png' }])), dir, quiet);
+    const html = render(spec, { mode: 'copy' });
+    expect(html).toMatch(/<video\b[^>]*\sposter="data:image\/png;base64,/);
+    expect(html).not.toContain('id="mkd-media-pool"');
+  });
+
   it('pools an unencoded data URI as written, not as escaped attribute text', () => {
     const src = 'data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' data-q="a&amp;b"><text>&lt;</text></svg>';
     const media = [{ type: 'image', src, alt: 'a', full: `${src}<!-- full -->` }];
@@ -416,6 +437,52 @@ describe('artifact mode: nothing remote', () => {
     expect(notes).toHaveLength(3);
   });
 
+  it('says what the viewer does with a `full` it cannot inline', async () => {
+    const notes: string[] = [];
+    const fetch = net({ 'https://example.com/small.png': img(PNG, 'image/png') });
+    const raw = deck([
+      { type: 'image', src: 'https://example.com/small.png', alt: 'a', full: 'https://example.com/huge.png' },
+      { type: 'image', src: 'pic.png', alt: 'b', full: 'https://example.com/huge2.png' },
+      { type: 'image', src: 'https://example.com/gone.png', alt: 'c', full: 'https://example.com/huge3.png' },
+    ]);
+    const resolved = await resolveMedia(validateSpec(raw), dir, quiet);
+    await prepareForArtifact(resolved.spec, { warn: (m: string) => notes.push(m), fetch });
+    const about = (path: string) => notes.find(n => n.startsWith(`items[0].media[${path}:`)) ?? '';
+    expect(about('0].full')).toEndWith('; the viewer shows `src` with an "Original" link to it.');
+    expect(about('1].full')).toEndWith('; the viewer shows `src` with an "Original" link to it.');
+    expect(about('2].src')).toEndWith('; it renders without the image.');
+    expect(about('2].full')).toEndWith('; it renders without the image.');
+  });
+
+  it('shows an inlined `full` in place of a remote `src` the artifact cannot load', async () => {
+    const notes: string[] = [];
+    const fetch = net({ 'https://example.com/big.png': img(PNG, 'image/png') });
+    const entry = { type: 'image', src: 'https://example.com/gone.png', alt: 'Signups chart', full: 'https://example.com/big.png' };
+    for (const optionMediaLayout of ['large', 'compact']) {
+      notes.length = 0;
+      const raw = { session: 's', title: 't', items: [{ id: 'D1', type: 'decision', title: 'd', problem: 'p', media: [entry], optionMediaLayout, options: [
+        { key: 'A', label: 'a', justification: 'j', media: [entry] },
+        { key: 'B', label: 'b', justification: 'j' },
+      ] }] };
+      const { spec } = await prepareForArtifact(validateSpec(raw), { warn: (m: string) => notes.push(m), fetch });
+      const html = render(spec, { mode: 'artifact' });
+      expect(html).not.toContain('<div class="mkd-media__missing"');
+      expect(html).not.toContain('<span class="mkd-opt__chip">Image</span>');
+      expect(html).toContain('<img class="mkd-media__img" data-mkd-src="m0" alt="Signups chart"');
+      expect(html).toContain(optionMediaLayout === 'large' ? '<span class="mkd-opt__shot" data-opt-zoom="0"><img data-mkd-src="m0"' : '<span class="mkd-opt__thumb"><img data-mkd-src="m0"');
+      // One picture, no second copy as the viewer's `full`.
+      expect(html).not.toMatch(/ data-(?:mkd-)?full="/);
+      expect(html.match(/data:image\/png;base64/g)).toHaveLength(1);
+      expect(notes.every(n => n.endsWith('; the card shows its `full` picture instead.'))).toBe(true);
+      expect(findBlockedResources(html)).toEqual([]);
+    }
+  });
+
+  it('keeps the remote `src` and the `full` as written in copy mode', () => {
+    const spec = validateSpec(deck([{ type: 'image', src: 'https://example.com/a.png', alt: 'a', full: 'data:image/png;base64,AA==' }]));
+    expect(render(spec, { mode: 'copy' })).toContain('<img class="mkd-media__img" src="https://example.com/a.png" alt="a" loading="lazy" decoding="async" data-remote data-full="data:image/png;base64,AA==">');
+  });
+
   it('leaves copy and wait pages as they were (frames and remote images stay)', () => {
     const spec = validateSpec(deck([...embeds, { type: 'image', src: 'https://example.com/a.png', alt: 'a' }]));
     for (const mode of ['copy', 'wait'] as const) {
@@ -434,6 +501,87 @@ describe('artifact mode: nothing remote', () => {
     expect(html).toContain('script.crossOrigin = \'anonymous\';');
     expect(html.indexOf('script.integrity = mermaidConfig.integrity')).toBeLessThan(html.indexOf('script.src = mermaidConfig.src'));
     expect(findBlockedResources(html)).toEqual([]);
+  });
+});
+
+describe('artifact mode: optional full pictures give way to the page budget', () => {
+  const MB = 1024 * 1024;
+  /** A remote picture of `size` bytes whose content is its own (never pooled by chance). */
+  const remote = (sizes: Record<string, number>) => async (url: string) => {
+    const name = url.slice(url.lastIndexOf('/') + 1);
+    const bytes = new Uint8Array(sizes[name]);
+    bytes.set(Buffer.from(name));
+    return new Response(bytes, { headers: { 'content-type': 'image/jpeg', 'content-length': String(bytes.length) } });
+  };
+  const url = (name: string) => `https://example.com/${name}`;
+
+  async function fit(media: unknown[], sizes: Record<string, number>) {
+    const notes: string[] = [];
+    const source = validateSpec(deck(media));
+    const prepared = await prepareForArtifact(source, { ...quiet, fetch: remote(sizes) });
+    const out = fitArtifactPage(source, prepared.spec, prepared.report, spec => render(spec, { mode: 'artifact' }), m => notes.push(m));
+    return { ...out, notes, bytes: Buffer.byteLength(out.html) };
+  }
+
+  const picture = (name: string) => ({ type: 'image', src: url(`${name}-small`), alt: name, full: url(name) });
+  /** Seven pictures of about 2.4 MB once encoded: two more than the page holds. */
+  const sizes = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g'].flatMap((name, i) =>
+    [[name, 1.8 * MB + i * 1024], [`${name}-small`, 1024]]));
+
+  it('gives up only as many as it needs, largest first, and says so', async () => {
+    const out = await fit(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(picture), sizes);
+    expect(out.bytes).toBeLessThanOrEqual(14 * MB);
+    expect(out.notes.map(n => n.split(':')[0])).toEqual(['items[0].media[6].full', 'items[0].media[5].full']);
+    expect(out.notes[0]).toContain('over the 14.00 MB artifact budget; the viewer shows `src` with an "Original" link to it.');
+    expect(out.html).toContain(` data-full="${url('g')}"`);
+    expect(out.html).toContain(` data-full="${url('f')}"`);
+    expect(out.html.match(/ data-full="data:/g)).toHaveLength(5);
+    expect(out.report.weights.map(w => w.path)).not.toContain('items[0].media[6].full');
+    expect(() => checkPageBudget(out.bytes, 'artifact', out.report, () => {})).not.toThrow();
+    expect(findBlockedResources(out.html)).toEqual([]);
+  });
+
+  it('keeps every picture on a page within the budget', async () => {
+    const out = await fit(['a', 'b'].map(picture), sizes);
+    expect(out.notes).toEqual([]);
+    expect(out.html.match(/ data-full="data:/g)).toHaveLength(2);
+  });
+
+  it('gives up a `full` the card is showing only after the viewer-only ones', async () => {
+    const media = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(picture);
+    // The largest `full` stands in for a `src` too big to inline: it goes last.
+    const out = await fit(media, { ...sizes, 'g-small': 300 * 1024 });
+    expect(out.notes.map(n => n.split(':')[0])).toEqual(['items[0].media[5].full', 'items[0].media[4].full']);
+    expect(out.html).not.toContain('<div class="mkd-media__missing"');
+
+    const onCards = await fit(media, Object.fromEntries(Object.entries(sizes).map(([name, size]) => [name, name.endsWith('-small') ? 300 * 1024 : size])));
+    expect(onCards.bytes).toBeLessThanOrEqual(14 * MB);
+    expect(onCards.notes[0]).toEndWith('; the card renders without the image.');
+    expect(onCards.html.match(/<div class="mkd-media__missing"/g)).toHaveLength(2);
+  });
+
+  it('drops every use of a repeated picture together, and leaves one a card also holds', async () => {
+    // `shared` is also a card picture, so giving up its `full` would save nothing.
+    const small = { ...sizes, shared: 100 * 1024 };
+    const media = [
+      { type: 'image', src: url('shared'), alt: 'shared' },
+      { type: 'image', src: url('a-small'), alt: 'again', full: url('shared') },
+      picture('g'),
+      picture('g'),
+      ...['a', 'b', 'c', 'd', 'e'].map(picture),
+    ];
+    const out = await fit(media, { ...small, g: 1.9 * MB });
+    expect(out.bytes).toBeLessThanOrEqual(14 * MB);
+    const named = out.notes.map(n => n.split(':')[0]);
+    expect(named.slice(0, 2)).toEqual(['items[0].media[2].full', 'items[0].media[3].full']);
+    expect(named).not.toContain('items[0].media[1].full');
+  });
+
+  it('still exits on a page that is too big without any optional picture', async () => {
+    const source = validateSpec(deck(['a'].map(picture)));
+    const prepared = await prepareForArtifact(source, { ...quiet, fetch: remote(sizes) });
+    const out = fitArtifactPage(source, prepared.spec, prepared.report, spec => `${render(spec, { mode: 'artifact' })}${'x'.repeat(15 * MB)}`, () => {});
+    expect(() => checkPageBudget(Buffer.byteLength(out.html), 'artifact', out.report, () => {})).toThrow('over the 14.00 MB artifact budget');
   });
 });
 

@@ -2665,6 +2665,18 @@ button {
   aspect-ratio: auto 16 / 9;
 }
 
+.mkd-media__img.is-broken {
+  display: none;
+}
+
+.mkd-media__broken {
+  display: block;
+  padding: 28px 44px;
+  font-family: var(--mkd-font-mono);
+  font-size: 12px;
+  color: var(--mkd-text-muted);
+}
+
 .mkd-media__zoom-icon {
   position: absolute;
   right: 8px;
@@ -3375,7 +3387,7 @@ button {
   cursor: default;
 }
 
-.mkd-lightbox:not(.is-image) .mkd-lightbox__tool:not(a) {
+.mkd-lightbox:not(.is-zoomable) .mkd-lightbox__tool:not(a) {
   display: none;
 }
 
@@ -3397,23 +3409,32 @@ button {
   outline: none;
 }
 
-.mkd-lightbox.is-image .mkd-lightbox__body {
+.mkd-lightbox.is-zoomable .mkd-lightbox__body {
   touch-action: none;
   cursor: zoom-in;
+}
+
+/* A diagram sits on the surface its theme is drawn for. */
+.mkd-lightbox.is-diagram .mkd-lightbox__body {
+  background: var(--mkd-code-bg);
+}
+
+.mkd-lightbox.is-image .mkd-lightbox__body {
   background:
     repeating-conic-gradient(var(--mkd-code-bg) 0 25%, transparent 0 50%) 0 0 / 24px 24px,
     var(--mkd-bg);
 }
 
-.mkd-lightbox.is-image.is-zoomed .mkd-lightbox__body {
+.mkd-lightbox.is-zoomable.is-zoomed .mkd-lightbox__body {
   cursor: grab;
 }
 
-.mkd-lightbox.is-image.is-zoomed .mkd-lightbox__body:active {
+.mkd-lightbox.is-zoomable.is-zoomed .mkd-lightbox__body:active {
   cursor: grabbing;
 }
 
-.mkd-lightbox__img {
+.mkd-lightbox__img,
+.mkd-lightbox__pic {
   position: absolute;
   top: 0;
   left: 0;
@@ -3421,7 +3442,26 @@ button {
   transform-origin: 0 0;
   user-select: none;
   -webkit-user-drag: none;
+}
+
+.mkd-lightbox__img {
   image-rendering: auto;
+}
+
+/* The diagram figure drops its card frame; its SVG has the natural size. */
+.mkd-lightbox__body > .mkd-diagram.mkd-lightbox__pic {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.mkd-lightbox__pic .mkd-diagram__canvas {
+  overflow: visible;
+}
+
+.mkd-lightbox__pic .mkd-diagram__canvas svg {
+  display: block;
 }
 
 .mkd-lightbox__node {

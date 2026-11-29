@@ -823,15 +823,20 @@
     }
   })();
 
-  /** Fill pooled `<img data-mkd-src>` sources under `root` (templates included). */
+  /**
+   * Fill pooled picture sources (`<img data-mkd-src>`, `<video data-mkd-poster>`)
+   * under `root`, templates included.
+   */
   function hydratePool(root) {
     if (!root || !root.querySelectorAll) {
       return;
     }
-    for (const img of root.querySelectorAll('img[data-mkd-src]')) {
-      const value = mediaPool[img.getAttribute('data-mkd-src')];
-      if (value && !img.getAttribute('src')) {
-        img.setAttribute('src', value);
+    for (const [tag, attr, ref] of [['img', 'src', 'data-mkd-src'], ['video', 'poster', 'data-mkd-poster']]) {
+      for (const node of root.querySelectorAll(`${tag}[${ref}]`)) {
+        const value = mediaPool[node.getAttribute(ref)];
+        if (value && !node.getAttribute(attr)) {
+          node.setAttribute(attr, value);
+        }
       }
     }
     for (const template of root.querySelectorAll('template')) {
@@ -868,9 +873,12 @@
     slides: [],
     index: 0,
     card: null,
-    img: null,
-    // Zoom state of the current image: scale and the image's top-left
-    // corner in stage pixels.
+    // The zoomable element: a picture, or a drawn diagram. `vector` is the
+    // diagram's natural size (a picture carries its own).
+    pic: null,
+    vector: null,
+    // Zoom state of that element: scale and its top-left corner in stage
+    // pixels.
     scale: 1,
     fit: 1,
     x: 0,
@@ -882,7 +890,8 @@
 
   /**
    * One figure as a viewer slide. Images (and SVG figures) zoom; every other
-   * kind (video, embed, link, diagram, missing image) is shown as a clone.
+   * kind (video, embed, link, diagram, missing image) is shown as a clone. A
+   * diagram zooms too once Mermaid has drawn it there (adoptDiagram).
    */
   function slideFromFigure(fig, extra) {
     const captionNode = fig.querySelector('.mkd-media__caption');
@@ -1030,7 +1039,7 @@
     }
     const held = heldViewerFocus();
     viewer.index = index;
-    viewer.img = null;
+    clearZoom();
     lightboxBody.textContent = '';
     const n = viewer.slides.length;
     if (lbCount) {
@@ -1055,6 +1064,7 @@
       lbOriginal.href = original || '#';
     }
     lightbox.classList.toggle('is-image', slide.kind === 'image');
+    lightbox.classList.toggle('is-zoomable', slide.kind === 'image');
     if (slide.kind !== 'image') {
       const wrap = el('div', 'mkd-lightbox__node');
       wrap.appendChild(slide.node.cloneNode(true));
@@ -1065,10 +1075,27 @@
       return;
     }
     const img = el('img', 'mkd-lightbox__img', { alt: slide.alt, draggable: 'false' });
-    viewer.img = img;
+    viewer.pic = img;
     setZoomTools(true);
+    // A higher-resolution `full` source replaces the card picture once it has
+    // loaded. An https one in an artifact page is never loaded (the viewer
+    // blocks remote images): "Original" links it.
+    const full = slide.full;
+    const remoteBlocked = window.__MKD_MODE__ === 'artifact' && /^https?:/i.test(full || '');
+    let awaitingFull = Boolean(full && full !== slide.src && !remoteBlocked);
+    img.addEventListener('error', () => {
+      if (viewer.pic !== img) {
+        return;
+      }
+      if (awaitingFull) {
+        img.style.visibility = 'hidden';
+      }
+      else {
+        showBrokenPicture(slide);
+      }
+    });
     img.addEventListener('load', () => {
-      if (viewer.img === img) {
+      if (viewer.pic === img) {
         fitImage();
       }
     }, { once: true });
@@ -1078,33 +1105,51 @@
       fitImage();
     }
     keepViewerFocus(held);
-    // A higher-resolution `full` source replaces the card picture once it
-    // has loaded, keeping the current zoom. An https one in an artifact page
-    // is never loaded (the viewer blocks remote images): "Original" links it.
-    const full = slide.full;
-    const remoteBlocked = window.__MKD_MODE__ === 'artifact' && /^https?:/i.test(full || '');
-    if (full && full !== slide.src && !remoteBlocked) {
+    if (awaitingFull) {
       const hi = new Image();
+      hi.addEventListener('error', () => {
+        awaitingFull = false;
+        // Neither source loads (the card picture already failed).
+        if (viewer.pic === img && img.complete && !img.naturalWidth) {
+          showBrokenPicture(slide);
+        }
+      }, { once: true });
+      // Swapping it in keeps the current zoom.
       hi.addEventListener('load', () => {
-        if (viewer.img !== img) {
+        awaitingFull = false;
+        if (viewer.pic !== img) {
           return;
         }
+        img.style.visibility = '';
         const w = img.naturalWidth;
         const atFit = Math.abs(viewer.scale - viewer.fit) < 1e-3;
         img.src = full;
-        const ratio = w ? w / hi.naturalWidth : 1;
-        viewer.fit = fitScale();
-        if (atFit) {
-          viewer.scale = viewer.fit;
-          centerImage();
+        if (!atFit) {
+          viewer.scale *= w ? w / hi.naturalWidth : 1;
         }
-        else {
-          viewer.scale *= ratio;
-        }
-        applyTransform();
+        refit(atFit);
       }, { once: true });
       hi.src = full;
     }
+  }
+
+  /** What stands for a picture that cannot load, never the browser's broken icon. */
+  function showBrokenPicture(slide) {
+    const held = heldViewerFocus();
+    clearZoom();
+    lightbox.classList.remove('is-image');
+    const text = 'This picture could not be loaded';
+    const box = el('div', 'mkd-media__missing', { 'role': 'img', 'aria-label': slide.alt ? `${text}: ${slide.alt}` : text });
+    const label = el('span', 'mkd-media__missing-label');
+    label.textContent = text;
+    const alt = el('span', 'mkd-media__missing-alt');
+    alt.textContent = slide.alt || '';
+    box.append(label, alt);
+    const wrap = el('div', 'mkd-lightbox__node');
+    wrap.appendChild(box);
+    lightboxBody.replaceChildren(wrap);
+    setZoomTools(false);
+    keepViewerFocus(held);
   }
 
   function syncPick() {
@@ -1151,21 +1196,53 @@
     return { w: lightboxBody.clientWidth, h: lightboxBody.clientHeight };
   }
 
-  /** Scale that fits the whole picture in the stage (upscales small ones to fill it). */
+  /** Forget the zoomable element: the next slide starts without one. */
+  function clearZoom() {
+    viewer.pic = null;
+    viewer.vector = null;
+    lightbox.classList.remove('is-zoomable', 'is-zoomed', 'is-diagram');
+  }
+
+  /** Natural size of the zoomable element; null until there is one to show. */
+  function picSize() {
+    if (viewer.vector) {
+      return viewer.vector;
+    }
+    const img = viewer.pic;
+    return img && img.naturalWidth ? { w: img.naturalWidth, h: img.naturalHeight } : null;
+  }
+
+  /**
+   * Scale that fits the whole picture in the stage. A small raster is upscaled
+   * to fill it, 4x at most; a diagram stays sharp at any size.
+   */
   function fitScale() {
-    const img = viewer.img;
-    if (!img || !img.naturalWidth) {
+    const size = picSize();
+    if (!size) {
       return 1;
     }
     const { w, h } = stageSize();
-    return Math.min(w / img.naturalWidth, h / img.naturalHeight, 4);
+    return Math.min(w / size.w, h / size.h, viewer.vector ? Infinity : 4);
   }
 
   function centerImage() {
-    const img = viewer.img;
+    const size = picSize();
+    if (!size) {
+      return;
+    }
     const { w, h } = stageSize();
-    viewer.x = (w - img.naturalWidth * viewer.scale) / 2;
-    viewer.y = (h - img.naturalHeight * viewer.scale) / 2;
+    viewer.x = (w - size.w * viewer.scale) / 2;
+    viewer.y = (h - size.h * viewer.scale) / 2;
+  }
+
+  /** A new fit size (stage or picture changed): follow it, or keep the zoom. */
+  function refit(atFit) {
+    viewer.fit = fitScale();
+    if (atFit) {
+      viewer.scale = viewer.fit;
+      centerImage();
+    }
+    applyTransform();
   }
 
   function fitImage() {
@@ -1177,23 +1254,24 @@
 
   /** Keep a zoomed picture covering the stage; a smaller one stays centered. */
   function clampPan() {
-    const img = viewer.img;
+    const size = picSize();
     const { w, h } = stageSize();
-    const iw = img.naturalWidth * viewer.scale;
-    const ih = img.naturalHeight * viewer.scale;
+    const iw = size.w * viewer.scale;
+    const ih = size.h * viewer.scale;
     viewer.x = iw <= w ? (w - iw) / 2 : Math.min(0, Math.max(w - iw, viewer.x));
     viewer.y = ih <= h ? (h - ih) / 2 : Math.min(0, Math.max(h - ih, viewer.y));
   }
 
   function applyTransform() {
-    const img = viewer.img;
-    if (!img || !img.naturalWidth) {
+    const pic = viewer.pic;
+    const size = picSize();
+    if (!pic || !size) {
       return;
     }
     clampPan();
-    img.style.width = `${img.naturalWidth}px`;
-    img.style.height = `${img.naturalHeight}px`;
-    img.style.transform = `translate(${viewer.x}px, ${viewer.y}px) scale(${viewer.scale})`;
+    pic.style.width = `${size.w}px`;
+    pic.style.height = `${size.h}px`;
+    pic.style.transform = `translate(${viewer.x}px, ${viewer.y}px) scale(${viewer.scale})`;
     const zoomed = viewer.scale > viewer.fit + 1e-3;
     lightbox.classList.toggle('is-zoomed', zoomed);
     if (lbActual) {
@@ -1222,8 +1300,7 @@
 
   /** Zoom to `next` keeping the stage point (cx, cy) still. */
   function zoomTo(next, cx, cy) {
-    const img = viewer.img;
-    if (!img || !img.naturalWidth) {
+    if (!viewer.pic || !picSize()) {
       return;
     }
     const { w, h } = stageSize();
@@ -1238,7 +1315,7 @@
   }
 
   function toggleActual(cx, cy) {
-    if (!viewer.img) {
+    if (!viewer.pic) {
       return;
     }
     if (Math.abs(viewer.scale - 1) < 1e-3) {
@@ -1259,7 +1336,7 @@
       return;
     }
     lightboxBody.addEventListener('wheel', (event) => {
-      if (!viewer.img) {
+      if (!viewer.pic) {
         return;
       }
       event.preventDefault();
@@ -1270,7 +1347,7 @@
     }, { passive: false });
 
     lightboxBody.addEventListener('dblclick', (event) => {
-      if (!viewer.img) {
+      if (!viewer.pic) {
         return;
       }
       const p = stagePoint(event);
@@ -1278,7 +1355,7 @@
     });
 
     lightboxBody.addEventListener('pointerdown', (event) => {
-      if (!viewer.img || (event.pointerType === 'mouse' && event.button !== 0)) {
+      if (!viewer.pic || (event.pointerType === 'mouse' && event.button !== 0)) {
         return;
       }
       lightboxBody.setPointerCapture(event.pointerId);
@@ -1390,7 +1467,7 @@
       }
       else if (event.key === '0') {
         event.preventDefault();
-        if (viewer.img) {
+        if (viewer.pic) {
           fitImage();
         }
       }
@@ -1405,14 +1482,8 @@
     });
 
     window.addEventListener('resize', () => {
-      if (isLightboxOpen() && viewer.img) {
-        const atFit = Math.abs(viewer.scale - viewer.fit) < 1e-3;
-        viewer.fit = fitScale();
-        if (atFit) {
-          viewer.scale = viewer.fit;
-          centerImage();
-        }
-        applyTransform();
+      if (isLightboxOpen() && viewer.pic) {
+        refit(Math.abs(viewer.scale - viewer.fit) < 1e-3);
       }
     });
   }
@@ -1512,6 +1583,41 @@
     return node.getClientRects().length > 0;
   }
 
+  /** A diagram's own size, from the viewBox Mermaid writes. */
+  function diagramSize(svg) {
+    const box = svg && svg.viewBox ? svg.viewBox.baseVal : null;
+    return box && box.width > 0 && box.height > 0 ? { w: box.width, h: box.height } : null;
+  }
+
+  /**
+   * A diagram just drawn inside the viewer becomes its zoomable picture, at
+   * fit size. A redraw (the theme changed) keeps the zoom. One that never
+   * draws stays as it is, showing its source.
+   */
+  function adoptDiagram(fig) {
+    const svg = fig.querySelector('.mkd-diagram__canvas svg');
+    const size = diagramSize(svg);
+    if (!size) {
+      return;
+    }
+    // Mermaid sizes the SVG to its container; the viewer scales it from its
+    // natural size instead.
+    svg.style.width = `${size.w}px`;
+    svg.style.height = `${size.h}px`;
+    svg.style.maxWidth = 'none';
+    const fresh = viewer.pic !== fig;
+    const atFit = fresh || Math.abs(viewer.scale - viewer.fit) < 1e-3;
+    viewer.pic = fig;
+    viewer.vector = size;
+    if (fresh) {
+      fig.classList.add('mkd-lightbox__pic');
+      lightboxBody.replaceChildren(fig);
+      lightbox.classList.add('is-zoomable', 'is-diagram');
+      setZoomTools(true);
+    }
+    refit(atFit);
+  }
+
   async function renderVisibleDiagrams() {
     const figs = [...document.querySelectorAll('.mkd-diagram')].filter(isShown);
     const theme = effectiveTheme();
@@ -1539,6 +1645,9 @@
         canvas.innerHTML = out.svg;
         fig.dataset.renderedTheme = theme;
         fig.classList.add('is-rendered');
+        if (lightbox && lightbox.contains(fig)) {
+          adoptDiagram(fig);
+        }
       }
       catch {
         const stray = document.getElementById(`d${id}`) || document.getElementById(id);
@@ -1562,6 +1671,16 @@
       const chip = el('span', 'mkd-opt__chip');
       chip.textContent = shot.querySelector('.mkd-opt__play') ? 'Video preview not available' : 'Image not available';
       shot.replaceChildren(chip);
+      return;
+    }
+    // A card picture stays, hidden, under a label: the box still opens the
+    // viewer, where its `full` source may load.
+    const zoom = img.closest('.mkd-media__zoom');
+    if (zoom) {
+      img.classList.add('is-broken');
+      const note = el('span', 'mkd-media__broken');
+      note.textContent = 'Image not available';
+      zoom.prepend(note);
       return;
     }
     img.remove();
@@ -1623,10 +1742,10 @@
       lightbox.addEventListener('close', () => {
         // Removing the content stops any video or embed playing inside it.
         lightboxBody.textContent = '';
-        viewer.img = null;
+        clearZoom();
         viewer.slides = [];
         viewer.pointers.clear();
-        lightbox.classList.remove('is-zoomed', 'is-image');
+        lightbox.classList.remove('is-image');
       });
       // Close on a click OUTSIDE the panel: the dialog element is also the
       // target for its own padding, so test the pointer against its box.
@@ -3421,7 +3540,8 @@
     // The noun follows the total ("1 of 2 items"), the verb the pending count.
     const noun = `${stats.total === 1 ? 'item' : 'items'} ${pending === 1 ? 'has' : 'have'}`;
     const action = canSubmit ? `"${spec.submitLabel}"` : '"Copy JSON"';
-    const message = `${pending} of ${stats.total} ${noun} no answer yet. They will go back as "pending". Use ${action} anyway, or review them first?`;
+    const subject = pending === 1 ? 'It' : 'They';
+    const message = `${pending} of ${stats.total} ${noun} no answer yet. ${subject} will go back as "pending". Use ${action} anyway, or review ${pending === 1 ? 'it' : 'them'} first?`;
     if (!confirmDialog || typeof confirmDialog.showModal !== 'function') {
       if (window.confirm(message)) {
         performSend();
@@ -3436,9 +3556,9 @@
   }
 
   /**
-   * "Send anyway" sends inside the click itself: copy mode writes to the
-   * clipboard, and WebKit only allows that within the user gesture, which a
-   * later `close` event no longer carries.
+   * "Send anyway" ("Copy JSON anyway" in copy mode) sends inside the click
+   * itself: copy mode writes to the clipboard, and WebKit only allows that
+   * within the user gesture, which a later `close` event no longer carries.
    */
   function onConfirmSend(event) {
     event.preventDefault();
@@ -3670,6 +3790,18 @@
     return tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true;
   }
 
+  /**
+   * A focused carousel owns its arrow keys (handled on the carousel, except on
+   * a nested video, which keeps its own). Every other key stays a deck key:
+   * focus returns into the carousel when its viewer closes.
+   */
+  function carouselOwnsKey(event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+      return false;
+    }
+    return Boolean(event.target && event.target.closest && event.target.closest('.mkd-carousel'));
+  }
+
   function wireGlobals() {
     const onSelection = throttle(handleSelectionChange, 80);
     document.addEventListener('selectionchange', onSelection);
@@ -3840,8 +3972,7 @@
       if (isConfirmOpen() || isLightboxOpen()) {
         return;
       }
-      // A focused carousel owns its arrow keys (handled on the carousel).
-      if (event.target && event.target.closest && event.target.closest('.mkd-carousel')) {
+      if (carouselOwnsKey(event)) {
         return;
       }
       if (event.key === 'Escape') {

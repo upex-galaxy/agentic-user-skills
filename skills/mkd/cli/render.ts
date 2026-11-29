@@ -28,7 +28,7 @@
  * offline the page still renders correctly on the fallback stacks.
  */
 
-import type { MediaEntry, NormalizedItem, NormalizedSpec } from './schema.ts';
+import type { ImageMedia, MediaEntry, NormalizedItem, NormalizedSpec, SvgMedia } from './schema.ts';
 
 import { md } from './markdown.ts';
 import APP_CSS from './ui/app.css' with { type: 'text' };
@@ -161,12 +161,24 @@ function renderVideoCard(url: string, thumbnail: string | undefined, label: stri
           </figure>`;
 }
 
+/**
+ * The picture a card shows for an image or svg entry: its `src`, except on an
+ * artifact page that cannot load a remote `src` but holds an inlined `full`.
+ */
+function shownSrc(entry: ImageMedia | SvgMedia): string {
+  const src = entry.src ?? '';
+  if (entry.type === 'image' && blockedRemote(src) && /^data:/i.test(entry.full ?? '')) {
+    return entry.full ?? src;
+  }
+  return src;
+}
+
 /** One media entry as a full-size figure (item, intro, or lightbox slide). */
 function renderMediaFigure(entry: MediaEntry): string {
   switch (entry.type) {
     case 'image':
     case 'svg': {
-      const src = entry.src ?? '';
+      const src = shownSrc(entry);
       if (blockedRemote(src)) {
         return `<figure class="mkd-media__fig mkd-media__fig--missing">
             <div class="mkd-media__missing" role="img" aria-label="${escapeHtml(entry.alt)}"><span class="mkd-media__missing-label">Image not available here</span><span class="mkd-media__missing-alt">${escapeHtml(entry.alt)}</span></div>
@@ -174,7 +186,8 @@ function renderMediaFigure(entry: MediaEntry): string {
           </figure>`;
       }
       const remote = /^https:/i.test(src) ? ' data-remote' : '';
-      const full = entry.type === 'image' && entry.full ? ` data-full="${escapeHtml(entry.full)}"` : '';
+      // A `full` standing in for `src` is the viewer's picture already.
+      const full = entry.type === 'image' && entry.full && src === entry.src ? ` data-full="${escapeHtml(entry.full)}"` : '';
       return `<figure class="mkd-media__fig mkd-media__fig--image">
             <button type="button" class="mkd-media__zoom" data-lightbox aria-label="Enlarge: ${escapeHtml(entry.alt)}"><img class="mkd-media__img" src="${escapeHtml(src)}" alt="${escapeHtml(entry.alt)}"${sizeAttrs(entry)} loading="lazy" decoding="async"${remote}${full}><span class="mkd-media__zoom-icon">${ICON_EXPAND}</span></button>
             ${caption(entry.caption)}
@@ -257,8 +270,10 @@ function renderMediaBlock(media: MediaEntry[] | undefined, label: string): strin
 function optionPreviewSrc(entry: MediaEntry): { src: string, video: boolean } | null {
   switch (entry.type) {
     case 'image':
-    case 'svg':
-      return entry.src && !blockedRemote(entry.src) ? { src: entry.src, video: false } : null;
+    case 'svg': {
+      const src = shownSrc(entry);
+      return src && !blockedRemote(src) ? { src, video: false } : null;
+    }
     case 'video':
       return entry.poster && !blockedRemote(entry.poster) ? { src: entry.poster, video: true } : null;
     case 'embed':
@@ -334,11 +349,13 @@ function renderOptionMedia(media: MediaEntry[] | undefined, layout: 'large' | 'c
   const thumbs = media.map((entry) => {
     switch (entry.type) {
       case 'image':
-      case 'svg':
-        if (blockedRemote(entry.src)) {
+      case 'svg': {
+        const src = shownSrc(entry);
+        if (blockedRemote(src)) {
           return '<span class="mkd-opt__chip">Image</span>';
         }
-        return `<span class="mkd-opt__thumb"><img src="${escapeHtml(entry.src ?? '')}" alt="" loading="lazy" decoding="async"${/^https:/i.test(entry.src ?? '') ? ' data-remote' : ''}></span>`;
+        return `<span class="mkd-opt__thumb"><img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async"${/^https:/i.test(src) ? ' data-remote' : ''}></span>`;
+      }
       case 'video':
         return entry.poster && !blockedRemote(entry.poster)
           ? `<span class="mkd-opt__thumb mkd-opt__thumb--video"><img src="${escapeHtml(entry.poster)}" alt="" loading="lazy" decoding="async"><span class="mkd-opt__play">${ICON_PLAY}</span></span>`
@@ -380,17 +397,19 @@ function stripMedia(spec: NormalizedSpec): NormalizedSpec {
 /**
  * Dedupe inlined pictures. The same data URI often appears several times on
  * one page (an option's preview, its lightbox template, the same file in item
- * media). Every `<img src="data:...">` and `data-full="data:..."` value that
- * occurs more than once is moved to ONE JSON pool entry and the attributes
- * become `data-mkd-src="<key>"` / `data-mkd-full="<key>"`; app.js fills them
- * at start. A payload used once stays inline, so a page without repeats is
+ * media). Every `<img src="data:...">`, `<video poster="data:...">` and
+ * `data-full="data:..."` value that occurs more than once is moved to ONE JSON
+ * pool entry and the attributes become `data-mkd-src="<key>"` /
+ * `data-mkd-poster="<key>"` / `data-mkd-full="<key>"`; app.js fills them at
+ * start. A payload used once stays inline, so a page without repeats is
  * byte-for-byte what it was.
  */
 export function poolDataUris(html: string): { html: string, pool: string } {
   const IMG_SRC = /(<img\b[^>]*?\s)src="(data:[^"]+)"/g;
+  const POSTER = /(<video\b[^>]*?\s)poster="(data:[^"]+)"/g;
   const FULL = /\sdata-full="(data:[^"]+)"/g;
   const counts = new Map<string, number>();
-  for (const m of html.matchAll(IMG_SRC)) {
+  for (const m of [...html.matchAll(IMG_SRC), ...html.matchAll(POSTER)]) {
     counts.set(m[2], (counts.get(m[2]) ?? 0) + 1);
   }
   for (const m of html.matchAll(FULL)) {
@@ -407,6 +426,7 @@ export function poolDataUris(html: string): { html: string, pool: string } {
   }
   const out = html
     .replace(IMG_SRC, (whole, head: string, value: string) => (keys.has(value) ? `${head}data-mkd-src="${keys.get(value)}"` : whole))
+    .replace(POSTER, (whole, head: string, value: string) => (keys.has(value) ? `${head}data-mkd-poster="${keys.get(value)}"` : whole))
     .replace(FULL, (whole, value: string) => (keys.has(value) ? ` data-mkd-full="${keys.get(value)}"` : whole));
   const pool: Record<string, string> = {};
   for (const [value, key] of keys) {
@@ -724,7 +744,7 @@ ${cards}
       <h2 class="mkd-confirm__title" id="mkd-confirm-title">Some items are still pending</h2>
       <p class="mkd-confirm__body" id="mkd-confirm-body"></p>
       <form method="dialog" class="mkd-confirm__actions">
-        <button type="submit" class="mkd-btn" value="send" id="mkd-confirm-send">Send anyway</button>
+        <button type="submit" class="mkd-btn" value="send" id="mkd-confirm-send">${mode === 'copy' ? 'Copy JSON anyway' : 'Send anyway'}</button>
         <button type="submit" class="mkd-btn mkd-btn--primary" value="review" autofocus>Review pending</button>
       </form>
     </dialog>

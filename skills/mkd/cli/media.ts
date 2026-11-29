@@ -692,16 +692,59 @@ async function embedThumbnailUrl(entry: { provider: 'loom' | 'youtube', url: str
   return data.thumbnail_url;
 }
 
-async function inlineRemote(url: string, max: number, path: string, kind: string, deps: MediaDeps, report: MediaReport): Promise<string | undefined> {
+/** What a figure does when its picture cannot be inlined. */
+const NO_PICTURE = 'it renders without the image';
+
+/** One remote picture as a data URI, or the start of the warning that says why not. */
+async function tryInline(url: string, max: number, path: string, kind: string, deps: MediaDeps, report: MediaReport): Promise<{ data?: string, failed?: string }> {
   try {
     const data = await fetchImageData(url, max, deps);
     report.weights.push({ path, kind, bytes: data.length });
-    return data;
+    return { data };
   }
   catch (error) {
-    deps.warn(`${path}: could not inline ${url} for the artifact (${error instanceof Error ? error.message : String(error)}); it renders without the image.`);
-    return undefined;
+    return { failed: `${path}: could not inline ${url} for the artifact (${error instanceof Error ? error.message : String(error)})` };
   }
+}
+
+async function inlineRemote(url: string, max: number, path: string, kind: string, deps: MediaDeps, report: MediaReport): Promise<string | undefined> {
+  const { data, failed } = await tryInline(url, max, path, kind, deps, report);
+  if (failed) {
+    deps.warn(`${failed}; ${NO_PICTURE}.`);
+  }
+  return data;
+}
+
+/**
+ * An image's two sources together, because what a failed one leaves on the
+ * page depends on the other: without an inlined `src` the card shows an
+ * inlined `full` (render.ts), and without an inlined `full` the viewer shows
+ * `src` and links the original.
+ */
+async function prepareImage(entry: ImageMedia, path: string, deps: MediaDeps, caps: ArtifactCaps, report: MediaReport): Promise<ImageMedia> {
+  const src = /^https:/i.test(entry.src)
+    ? await tryInline(entry.src, caps.imageMax, `${path}.src`, 'image', deps, report)
+    : undefined;
+  // Kept as a URL when it cannot be inlined: the viewer then offers it as an
+  // "Original" link instead of loading it.
+  const full = entry.full && /^https:/i.test(entry.full)
+    ? await tryInline(entry.full, caps.fullMax ?? 2 * MB, `${path}.full`, 'image-full', deps, report)
+    : undefined;
+  const out: ImageMedia = { ...entry };
+  if (src?.data) {
+    out.src = src.data;
+  }
+  if (full?.data) {
+    out.full = full.data;
+  }
+  const noSrc = /^https:/i.test(out.src);
+  if (src?.failed) {
+    deps.warn(`${src.failed}; ${/^data:/i.test(out.full ?? '') ? 'the card shows its `full` picture instead' : NO_PICTURE}.`);
+  }
+  if (full?.failed) {
+    deps.warn(`${full.failed}; ${noSrc ? NO_PICTURE : 'the viewer shows `src` with an "Original" link to it'}.`);
+  }
+  return out;
 }
 
 async function prepareEntry(entry: MediaEntry, path: string, deps: MediaDeps, caps: ArtifactCaps, report: MediaReport): Promise<MediaEntry> {
@@ -729,22 +772,8 @@ async function prepareEntry(entry: MediaEntry, path: string, deps: MediaDeps, ca
       }
       return thumbnail ? { ...entry, thumbnail } : entry;
     }
-    case 'image': {
-      let out: ImageMedia = entry;
-      if (/^https:/i.test(entry.src)) {
-        const src = await inlineRemote(entry.src, caps.imageMax, `${path}.src`, 'image', deps, report);
-        out = src ? { ...entry, src } : entry;
-      }
-      if (entry.full && /^https:/i.test(entry.full)) {
-        // Kept as a URL when it cannot be inlined: the lightbox then offers it
-        // as an "Open original" link instead of loading it.
-        const full = await inlineRemote(entry.full, caps.fullMax ?? 2 * MB, `${path}.full`, 'image-full', deps, report);
-        if (full) {
-          out = { ...out, full };
-        }
-      }
-      return out;
-    }
+    case 'image':
+      return prepareImage(entry, path, deps, caps, report);
     case 'link':
       if (entry.image && /^https:/i.test(entry.image)) {
         const image = await inlineRemote(entry.image, caps.imageMax, `${path}.image`, 'image', deps, report);
@@ -863,6 +892,92 @@ export function findBlockedResources(html: string): string[] {
 
 export const PAGE_WARN_BYTES = 8 * MB;
 export const PAGE_MAX_ARTIFACT_BYTES = 14 * MB;
+
+/** Every image entry of a spec with its path, in spec order. */
+function imageEntries(spec: NormalizedSpec): { entry: ImageMedia, path: string }[] {
+  const lists: [MediaEntry[] | undefined, string][] = [[spec.intro?.media, 'intro.media']];
+  spec.items.forEach((item, i) => {
+    lists.push([item.media, `items[${i}].media`]);
+    if (item.type === 'decision') {
+      item.options.forEach((option, j) => lists.push([option.media, `items[${i}].options[${j}].media`]));
+    }
+  });
+  return lists.flatMap(([list, path]) => (list ?? []).flatMap((entry, k) =>
+    entry.type === 'image' ? [{ entry, path: `${path}[${k}]` }] : []));
+}
+
+/** The pictures of a spec that stay on the page when some `full` is given up. */
+function otherPictures(spec: NormalizedSpec, givenUp: Set<ImageMedia>): Set<string> {
+  const lists = [spec.intro?.media, ...spec.items.flatMap(item =>
+    [item.media, ...(item.type === 'decision' ? item.options.map(option => option.media) : [])])];
+  const out = new Set<string>();
+  for (const entry of lists.flatMap(list => list ?? [])) {
+    const slots = entry.type === 'image'
+      ? [entry.src, givenUp.has(entry) ? undefined : entry.full]
+      : entry.type === 'svg'
+        ? [entry.src]
+        : entry.type === 'video' ? [entry.poster] : entry.type === 'link' ? [entry.image] : entry.type === 'embed' ? [entry.thumbnail] : [];
+    for (const value of slots) {
+      if (value) {
+        out.add(value);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Render the artifact page and, while it is over the budget, stop inlining
+ * remote `full` pictures: they are optional, and the viewer links the original
+ * instead. Largest first; one the card shows in place of a blocked `src` goes
+ * last. A picture the page also holds elsewhere stays, since giving it up saves
+ * nothing. `source` is the spec before `prepareForArtifact` (it has the URLs),
+ * `prepared` the spec after it. A page still over budget is left to
+ * `checkPageBudget`.
+ */
+export function fitArtifactPage(
+  source: NormalizedSpec,
+  prepared: NormalizedSpec,
+  report: MediaReport,
+  renderPage: (spec: NormalizedSpec) => string,
+  warn: (message: string) => void = defaultDeps.warn,
+  max: number = PAGE_MAX_ARTIFACT_BYTES,
+): { html: string, report: MediaReport } {
+  const spec = structuredClone(prepared);
+  let html = renderPage(spec);
+  if (Buffer.byteLength(html) <= max) {
+    return { html, report };
+  }
+
+  const before = imageEntries(source);
+  const inlined = imageEntries(spec).flatMap(({ entry, path }, i) => {
+    const url = before[i]?.entry.full;
+    return url && /^https:/i.test(url) && entry.full && /^data:/i.test(entry.full)
+      ? [{ entry, path: `${path}.full`, url, data: entry.full }]
+      : [];
+  });
+  const kept = otherPictures(spec, new Set(inlined.map(use => use.entry)));
+  const groups = [...Map.groupBy(inlined.filter(use => !kept.has(use.data)), use => use.data).values()]
+    .map(uses => ({ uses, bytes: uses[0].data.length, onCard: uses.some(use => /^https:/i.test(use.entry.src)) }))
+    .sort((a, b) => Number(a.onCard) - Number(b.onCard) || b.bytes - a.bytes);
+
+  const dropped = new Set<string>();
+  for (const group of groups) {
+    const bytes = Buffer.byteLength(html);
+    if (bytes <= max) {
+      break;
+    }
+    for (const use of group.uses) {
+      use.entry.full = use.url;
+      dropped.add(use.path);
+      const result = /^https:/i.test(use.entry.src) ? 'the card renders without the image' : 'the viewer shows `src` with an "Original" link to it';
+      warn(`${use.path}: not inlined, because the page is ${formatMb(bytes)}, over the ${formatMb(max)} artifact budget; ${result}.`);
+    }
+    html = renderPage(spec);
+  }
+  const weights = report.weights.filter(w => !dropped.has(w.path));
+  return { html, report: { weights, inlinedBytes: weights.reduce((sum, w) => sum + w.bytes, 0) } };
+}
 
 /**
  * Check a rendered page against the budgets: warn above 8 MB in any mode,

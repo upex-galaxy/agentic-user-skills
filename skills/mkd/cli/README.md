@@ -140,13 +140,16 @@ and never changes the Result.
   (5 s timeout, redirects followed, 512 KB cap, no cookies); on failure the card
   is a plain titled link and stderr says why.
 - Budgets: 6 MB per video; a warning when a page passes 8 MB; `--artifact`
-  exits 2 above 14 MB and names the heaviest media.
+  above 14 MB first stops inlining remote `full` pictures (with a warning each),
+  then exits 2 if the page is still over and names the heaviest media.
 
 Mermaid is never bundled: a deck with a diagram loads
 `https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js` (pinned,
 with SRI) when a diagram is first shown, renders with `securityLevel: 'strict'`
 in the deck theme, and keeps the source code block when the script or the
-diagram fails. Embeds are sandboxed iframes on `loom.com/embed` or
+diagram fails. In the full-screen viewer the drawn SVG is sized from its
+`viewBox` and takes the same fit, zoom and pan as a picture. Embeds are
+sandboxed iframes on `loom.com/embed` or
 `youtube-nocookie.com/embed` only, always followed by an "Open in new tab" link.
 
 ### Artifact mode loads nothing remote
@@ -161,8 +164,8 @@ With `--artifact`, `prepareForArtifact` (in `media.ts`) runs after
   150 KB, with a play icon and an "Open video in a new tab" link. No iframe is
   emitted.
 - https images, link-card images and video posters are fetched and inlined when
-  under 200 KB; otherwise images show their `alt` text and link cards render
-  without a picture.
+  under 200 KB; otherwise images show their inlined `full` when they have one and
+  their `alt` text when not, and link cards render without a picture.
 - `findBlockedResources` scans the final HTML and prints a stderr warning for
   any remaining remote resource (img, iframe, video, audio, source, track,
   embed, object, a stylesheet other than Google Fonts, a script outside

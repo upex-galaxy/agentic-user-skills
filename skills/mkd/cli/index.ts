@@ -43,7 +43,7 @@ import type { ServeHandle } from './server.ts';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { checkPageBudget, findBlockedResources, formatMb, hasMedia, prepareForArtifact, resolveMedia } from './media.ts';
+import { checkPageBudget, findBlockedResources, fitArtifactPage, formatMb, hasMedia, prepareForArtifact, resolveMedia } from './media.ts';
 import { closeOrcaTab, derivePort, detectOrca, openOrcaTab, resolveMode, worktreeSelector } from './orca.ts';
 import { artifactDocId, render } from './render.ts';
 import { SpecError, validateSpec } from './schema.ts';
@@ -300,6 +300,8 @@ async function main(): Promise<void> {
   const specName = specNameFromPath(specPath);
   const name = specName ?? id;
 
+  // Artifact mode keeps the URLs it may have to go back to (page budget).
+  const resolvedSpec = spec;
   if (artifact && hasMedia(spec)) {
     // The artifact viewer loads nothing remote: inline thumbnails and remote
     // images now; whatever cannot be inlined renders without the resource.
@@ -314,7 +316,7 @@ async function main(): Promise<void> {
   if (artifact) {
     // Stable per deck, so a re-run republishes to the same artifact: the spec
     // name when the file is `spec-<name>.json`, else the session slug.
-    await runArtifactMode(spec, specName ?? spec.session, titlePrefix);
+    await runArtifactMode(resolvedSpec, spec, specName ?? spec.session, titlePrefix);
     return;
   }
 
@@ -407,11 +409,14 @@ async function runCopyMode(
 // ============================================================================
 
 async function runArtifactMode(
+  resolved: ReturnType<typeof validateSpec>,
   spec: ReturnType<typeof validateSpec>,
   name: string,
   titlePrefix: string | undefined,
 ): Promise<void> {
-  const html = render(spec, { mode: 'artifact', titlePrefix });
+  const fitted = fitArtifactPage(resolved, spec, pageMedia, page => render(page, { mode: 'artifact', titlePrefix }));
+  const html = fitted.html;
+  pageMedia = fitted.report;
   enforcePageBudget(html, 'artifact');
   for (const blocked of findBlockedResources(html)) {
     console.error(`[mkd] warning: the artifact viewer will block this remote resource: ${blocked}`);
