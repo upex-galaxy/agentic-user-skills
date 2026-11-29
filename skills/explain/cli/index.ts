@@ -16,17 +16,20 @@
 import type { AudioConfig, PageAudio, Provider } from './audio.ts';
 import type { ExportAudio } from './export.ts';
 import type { PageInfo } from './headless.ts';
+import type { SessionServer } from './session.ts';
 import { existsSync, mkdirSync, readFileSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { AudioUsageError, DEFAULT_ELEVENLABS_MODEL, formatCover, pageAudio, resolveAudio, resolveProvider, resolveSound, resolveVoice } from './audio.ts';
 import { buildHash, buildPage, insideSkillDir, PAGE_WARN_BYTES, readBuildHash, scenePreset, SKILL_DIR } from './build.ts';
+import { demoCommand } from './demo.ts';
 import { exportVideo, readPageAudio, sheet, sheetFromMp4, stillName, stills, stillsFromMp4 } from './export.ts';
 import { inspectPage, pageScenes } from './headless.ts';
 import { findPreset, listPresets, loadPreset, newPreset, presetNames, promotePreset } from './presets.ts';
 import { deleteFile, explainerDirsUnder, findMp4s, isExplainerDir } from './prune.ts';
 import { summarizeReport } from './qa.ts';
 import { recordCommand } from './record.ts';
+import { startServer } from './session.ts';
 import { formatPlan, ingest, planJson, planVoice, runKokoro, voiceDir, voiceDoctor } from './voice.ts';
 
 // ---------------------------------------------------------------------------
@@ -103,6 +106,33 @@ export function parseBitrate(value: string | true | undefined): number | undefin
   const mbps = typeof value === 'string' ? Number(value) : Number.NaN;
   if (!(mbps >= 0.5 && mbps <= 50)) { throw new UsageError('--bitrate needs megabits per second between 0.5 and 50, for example --bitrate 2'); }
   return mbps * 1e6;
+}
+
+/** Bitrate floor of a page that carries footage: real screens need the bits for small text. */
+export const FOOTAGE_BITRATE = 10e6;
+
+/** True when the built page embeds recorded footage (cli/build.ts assetsBlock). */
+export const hasFootage = (html: string) => html.includes('<script type="application/json" id="explain-assets">');
+
+/** Export bitrate: --bitrate, else the preset's, raised to at least 10 Mbps when the page carries footage. */
+export function exportBitrate(flag: number | undefined, preset: number, html: string): number {
+  return flag ?? (hasFootage(html) ? Math.max(preset, FOOTAGE_BITRATE) : preset);
+}
+
+/** Open a file or URL in the default app. */
+function openDefault(target: string): void {
+  const cmd = process.platform === 'darwin' ? ['open', target] : process.platform === 'win32' ? ['cmd', '/c', 'start', '', target] : ['xdg-open', target];
+  Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+}
+
+/**
+ * Preview server of a page with footage: the page and /assets/ (the explainer's footage folder) on loopback, with the
+ * session's Host and token rules. `open` is injected in tests.
+ */
+export function startPreview(html: string, assetsDir: string, open: (url: string) => void = openDefault): SessionServer {
+  const srv = startServer({ html, query: {}, limits: {}, onPost: () => false, assetsDir });
+  open(srv.pageUrl);
+  return srv;
 }
 
 /** Parse --takes (1 to 4) for the credit estimate; undefined keeps the default (2). */
@@ -481,7 +511,7 @@ async function cmdExport(p: ParsedArgs): Promise<number> {
   }
   const { info, build } = await runCheck(t, parsePreset(p.flags), p.flags);
   // Bitrate precedence: --bitrate, the preset's export.bitrate, the engine default (2 Mbps).
-  const bitrate = parseBitrate(p.flags.bitrate) ?? (await loadPreset(findPreset(build.preset))).export.bitrate;
+  const bitrate = exportBitrate(parseBitrate(p.flags.bitrate), (await loadPreset(findPreset(build.preset))).export.bitrate, readFileSync(build.index, 'utf8'));
   if ((info.qa.errors.length > 0 || !info.qa.ok) && p.flags.force !== true) {
     log('Refusing to export: QA has errors. Fix them or pass --force.');
     return 1;
@@ -547,8 +577,20 @@ function cmdPrune(p: ParsedArgs): number {
 async function cmdPreview(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
   const { index } = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
-  const cmd = process.platform === 'darwin' ? ['open', index] : process.platform === 'win32' ? ['cmd', '/c', 'start', '', index] : ['xdg-open', index];
-  Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+  const html = readFileSync(index, 'utf8');
+  if (hasFootage(html)) {
+    // A page with footage loads its frames from /assets/: serve it on loopback until Ctrl-C.
+    const srv = startPreview(html, footageDir(t));
+    console.log(srv.pageUrl);
+    log('serving the preview (frames load from the footage folder); press Ctrl-C to stop');
+    await new Promise<void>((done) => {
+      process.once('SIGINT', () => done());
+      process.once('SIGTERM', () => done());
+    });
+    await srv.stop();
+    return 0;
+  }
+  openDefault(index);
   console.log(index);
   return 0;
 }
@@ -717,17 +759,18 @@ function cmdAudio(p: ParsedArgs): number {
 
 const HELP: Record<string, string> = {
   new: 'new <slug> [--preset <name>] [--title "..."]\n  Create ~/explainers/<yyyy-mm-dd>-<slug>/scene.js from a 2-scene template and explain.json with the preset; prints its path.',
+  demo: 'demo <dir> [--force] [--evidence]\n  Release demo: validate <dir>/demo.json (criteria, flows, env var names only), check that every criterion has a recorded clip with a chapter and a proof, and write <dir>/scene.js (one chapter per criterion) and explain.json (preset studio) when absent. --force rewrites a scene.js that lost its generated header. --evidence, after a build, writes <dir>/evidence.md with the minute of every proof.',
   record: 'record <dir> --flow <file> --clip <name> [--url <base>] [--width 1440] [--height 900] [--dpr 2]\n  Drive Chrome through a flow (JSON steps) and record the page as timestamped JPEG frames plus clip.json in <dir>/footage/<name>/, for s.footage in a release demo. Prints a one-line JSON summary. A failing step names the step and leaves <dir>/footage/<name>.fail.png.',
   build: 'build <dir|scene.js> [--preset <name>] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Build the self-contained index.html into the explainer folder (a scene file other than scene.js builds into ~/explainers/<date>-<name>/); prints its path. A --preset other than the configured one (explain.json, else the scene, else hologram) is a one-off build in <dir>/presets/<name>/; explain.json is never rewritten. --style is an alias of --preset.',
   check: 'check <dir|scene.js> [--preset <name>] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Build if needed, run the QA gate headless; QA JSON on stdout. Exit 1 on errors, 0 on warnings only.',
   stills: 'stills <dir|scene.js> [--preset <name>] [--at ci:3.5,git:5.2,12.4] [--scene <name>] [--from-mp4 [--out video.mp4]]\n  PNGs named NN-<scene>@<local seconds>.png to <dir>/stills/ (old ones replaced). --at takes <scene>:<seconds of that scene> or global seconds. Default: 2 per scene at 40 % and 85 % of it; --scene <name> gives 4 of that scene. --from-mp4 cuts them from the exported MP4 with ffmpeg into <dir>/stills/mp4/.',
   sheet: 'sheet <dir|scene.js> [--preset <name>] [--cols 3] [--rows 2] [--at ...] [--from-mp4]\n  One contact-sheet PNG (cols x rows frames at 960x540; 3x2 = 2880x1080) to <dir>/sheet.png, rendered in the page without ffmpeg; frames at the settled time of scenes spread over the video (after the last caption or typing finishes) unless --at names them. --from-mp4 cuts it from the exported MP4 with ffmpeg.',
-  export: 'export <dir|scene.js> [--out video.mp4] [--bitrate 2] [--force] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Run check (refuses on errors unless --force), export <dir>/<slug>.mp4 (a relative --out is inside <dir>), print path, duration, size, time; ffprobe verifies when available.',
+  export: 'export <dir|scene.js> [--out video.mp4] [--bitrate 2] [--force] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Run check (refuses on errors unless --force), export <dir>/<slug>.mp4 (a relative --out is inside <dir>), print path, duration, size, time; ffprobe verifies when available. A page that carries footage and gets no --bitrate exports at 10 Mbps at least.',
   prune: 'prune [<dir> | --all] [--yes]\n  Delete exported MP4s (they re-export from scene.js and the voice cache). <dir> must be an explainer folder (scene.js or explain.json); --all covers every explainer folder under ~/explainers (EXPLAIN_HOME). Only .mp4 files, at most 2 levels deep; symlinks and the voice cache are never touched. Dry run unless --yes.',
-  preview: 'preview <dir> [--preset <name>]\n  Open index.html in the default browser.',
+  preview: 'preview <dir> [--preset <name>]\n  Open index.html in the default browser. A page with footage is served on loopback (it loads its frames from <dir>/footage/): the URL is printed and served until Ctrl-C.',
   voice: 'voice doctor | voice plan <dir> [--json] [--takes 1-4] | voice kokoro <dir> | voice <dir>\n  Narration (scene `say`). doctor: Kokoro installed/running, the ElevenLabs route, the cache (~/.explain/voice, or EXPLAIN_VOICE_DIR). plan: the lines missing from the cache, with the exact text, voice, model, target MP3 path and estimated credits (--takes sets the takes per line, default 2; --json prints the plan as one JSON object), for an agent to generate with an ElevenLabs MCP (no API key is ever read). kokoro: start the installed Kokoro server, synthesize the missing lines, cache them and stop it (a server already running is used and left alone). voice <dir>: cached or missing per line. Builds never synthesize: they read the cache and name the command when a line is missing.',
   audio: 'audio use <dir> [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>] [--voice-model <model>]\n  Save the video\'s sound and voice in explain.json. Both are off by default. Precedence on every build: flag, explain.json, env (EXPLAIN_SOUND, EXPLAIN_VOICE, EXPLAIN_VOICE_ID, EXPLAIN_ELEVENLABS_MODEL), default (sound off, voice none). Kokoro voices: ef_dora (Spanish) and af_heart by default; ElevenLabs needs a voice id from the MCP and uses eleven_flash_v2_5 unless --voice-model says otherwise.',
-  preset: 'preset list | new <name> [--from sketch|hologram|poster] | check <name> | use <dir> <name> | promote <name>\n  Presets are the look of a video. list: built-in and user presets (~/.explain/presets, or EXPLAIN_PRESETS). new: copy one into the user folder with a README checklist. check: validate it, build the gallery scene in it, QA must pass. use: save it in the folder\'s explain.json. promote: copy a checked user preset into the skill (maintainers).',
+  preset: 'preset list | new <name> [--from sketch|hologram|poster|studio] | check <name> | use <dir> <name> | promote <name>\n  Presets are the look of a video. list: built-in and user presets (~/.explain/presets, or EXPLAIN_PRESETS). new: copy one into the user folder with a README checklist. check: validate it, build the gallery scene in it, QA must pass. use: save it in the folder\'s explain.json. promote: copy a checked user preset into the skill (maintainers).',
 };
 
 const USAGE = `explain: scene.js -> index.html -> MP4
@@ -758,6 +801,7 @@ export async function main(argv: string[]): Promise<number> {
       case 'voice': return await cmdVoice(p);
       case 'audio': return cmdAudio(p);
       case 'record': return await recordCommand(p.positional, p.flags);
+      case 'demo': return await demoCommand(p.positional, p.flags);
       default: return await cmdPreview(p);
     }
   }

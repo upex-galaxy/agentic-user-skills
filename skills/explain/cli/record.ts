@@ -864,7 +864,10 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
 // Command
 // ---------------------------------------------------------------------------
 
-/** explain record <dir> --flow <file> --clip <name> [--url <base>] [--width 1440] [--height 900] [--dpr 2]. Returns the exit code. */
+/**
+ * explain record <dir> --flow <file> --clip <name> [--url <base>] [--width 1440] [--height 900] [--dpr 2]. Returns the exit code.
+ * explain record <dir> [--clip <id>] with a demo.json in <dir> and no --flow records the demo's criteria (cli/demo.ts).
+ */
 export async function recordCommand(positional: string[], flags: Record<string, string | true>): Promise<number> {
   try {
     const text = (name: string) => {
@@ -883,6 +886,12 @@ export async function recordCommand(positional: string[], flags: Record<string, 
     const flowFile = text('flow');
     const clip = text('clip');
     if (!dir) { throw new RecordUsageError('record needs the explainer folder'); }
+    // No --flow and a demo.json in the folder: record every criterion's flow (or only --clip <id>), one JSON line per clip.
+    if (!flowFile && existsSync(join(dir, 'demo.json'))) {
+      const { loadDemo, recordDemo } = await import('./demo.ts');
+      for (const r of await recordDemo(resolve(dir), loadDemo(resolve(dir)), { only: clip })) { console.log(JSON.stringify(r)); }
+      return 0;
+    }
     if (!flowFile) { throw new RecordUsageError('record needs --flow <file>'); }
     if (!clip) { throw new RecordUsageError('record needs --clip <name>'); }
     const flowPath = resolve(flowFile);

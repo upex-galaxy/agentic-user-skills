@@ -1,0 +1,54 @@
+{
+  "title": "Cursa: acceso, matrícula y mis cursos",
+  "lang": "es",
+  "intent": "Demostramos que los tres criterios de aceptación de la versión se cumplen en la aplicación real.",
+  "sources": [
+    "Ejemplo ilustrativo: la aplicación Cursa de examples/release-demo no es un producto real",
+    "Criterios de aceptación inventados para esta demo"
+  ],
+  "url": "app",
+  "viewport": {
+    "w": 1440,
+    "h": 900,
+    "dpr": 2
+  },
+  "criteria": [
+    {
+      "id": "ac1",
+      "text": "Una persona registrada inicia sesión con su correo y su clave",
+      "title": "Inicio de sesión",
+      "flow": "flows/ac1.flow.json",
+      "say": "Primero, el acceso. Escribimos el correo y la clave, y la sesión queda iniciada."
+    },
+    {
+      "id": "ac2",
+      "text": "Al confirmar el pago, la matrícula queda activa",
+      "title": "Matrícula en un curso",
+      "flow": "flows/ac2.flow.json",
+      "say": [
+        {
+          "text": "Ahora la matrícula. Elegimos el curso y confirmamos."
+        },
+        {
+          "text": "Detrás, el pago se aprueba y se crea la matrícula."
+        }
+      ],
+      "backstage": {
+        "what": "El pago confirma y se crea la matrícula",
+        "source": "Ejemplo ilustrativo: flujo de pago de Cursa",
+        "steps": [
+          "Pago aprobado",
+          "Webhook de pagos",
+          "Matrícula creada"
+        ]
+      }
+    },
+    {
+      "id": "ac3",
+      "text": "El curso matriculado aparece en Mis cursos",
+      "title": "Mis cursos",
+      "flow": "flows/ac3.flow.json",
+      "say": "Por último, el curso aparece en Mis cursos, listo para empezar."
+    }
+  ]
+}
