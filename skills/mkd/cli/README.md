@@ -147,7 +147,9 @@ Mermaid is never bundled: a deck with a diagram loads
 `https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js` (pinned,
 with SRI) when a diagram is first shown, renders with `securityLevel: 'strict'`
 in the deck theme, and keeps the source code block when the script or the
-diagram fails. Embeds are sandboxed iframes on `loom.com/embed` or
+diagram fails. In the full-screen viewer the drawn SVG is sized from its
+`viewBox` and takes the same fit, zoom and pan as a picture. Embeds are
+sandboxed iframes on `loom.com/embed` or
 `youtube-nocookie.com/embed` only, always followed by an "Open in new tab" link.
 
 ### Artifact mode loads nothing remote

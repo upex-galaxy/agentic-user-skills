@@ -68,9 +68,9 @@ describe('a picture that fails inside the viewer', () => {
   it('shows a labelled box, turns the zoom tools off and keeps focus', () => {
     const log: unknown[] = [];
     const classes = new Set(['is-image', 'is-zoomed']);
-    const viewer = { img: {} as unknown };
+    const viewer = { pic: {} as unknown, vector: null };
     let stage: ReturnType<typeof fake> | undefined;
-    const { showBrokenPicture } = lift(['showBrokenPicture'], {
+    const { showBrokenPicture } = lift(['showBrokenPicture', 'clearZoom'], {
       el: fake,
       viewer,
       heldViewerFocus: () => 'held',
@@ -86,7 +86,7 @@ describe('a picture that fails inside the viewer', () => {
     expect(box.className).toBe('mkd-media__missing');
     expect(box.attrs['aria-label']).toBe('This picture could not be loaded: Signups chart');
     expect((box.children as ReturnType<typeof fake>[]).map(kid => kid.textContent)).toEqual(['This picture could not be loaded', 'Signups chart']);
-    expect(viewer.img).toBeNull();
+    expect(viewer.pic).toBeNull();
     expect(classes.size).toBe(0);
     expect(log).toEqual(['zoom false', 'keep held']);
   });
@@ -183,6 +183,76 @@ describe('pooled pictures', () => {
     expect(img.attrs.src).toBe('data:image/png;base64,AA');
     expect(video.attrs.poster).toBe('data:image/png;base64,AA');
     expect(nested.attrs.poster).toBe('data:image/png;base64,BB');
+  });
+});
+
+describe('diagrams in the viewer', () => {
+  function stage(width: number, height: number) {
+    const classes = new Set<string>();
+    const log: unknown[] = [];
+    const viewer = { pic: null as unknown, vector: null, scale: 1, fit: 1, x: 0, y: 0 };
+    const control = () => ({ disabled: false });
+    const size = { width, height };
+    const fns = lift(['stageSize', 'clearZoom', 'picSize', 'fitScale', 'centerImage', 'refit', 'clampPan', 'applyTransform', 'minScale', 'maxScale', 'zoomTo', 'fitImage', 'diagramSize', 'adoptDiagram'], {
+      viewer,
+      lightbox: { classList: {
+        add: (...names: string[]) => names.forEach(name => classes.add(name)),
+        remove: (...names: string[]) => names.forEach(name => classes.delete(name)),
+        toggle: (name: string, on: boolean) => (on ? classes.add(name) : classes.delete(name)),
+      } },
+      lightboxBody: {
+        get clientWidth() { return size.width; },
+        get clientHeight() { return size.height; },
+        replaceChildren: () => log.push('moved to the stage'),
+      },
+      lbActual: null,
+      lbZoomIn: control(),
+      lbZoomOut: control(),
+      heldViewerFocus: () => null,
+      keepViewerFocus: () => {},
+      setZoomTools: (on: boolean) => log.push(`zoom ${on}`),
+    });
+    return { viewer, classes, log, size, fns };
+  }
+
+  function figure(w: number, h: number) {
+    const svg = { viewBox: { baseVal: { width: w, height: h } }, style: {} as Record<string, string> };
+    return { svg, style: {} as Record<string, string>, classList: { add: () => {} }, querySelector: () => svg };
+  }
+
+  it('fits a small diagram to the screen, past the 4x limit of a picture', () => {
+    const s = stage(1280, 640);
+    const fig = figure(160, 64);
+    s.fns.adoptDiagram(fig);
+    expect(s.viewer.scale).toBe(8);
+    expect([s.viewer.x, s.viewer.y]).toEqual([0, 64]);
+    expect(fig.style.transform).toBe('translate(0px, 64px) scale(8)');
+    expect([fig.svg.style.width, fig.svg.style.height, fig.svg.style.maxWidth]).toEqual(['160px', '64px', 'none']);
+    expect([...s.classes].sort()).toEqual(['is-diagram', 'is-zoomable']);
+    expect(s.log).toEqual(['moved to the stage', 'zoom true']);
+  });
+
+  it('zooms like a picture and keeps the zoom when the theme redraws it', () => {
+    const s = stage(1280, 640);
+    const fig = figure(160, 64);
+    s.fns.adoptDiagram(fig);
+    s.fns.zoomTo(16);
+    expect(s.classes.has('is-zoomed')).toBe(true);
+    s.fns.adoptDiagram(fig);
+    expect(s.viewer.scale).toBe(16);
+    expect(s.log).toEqual(['moved to the stage', 'zoom true']);
+  });
+
+  it('leaves a figure without a drawn, sized SVG as it is', () => {
+    const s = stage(390, 600);
+    s.fns.adoptDiagram({ querySelector: () => null });
+    s.fns.adoptDiagram(figure(0, 0));
+    expect(s.viewer.pic).toBeNull();
+    expect(s.log).toEqual([]);
+  });
+
+  it('keeps Mermaid strict and loaded the same way', () => {
+    expect(APP_JS).toContain('mermaid.initialize({ startOnLoad: false, securityLevel: \'strict\'');
   });
 });
 
