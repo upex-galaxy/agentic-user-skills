@@ -437,6 +437,23 @@ describe('artifact mode: nothing remote', () => {
     expect(notes).toHaveLength(3);
   });
 
+  it('says what the viewer does with a `full` it cannot inline', async () => {
+    const notes: string[] = [];
+    const fetch = net({ 'https://example.com/small.png': img(PNG, 'image/png') });
+    const raw = deck([
+      { type: 'image', src: 'https://example.com/small.png', alt: 'a', full: 'https://example.com/huge.png' },
+      { type: 'image', src: 'pic.png', alt: 'b', full: 'https://example.com/huge2.png' },
+      { type: 'image', src: 'https://example.com/gone.png', alt: 'c', full: 'https://example.com/huge3.png' },
+    ]);
+    const resolved = await resolveMedia(validateSpec(raw), dir, quiet);
+    await prepareForArtifact(resolved.spec, { warn: (m: string) => notes.push(m), fetch });
+    const about = (path: string) => notes.find(n => n.startsWith(`items[0].media[${path}:`)) ?? '';
+    expect(about('0].full')).toEndWith('; the viewer shows `src` with an "Original" link to it.');
+    expect(about('1].full')).toEndWith('; the viewer shows `src` with an "Original" link to it.');
+    expect(about('2].src')).toEndWith('; it renders without the image.');
+    expect(about('2].full')).toEndWith('; it renders without the image.');
+  });
+
   it('leaves copy and wait pages as they were (frames and remote images stay)', () => {
     const spec = validateSpec(deck([...embeds, { type: 'image', src: 'https://example.com/a.png', alt: 'a' }]));
     for (const mode of ['copy', 'wait'] as const) {

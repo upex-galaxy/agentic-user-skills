@@ -692,14 +692,17 @@ async function embedThumbnailUrl(entry: { provider: 'loom' | 'youtube', url: str
   return data.thumbnail_url;
 }
 
-async function inlineRemote(url: string, max: number, path: string, kind: string, deps: MediaDeps, report: MediaReport): Promise<string | undefined> {
+/** What a figure does when its picture cannot be inlined. */
+const NO_PICTURE = 'it renders without the image';
+
+async function inlineRemote(url: string, max: number, path: string, kind: string, deps: MediaDeps, report: MediaReport, otherwise = NO_PICTURE): Promise<string | undefined> {
   try {
     const data = await fetchImageData(url, max, deps);
     report.weights.push({ path, kind, bytes: data.length });
     return data;
   }
   catch (error) {
-    deps.warn(`${path}: could not inline ${url} for the artifact (${error instanceof Error ? error.message : String(error)}); it renders without the image.`);
+    deps.warn(`${path}: could not inline ${url} for the artifact (${error instanceof Error ? error.message : String(error)}); ${otherwise}.`);
     return undefined;
   }
 }
@@ -736,9 +739,11 @@ async function prepareEntry(entry: MediaEntry, path: string, deps: MediaDeps, ca
         out = src ? { ...entry, src } : entry;
       }
       if (entry.full && /^https:/i.test(entry.full)) {
-        // Kept as a URL when it cannot be inlined: the lightbox then offers it
-        // as an "Open original" link instead of loading it.
-        const full = await inlineRemote(entry.full, caps.fullMax ?? 2 * MB, `${path}.full`, 'image-full', deps, report);
+        // Kept as a URL when it cannot be inlined: the viewer then offers it
+        // as an "Original" link instead of loading it. With no picture to
+        // show (a remote `src` that was not inlined) there is no viewer slide.
+        const otherwise = /^https:/i.test(out.src ?? '') ? NO_PICTURE : 'the viewer shows `src` with an "Original" link to it';
+        const full = await inlineRemote(entry.full, caps.fullMax ?? 2 * MB, `${path}.full`, 'image-full', deps, report, otherwise);
         if (full) {
           out = { ...out, full };
         }
