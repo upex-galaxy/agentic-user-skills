@@ -2,13 +2,12 @@ import type { AudioConfig } from './audio.ts';
 // explain demo: a release demo from acceptance criteria. demo.json (in the explainer folder) lists the criteria and one
 // flow per criterion; `explain record <dir>` records them all, `explain demo <dir>` checks the footage covers every
 // criterion and writes scene.js. Validation, coverage and scene generation are pure functions (tested without a browser).
-import type { RecordResult } from './record.ts';
-import { createHash } from 'node:crypto';
+import type { Flow, RecordResult } from './record.ts';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { footageEnd, planSegments, sceneAtSegments } from '../engine/pieces/demo.js';
 import { AudioUsageError, resolveProvider, resolveVoice } from './audio.ts';
-import { loadFlow, normalizeBase, publicUrl, recordClip, RecordUsageError } from './record.ts';
+import { loadFlow, normalizeBase, publicUrl, recordClip, recordingHash, RecordUsageError } from './record.ts';
 import { clipSeconds, planVoice } from './voice.ts';
 
 export class DemoError extends Error {}
@@ -257,6 +256,36 @@ export class RecordDemoError extends DemoError {
   failures: Array<{ id: string, message: string }> = [];
 }
 
+/** What record.ts defaults to when demo.json has no viewport. */
+const DEFAULT_VIEWPORT = { w: 1440, h: 900, dpr: 2 };
+
+/** The viewport a recording of this demo uses. */
+export const viewportOf = (demo: Demo): { w: number, h: number, dpr: number } => ({ w: demo.viewport?.w ?? DEFAULT_VIEWPORT.w, h: demo.viewport?.h ?? DEFAULT_VIEWPORT.h, dpr: demo.viewport?.dpr ?? DEFAULT_VIEWPORT.dpr });
+
+/**
+ * The flow of a criterion exactly as recordDemo runs it: the flow file's own steps, with demo.json's auth merged in (the
+ * flow's own headersEnv win on the same header; its own storage replaces demo.json's). The freshness check hashes this
+ * same object, so a change to the flow, to the auth or to the storage reaching a clip is seen.
+ */
+export function mergedFlow(dir: string, demo: Demo, c: Criterion): { flow: Flow, flowPath: string, storagePath: string | undefined } {
+  const flowPath = isAbsolute(c.flow) ? c.flow : join(dir, c.flow);
+  const flow = loadFlow(flowPath);
+  const headersEnv = { ...demo.auth?.headersEnv, ...flow.headersEnv };
+  const merged: Flow = {
+    ...flow,
+    ...(Object.keys(headersEnv).length > 0 ? { headersEnv } : {}),
+    ...(flow.storage === undefined && demo.auth?.storage !== undefined ? { storage: isAbsolute(demo.auth.storage) ? demo.auth.storage : join(dir, demo.auth.storage) } : {}),
+  };
+  const storagePath = merged.storage === undefined ? undefined : isAbsolute(merged.storage) ? merged.storage : join(dirname(flowPath), merged.storage);
+  return { flow: merged, flowPath, storagePath };
+}
+
+/** The recordingHash a clip of this criterion has when it is fresh: the merged flow, the storage file's bytes now and the viewport. */
+export function expectedRecordingHash(dir: string, demo: Demo, c: Criterion): string {
+  const { flow, storagePath } = mergedFlow(dir, demo, c);
+  return recordingHash({ flow, storage: storagePath !== undefined && existsSync(storagePath) ? readFileSync(storagePath) : null, viewport: viewportOf(demo) });
+}
+
 /**
  * Record each criterion's flow into footage/<id>/. The base URL, viewport and auth come from demo.json; a flow's own
  * headersEnv add to the demo's (the flow wins on the same header) and its own storage replaces the demo's. A criterion
@@ -270,27 +299,18 @@ export async function recordDemo(dir: string, demo: Demo, opts: RecordDemoOption
   const failures: Array<{ id: string, message: string }> = [];
   for (const c of list) {
     try {
-      const flowPath = isAbsolute(c.flow) ? c.flow : join(dir, c.flow);
-      const flow = loadFlow(flowPath);
-      const headersEnv = { ...demo.auth?.headersEnv, ...flow.headersEnv };
-      const merged = {
-        ...flow,
-        ...(Object.keys(headersEnv).length > 0 ? { headersEnv } : {}),
-        ...(flow.storage === undefined && demo.auth?.storage !== undefined ? { storage: isAbsolute(demo.auth.storage) ? demo.auth.storage : join(dir, demo.auth.storage) } : {}),
-      };
+      const { flow: merged, flowPath } = mergedFlow(dir, demo, c);
       const r = await recordClip({
         dir,
         clip: c.id,
         flow: merged,
         flowDir: join(flowPath, '..'),
         url: base,
-        width: demo.viewport?.w,
-        height: demo.viewport?.h,
-        dpr: demo.viewport?.dpr,
+        width: viewportOf(demo).w,
+        height: viewportOf(demo).h,
+        dpr: viewportOf(demo).dpr,
         chrome: opts.chrome,
         env: opts.env,
-        // The hash in clip.json is of the file's bytes, so demo can tell later that the flow changed.
-        flowSource: readFileSync(flowPath),
       });
       results.push(r);
       opts.onResult?.(r);
@@ -355,9 +375,6 @@ export function loadClips(dir: string, demo: Demo): Record<string, ClipMeta | un
   return out;
 }
 
-/** First 16 hex characters of the sha256 of a flow file's bytes: the clip's flowHash. */
-export const flowHashOf = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-
 /** The baseUrl a clip recorded from this demo.json has: its url (a path becomes file://, relative to the folder) through publicUrl. */
 export function expectedBaseUrl(dir: string, demo: Demo): string {
   return publicUrl(normalizeBase(/^[a-z][a-z0-9+.-]*:\/\//i.test(demo.url) ? demo.url : resolve(dir, demo.url)) ?? demo.url);
@@ -382,9 +399,9 @@ export function checkFreshness(dir: string, demo: Demo, clips: Record<string, Cl
       errors.push(`${c.id}: footage/${c.id}/clip.json has no flowHash (recorded by an older version, so it cannot be tied to the flow); ${again}`);
     }
     else {
-      const flowPath = isAbsolute(c.flow) ? c.flow : join(dir, c.flow);
-      if (existsSync(flowPath) && flowHashOf(readFileSync(flowPath)) !== clip.flowHash) {
-        errors.push(`${c.id}: the flow file ${c.flow} changed after the clip was recorded (flowHash differs); ${again}`);
+      // The hash covers the merged flow (demo.json's auth included), the storage file's bytes and the viewport.
+      if (expectedRecordingHash(dir, demo, c) !== clip.flowHash) {
+        errors.push(`${c.id}: the flow, its storage file, demo.json's auth or viewport changed after the clip was recorded, or the clip was recorded outside the demo (flowHash differs); ${again}`);
       }
     }
     if (typeof clip.baseUrl !== 'string' || clip.baseUrl === '') {
@@ -881,6 +898,8 @@ export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undef
     GENERATED_HEADER,
     `// ${demo.criteria.length} criteria, one scene each. Footage: footage/<id>/ (explain record). Change demo.json and run demo --force to regenerate.`,
     `export const title = ${json(demo.title)};`,
+    '// Which recording of each criterion this scene was generated from: check, export, stills, sheet and review refuse a scene older than its clips.',
+    `export const generatedFrom = ${json(Object.fromEntries(demo.criteria.map(c => [c.id, { flowHash: clips[c.id]?.flowHash ?? null, recordedAt: clips[c.id]?.recordedAt ?? null }])))};`,
     '',
     `const T = ${json({ criterion: w.criterion, meets: w.meets, review: w.review, saved: w.saved })};`,
     `const CRITERIA = ${json(criteria)};`,
@@ -923,6 +942,33 @@ export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undef
     '',
   ];
   return lines.join('\n');
+}
+
+/**
+ * A scene.js that explain demo generated bakes in the clip times and rectangles it was generated from (and the verdict
+ * each criterion gets). When a clip was recorded again since, the scene would stamp the old result over the new
+ * footage. Returns the refusal message, or undefined when the scene follows its clips (or there is no demo, or the
+ * scene was written by hand).
+ */
+export function sceneStaleness(dir: string): string | undefined {
+  const scene = join(dir, 'scene.js');
+  if (!existsSync(join(dir, 'demo.json')) || !existsSync(scene)) { return undefined; }
+  const text = readFileSync(scene, 'utf8');
+  if (!text.startsWith(GENERATED_HEADER)) { return undefined; }
+  const demo = loadDemo(dir);
+  const clips = loadClips(dir, demo);
+  let from: Record<string, { flowHash?: string | null, recordedAt?: string | null } | undefined> = {};
+  const m = /^export const generatedFrom = (.*);$/m.exec(text);
+  if (m) {
+    try { from = JSON.parse(m[1]) as typeof from; }
+    catch { from = {}; }
+  }
+  const stale = demo.criteria.filter((c) => {
+    const clip = clips[c.id];
+    const g = from[c.id];
+    return clip !== undefined && (g === undefined || g.flowHash !== (clip.flowHash ?? null) || g.recordedAt !== (clip.recordedAt ?? null));
+  }).map(c => c.id);
+  return stale.length > 0 ? `scene.js is older than the clips of ${stale.join(', ')}: run demo ${dir} again` : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -1025,7 +1071,11 @@ export async function demoCommand(positional: string[], flags: Record<string, st
       return 1;
     }
     const scene = join(dir, 'scene.js');
-    if (flags.evidence === true) { return await evidence(dir, demo, clips, warnings, flags); }
+    if (flags.evidence === true) {
+      const stale = sceneStaleness(dir);
+      if (stale !== undefined) { throw new DemoError(stale); }
+      return await evidence(dir, demo, clips, warnings, flags);
+    }
     if (existsSync(scene) && flags.force !== true && !readFileSync(scene, 'utf8').startsWith(GENERATED_HEADER)) {
       throw new DemoError(`${scene} was not generated by explain demo (no generated header); keep it, or pass --force to overwrite it`);
     }

@@ -1,14 +1,13 @@
 import type { ClipMeta, Criterion, Demo, VoiceLengths } from './demo.ts';
-import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { checkCoverage, checkFreshness, demoCommand, DemoError, evidenceText, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, loadClips, loadDemo, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, validateDemo } from './demo.ts';
+import { checkCoverage, checkFreshness, demoCommand, DemoError, evidenceText, expectedRecordingHash, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, loadClips, loadDemo, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, sceneStaleness, validateDemo } from './demo.ts';
 import { inspectPage } from './headless.ts';
 import { ensureBuilt, footageDir, resolveTarget } from './index.ts';
-import { recordCommand } from './record.ts';
+import { loadFlow, recordCommand, recordingHash } from './record.ts';
 
 const EXAMPLE = join(import.meta.dir, '..', 'examples', 'release-demo');
 const SENTINEL = 'sentinel-secret-7f3a91c2';
@@ -31,10 +30,17 @@ function exampleDir(): string {
   return d;
 }
 
-/** The freshness fields a recorder writes (the contract), computed independently of the code under test. */
+/** The recording hash the recorder writes for the example's flows (no demo-level auth): the flow, its storage file's bytes and the viewport. */
+const hashFor = (dir: string, id: string): string => {
+  const flow = loadFlow(join(dir, 'flows', `${id}.flow.json`));
+  const storage = flow.storage === undefined ? null : readFileSync(join(dir, 'flows', flow.storage));
+  return recordingHash({ flow, storage, viewport: { w: 1440, h: 900, dpr: 2 } });
+};
+
+/** The freshness fields a recorder writes (the contract). */
 const fresh = (dir: string, id: string, c: ClipMeta): ClipMeta => ({
   ...c,
-  flowHash: createHash('sha256').update(readFileSync(join(dir, 'flows', `${id}.flow.json`))).digest('hex').slice(0, 16),
+  flowHash: hashFor(dir, id),
   // publicUrl keeps the last two parts of a file URL, so a clip never records the machine's folder layout.
   baseUrl: 'file:///release-demo/app',
   recordedAt: '2026-11-29T10:00:00.000Z',
@@ -709,10 +715,14 @@ describe('freshness: a clip is only evidence for the flow and the app it was rec
     // No flowHash (an older recorder).
     const { flowHash: _drop, ...noHash } = clips.ac1;
     expect(checkFreshness(dir, demo, { ...clips, ac1: noHash })).toEqual([expect.stringContaining('ac1: footage/ac1/clip.json has no flowHash')]);
-    // The flow changed after the clip was recorded.
+    // A step of the flow changed after the clip was recorded (a byte-only change, like a trailing newline, is not a change).
     const flow = join(dir, 'flows', 'ac2.flow.json');
     writeFileSync(flow, `${readFileSync(flow, 'utf8')}\n`);
-    expect(checkFreshness(dir, demo, clips)).toEqual([expect.stringContaining('ac2: the flow file flows/ac2.flow.json changed after the clip was recorded')]);
+    expect(checkFreshness(dir, demo, clips)).toEqual([]);
+    const edited = JSON.parse(readFileSync(flow, 'utf8')) as { steps: Array<Record<string, unknown>> };
+    edited.steps.push({ do: 'pause', ms: 10 });
+    writeFileSync(flow, JSON.stringify(edited));
+    expect(checkFreshness(dir, demo, clips)).toEqual([expect.stringContaining('ac2: the flow, its storage file, demo.json\'s auth or viewport changed after the clip was recorded')]);
     // Recorded against another app.
     const other = { ...clips, ac3: { ...clips.ac3, baseUrl: 'https://staging.example.test/app/' } };
     expect(checkFreshness(dir, demo, other).at(-1)).toContain('ac3: the clip was recorded against https://staging.example.test/app/ but demo.json points at file://');
@@ -720,7 +730,7 @@ describe('freshness: a clip is only evidence for the flow and the app it was rec
     const { baseUrl: _b, ...noBase } = clips.ac3;
     expect(checkFreshness(dir, demo, { ...clips, ac3: noBase }).at(-1)).toContain('ac3: footage/ac3/clip.json has no baseUrl');
     // A missing clip is the coverage check's error, not a freshness one.
-    expect(checkFreshness(dir, demo, { ...clips, ac1: undefined })).toEqual([expect.stringContaining('ac2: the flow file')]);
+    expect(checkFreshness(dir, demo, { ...clips, ac1: undefined })).toEqual([expect.stringContaining('ac2: the flow, its storage file')]);
   });
 
   test('a failed later recording leaves its .fail.png newer than the old clip: the clip is refused', () => {
@@ -841,7 +851,8 @@ describe('recordDemo continues past a failure (real Chrome)', () => {
     // The flowHash is of the flow file's bytes (not of its parsed form), so a later edit is detected.
     for (const id of ['ac1', 'ac3']) {
       const meta = JSON.parse(readFileSync(join(dir, 'footage', id, 'clip.json'), 'utf8')) as ClipMeta;
-      expect(meta.flowHash).toBe(createHash('sha256').update(readFileSync(join(dir, 'flows', `${id}.flow.json`))).digest('hex').slice(0, 16));
+      // What the recorder wrote is what demo expects: the freshness check and the recorder agree on a real recording.
+      expect(meta.flowHash).toBe(expectedRecordingHash(dir, demo, demo.criteria.find(c => c.id === id)!));
       expect(meta.recordedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
     }
     const out = spyOn(console, 'log').mockImplementation(() => {});
@@ -854,6 +865,139 @@ describe('recordDemo continues past a failure (real Chrome)', () => {
     }
     finally { out.mockRestore(); errs.mockRestore(); }
   }, 90_000);
+});
+
+/** An explainer folder with the example's flows (and storage files) and fresh hand-made clips. */
+function freshFolder(): { dir: string, demo: Demo, clips: Record<string, ClipMeta> } {
+  const dir = exampleDir();
+  const demo = loadDemo(dir);
+  const clips = Object.fromEntries(Object.entries(fullClips(demo)).map(([id, c]) => [id, fresh(dir, id, c)]));
+  for (const [id, c] of Object.entries(clips)) {
+    mkdirSync(join(dir, 'footage', id), { recursive: true });
+    writeFileSync(join(dir, 'footage', id, 'clip.json'), JSON.stringify(c));
+  }
+  return { dir, demo, clips };
+}
+
+describe('freshness covers what the recording ran: storage, auth, viewport and the demo itself', () => {
+  const rewrite = (dir: string, over: (d: Record<string, unknown>) => void) => {
+    const d = JSON.parse(readFileSync(join(dir, 'demo.json'), 'utf8')) as Record<string, unknown>;
+    over(d);
+    writeFileSync(join(dir, 'demo.json'), JSON.stringify(d));
+    return loadDemo(dir);
+  };
+  const stale = (dir: string, demo: Demo, clips: Record<string, ClipMeta>) => checkFreshness(dir, demo, clips).map(e => e.split(':')[0]);
+
+  test('nothing changed: every clip is fresh (a flow file touched without changing a step is not a change)', () => {
+    const { dir, demo, clips } = freshFolder();
+    expect(stale(dir, demo, clips)).toEqual([]);
+  });
+
+  test('an emptied or missing storage file makes the criterion that started from it stale', () => {
+    const { dir, demo, clips } = freshFolder();
+    writeFileSync(join(dir, 'flows', 'enrolled.storage.json'), '{"cookies":[],"origins":[]}');
+    expect(stale(dir, demo, clips)).toEqual(['ac3']);
+    rmSync(join(dir, 'flows', 'enrolled.storage.json'));
+    expect(stale(dir, demo, clips)).toEqual(['ac3']);
+  });
+
+  test('a changed demo.json auth (headersEnv, storage) or viewport makes the clips it reaches stale', () => {
+    const { dir, clips } = freshFolder();
+    // New header for every request: all three flows get it merged in.
+    let demo = rewrite(dir, (d) => { d.auth = { headersEnv: { 'x-demo-key': 'DEMO_KEY' } }; });
+    expect(stale(dir, demo, clips)).toEqual(['ac1', 'ac2', 'ac3']);
+    // A demo-level storage reaches only the flows without their own (ac1 here).
+    writeFileSync(join(dir, 'flows', 'start.storage.json'), '{"cookies":[],"origins":[]}');
+    demo = rewrite(dir, (d) => { d.auth = { storage: 'flows/start.storage.json' }; });
+    expect(stale(dir, demo, clips)).toEqual(['ac1']);
+    // The same file with other bytes is a different starting state.
+    writeFileSync(join(dir, 'flows', 'start.storage.json'), '{"cookies":[{"name":"s","value":"v","domain":"x","path":"/"}],"origins":[]}');
+    expect(stale(dir, demo, clips)).toEqual(['ac1']);
+    // A different viewport changes what the page looked like.
+    demo = rewrite(dir, (d) => { delete d.auth; d.viewport = { w: 1280, h: 720, dpr: 1 }; });
+    expect(stale(dir, demo, clips)).toEqual(['ac1', 'ac2', 'ac3']);
+    // Back to the recorded settings: fresh again.
+    demo = rewrite(dir, (d) => { d.viewport = { w: 1440, h: 900, dpr: 2 }; });
+    expect(stale(dir, demo, clips)).toEqual([]);
+  });
+
+  test('a clip recorded with --flow outside the demo (no demo auth, other viewport) is stale', () => {
+    const { dir, clips } = freshFolder();
+    const demo = rewrite(dir, (d) => { d.auth = { headersEnv: { 'x-demo-key': 'DEMO_KEY' } }; });
+    // What record <dir> --flow flows/ac1.flow.json --clip ac1 writes: the flow alone, the recorder's default viewport.
+    const outside = { ...clips, ac1: { ...clips.ac1, flowHash: recordingHash({ flow: loadFlow(join(dir, 'flows', 'ac1.flow.json')), storage: null, viewport: { w: 1440, h: 900, dpr: 2 } }) } };
+    expect(stale(dir, demo, outside)).toEqual(['ac1', 'ac2', 'ac3']);
+    // Without the demo's auth the same clip would be fine, which is why the hash has to include it.
+    const plain = rewrite(dir, (d) => { delete d.auth; });
+    expect(stale(dir, plain, outside)).toEqual([]);
+  });
+});
+
+describe('a scene.js older than its clips is refused', () => {
+  const written = async () => {
+    const f = freshFolder();
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    expect(await demoCommand([f.dir], {})).toBe(0);
+    return { ...f, out, err };
+  };
+
+  test('a scene follows its clips until one is recorded again; the message names the criteria', async () => {
+    const { dir, demo, out, err } = await written();
+    try {
+      expect(sceneStaleness(dir)).toBeUndefined();
+      expect(readFileSync(join(dir, 'scene.js'), 'utf8')).toMatch(/^export const generatedFrom = \{"ac1":\{"flowHash":"[0-9a-f]{16}","recordedAt":"2026-11-29T10:00:00.000Z"\}/m);
+      // ac2 is recorded again (new recordedAt) and ac3's flow hash changes.
+      for (const [id, over] of [['ac2', { recordedAt: '2026-11-30T09:00:00.000Z' }], ['ac3', { flowHash: 'ffffffffffffffff' }]] as const) {
+        const file = join(dir, 'footage', id, 'clip.json');
+        writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as ClipMeta), ...over }));
+      }
+      expect(sceneStaleness(dir)).toBe(`scene.js is older than the clips of ac2, ac3: run demo ${dir} again`);
+      // Running demo again writes a scene that follows the clips.
+      expect(await demoCommand([dir], {})).toBe(1); // ac3's hash no longer matches its flow: stale clip, nothing written
+      expect(loadDemo(dir).criteria).toHaveLength(demo.criteria.length);
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  });
+
+  test('the reviewer case: an exception recorded after demo ran; evidence and review refuse the old scene instead of "Cumple"', async () => {
+    const { dir, out, err } = await written();
+    try {
+      const file = join(dir, 'footage', 'ac2', 'clip.json');
+      const clip = JSON.parse(readFileSync(file, 'utf8')) as ClipMeta;
+      clip.events.push({ type: 'error', t: 5, kind: 'exception', text: 'Uncaught TypeError' });
+      writeFileSync(file, JSON.stringify({ ...clip, recordedAt: '2026-11-30T09:00:00.000Z' }));
+      expect(await demoCommand([dir], { 'evidence': true, 'allow-app-errors': true })).toBe(1);
+      expect(String(err.mock.calls.at(-1)?.[0])).toContain('scene.js is older than the clips of ac2');
+      expect(existsSync(join(dir, 'evidence.md'))).toBe(false);
+      const { reviewDemo } = await import('./review.ts');
+      expect(await reviewDemo(dir).then(() => '', (e: Error) => e.message)).toContain('scene.js is older than the clips of ac2');
+      // check, export, stills and sheet refuse it too (the wiring in index.ts).
+      const { main } = await import('./index.ts');
+      for (const cmd of ['check', 'export', 'stills', 'sheet']) {
+        expect(await main([cmd, dir])).toBe(1);
+        expect(String(err.mock.calls.at(-1)?.[0])).toContain('scene.js is older than the clips of ac2');
+      }
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  });
+
+  test('a hand-made scene.js, a folder without demo.json, and a scene older-format without the identity', async () => {
+    const { dir, out, err } = await written();
+    try {
+      const scene = readFileSync(join(dir, 'scene.js'), 'utf8');
+      // Without the generatedFrom line (an older generator) every clip counts as newer than the scene.
+      writeFileSync(join(dir, 'scene.js'), scene.replace(/^export const generatedFrom = .*$/m, ''));
+      expect(sceneStaleness(dir)).toContain('scene.js is older than the clips of ac1, ac2, ac3');
+      // Written by hand: nobody promised it follows the clips.
+      writeFileSync(join(dir, 'scene.js'), '// mine\n');
+      expect(sceneStaleness(dir)).toBeUndefined();
+      // No demo.json: not a release demo.
+      rmSync(join(dir, 'demo.json'));
+      expect(sceneStaleness(dir)).toBeUndefined();
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  });
 });
 
 /* eslint-disable ts/no-explicit-any */

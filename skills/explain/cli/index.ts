@@ -22,7 +22,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { AudioUsageError, DEFAULT_ELEVENLABS_MODEL, formatCover, pageAudio, resolveAudio, resolveProvider, resolveSound, resolveVoice } from './audio.ts';
 import { buildHash, buildPage, insideSkillDir, PAGE_WARN_BYTES, readBuildHash, scenePreset, SKILL_DIR } from './build.ts';
-import { demoCommand } from './demo.ts';
+import { demoCommand, sceneStaleness } from './demo.ts';
 import { exportVideo, readPageAudio, sheet, sheetFromMp4, stillName, stills, stillsFromMp4 } from './export.ts';
 import { inspectPage, pageScenes } from './headless.ts';
 import { packCommand } from './pack.ts';
@@ -324,6 +324,12 @@ export async function configuredPreset(t: Target): Promise<string> {
 
 const log = (msg: string) => console.error(msg);
 
+/** A release demo's scene.js bakes in its clips: refuse a scene older than them (only for a folder with a demo.json). */
+function guardDemoScene(t: Target): void {
+  const stale = sceneStaleness(t.dir);
+  if (stale !== undefined) { throw new Error(stale); }
+}
+
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
@@ -419,13 +425,16 @@ async function runCheck(t: Target, preset: string | undefined, flags: Record<str
 }
 
 async function cmdCheck(p: ParsedArgs): Promise<number> {
-  const { info } = await runCheck(resolveTarget(p.positional[0]), parsePreset(p.flags), p.flags);
+  const target = resolveTarget(p.positional[0]);
+  guardDemoScene(target);
+  const { info } = await runCheck(target, parsePreset(p.flags), p.flags);
   console.log(JSON.stringify(info.qa, null, 2));
   return info.qa.errors.length > 0 || !info.qa.ok ? 1 : 0;
 }
 
 async function cmdStills(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
+  guardDemoScene(t);
   const b = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
   const html = readFileSync(b.index, 'utf8');
   const { scenes } = await pageScenes(html, footageDir(t));
@@ -506,6 +515,7 @@ export function diskSpaceProblem(dir: string, free: number, need = MIN_FREE_BYTE
 
 async function cmdExport(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
+  guardDemoScene(t);
   const space = diskSpaceProblem(t.dir, freeBytes(t.dir));
   if (space) {
     log(space);
@@ -630,6 +640,7 @@ async function writeSheet(t: Target, b: Build, p: ParsedArgs): Promise<string> {
 
 async function cmdSheet(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
+  guardDemoScene(t);
   const b = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
   console.log(await writeSheet(t, b, p));
   return 0;

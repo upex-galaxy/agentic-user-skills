@@ -5,7 +5,7 @@ import type { ClipEvent, ClipMeta, Demo, RawSeg } from './demo.ts';
 import type { SceneInfo, VoiceBeat } from './headless.ts';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { checkFreshness, DemoError, demoPlans, DemoUsageError, FOOTAGE_AT, footagePlan, loadClips, loadDemo, planSceneAt } from './demo.ts';
+import { checkFreshness, DemoError, demoPlans, DemoUsageError, FOOTAGE_AT, footagePlan, loadClips, loadDemo, planSceneAt, sceneStaleness } from './demo.ts';
 import { sheet, stillFile, stills, stillsFromMp4 } from './export.ts';
 import { inspectPage } from './headless.ts';
 
@@ -181,6 +181,9 @@ export async function reviewDemo(dir: string, opts: { mp4?: string } = {}): Prom
   if (missing.length > 0) { throw new DemoError(`no footage for ${missing.join(', ')}; run: explain record <dir>`); }
   const stale = checkFreshness(dir, demo, clips);
   if (stale.length > 0) { throw new DemoError(`the footage cannot be reviewed:\n${stale.map(e => `  - ${e}`).join('\n')}`); }
+  // Then the scene: generated from older clips, it would show their verdict over the new footage.
+  const outdated = sceneStaleness(dir);
+  if (outdated !== undefined) { throw new DemoError(outdated); }
   if (!existsSync(join(dir, 'scene.js'))) { throw new DemoError(`no scene.js in ${dir}; run: explain demo <dir>`); }
   if (opts.mp4 !== undefined) {
     if (!Bun.which('ffmpeg')) { throw new DemoUsageError('--from-mp4 needs ffmpeg on PATH'); }
