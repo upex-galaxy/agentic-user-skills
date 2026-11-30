@@ -4,7 +4,7 @@ import { around, box, clipTo, contain, drawT, fillRect, line, piece, rectRef, re
 // s.footage({ id, clip, rect | in, segments, at = 0, until, fit = 'contain' })
 // s.backstage({ footage, at, until, blur = 14, dim = 0.5, ramp = 0.4 })
 // s.timeSkip({ at, dur = 1.1, seconds, rect | cx, cy, color = 'accent' })
-// s.follow({ footage, zoom = 1.8, lead = 0.7, move = 0.6, hold = 1.0, types = ['click', 'fill', 'select', 'proof'], cursor = true })
+// s.follow({ footage, zoom = 1.8, lead = 0.7, move = 0.6, hold = 1.0, types = ['click', 'fill', 'select', 'proof'], cursor = true, finalReset = true })
 // Frames load asynchronously: the footage item has prepare(t), the engine awaits it before render(t), and render draws
 // the cached frame (a 'panel' fill until it is loaded). Footage needs the page's assets (s.assets, from footage/ next to the scene).
 import { clamp, ease, prog } from '../math.js';
@@ -349,8 +349,8 @@ export function timeSkip(s, o = {}) {
  * the padded target fits), lead (0.7 s: the camera arrives this long before the event), move (0.6 s), hold (1.0 s on a
  * target, counted from arrival), holdProof (2.0 s: a proof is held until this long after the proof itself), types (['click', 'fill', 'select', 'proof']: step kinds and event types), cursor (true: it moves through click, fill, select and hover events only; a proof is a camera target, never a cursor one). Events map to scene
  * time with sceneAt; one in no segment is skipped. Moves never overlap: one that would is shortened, or dropped when
- * a previous move leaves it under 0.25 s (an event too close to the scene start arrives late instead). The camera goes back to 1x when the next event is more than hold + 2 x move away, on a page change
- * (nav event) and after the last event. It is at 1x during every backstage window of the footage (f.backstages): it
+ * a previous move leaves it under 0.25 s (an event too close to the scene start arrives late instead). The camera goes back to 1x on a page change
+ * (nav event) and after the last event (finalReset: false keeps it on the last focus); between two events on the same page it moves from one focus to the next, however long the gap. It is at 1x during every backstage window of the footage (f.backstages): it
  * resets before the window starts, no focus is made inside it (those events are skipped) and an event right after it
  * arrives as soon as the window is over; the cursor is hidden during the window. Each target is registered as `<footage>.focus-<n>` and the camera focuses it by
  * id. The cursor passes through the points of the events (a CSS px point, else the rect's center), arrives 0.15 s before
@@ -409,7 +409,9 @@ export function follow(s, o = {}) {
   for (const e of events) {
     flushWindows(e.te);
     if (inWindow(e.te)) { continue; }
-    if (last && (e.te - last.te > (last.until - last.arrive) + 2 * move || navBetween(last.te, e.te))) { reset(); }
+    // Only a page change resets the camera between two events: on the same page it moves from one focus to the next, however
+    // long the gap (a footage hold, a pause), so a fill and the click that submits it are not separated by a trip to 1x.
+    if (last && navBetween(last.te, e.te)) { reset(); }
     // The earliest start is the scene start, or right after the previous move. An event too early for a full move still
     // gets its zoom, arriving as soon as a MIN-second move allows; only a previous move can make a move too short to keep.
     // After a backstage window the camera may not start before it ends: that too arrives late instead of being dropped.
@@ -432,7 +434,8 @@ export function follow(s, o = {}) {
     last = { te: e.te, tEnd: e.tEnd, arrive, proof, until: proof ? Math.max(arrive + hold, e.te + holdProof) : arrive + hold };
   }
   flushWindows(Infinity);
-  if (last) { reset(); }
+  // finalReset: false keeps the camera on the last focus (a proof) for good: a generated scene covers the page with its verdict card.
+  if (last && o.finalReset !== false) { reset(); }
 
   const cursors = [];
   if (o.cursor !== false) {

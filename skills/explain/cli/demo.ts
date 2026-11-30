@@ -811,7 +811,8 @@ function buildCriterion(s, clamp, c, i) {
   // A criterion that began from a saved state says so, in its chapter (HUD: the camera never moves it).
   if (c.storage) { s.chip({ id: 'saved-state', text: T.saved, cx: s.W - 360, cy: 74, color: 'accent', at: 0.3, hud: true, zoomFade: 0.03 }); }
   const cam = s.footage({ id: 'cam', clip: c.id, frame: 'browser', segments: c.segments, timeSkip: true, at: c.at, area: { x: 80, y: 120, w: 1760, h: 870 } });
-  const follow = s.follow({ footage: 'cam', zoom: 1.4 });
+  // finalReset: false: the camera stays on the last proof until the verdict card covers the page (it goes back to 1x behind the card).
+  const follow = s.follow({ footage: 'cam', zoom: 1.4, finalReset: false });
   const page = s.reg.get('cam.page');
   // A clip time inside a cut moves to the nearest kept moment (dir 1 forward, -1 back).
   const near = (clipT, dir) => {
@@ -856,13 +857,22 @@ function buildCriterion(s, clamp, c, i) {
   const body = s.reg.get('cam.browser.body');
   const cx = body.x + body.w / 2;
   const cw = body.w * 0.76;
-  s.backstage({ footage: 'cam', at: vAt, until: vAt + 2.2, blur: 0, dim: 0.55, ramp: 0.2 });
+  s.backstage({ footage: 'cam', at: vAt, blur: 0, dim: 0.55, ramp: 0.2 });
   // One card: a panel with the stamp, the id and the literal wording (two lines at most) inside it.
-  s.node({ id: 'vc-card', text: '', rect: { x: cx - cw / 2, y: body.y + body.h * 0.2, w: cw, h: body.h * 0.58 }, at: vAt, dur: 0.03, color: tone, overlap: true });
-  s.stamp({ id: 'vc-stamp', text: c.review ? T.review : T.meets, color: tone, cx, cy: body.y + body.h * 0.34, at: vAt + 0.03 });
-  s.label({ id: 'vc-id', text: c.id, rect: { x: cx - cw * 0.4, y: body.y + body.h * 0.46, w: cw * 0.8, h: body.h * 0.09 }, at: vAt + 0.03, dur: 0.1 });
-  s.label({ id: 'vc-text', text: c.text, rect: { x: cx - cw * 0.45, y: body.y + body.h * 0.57, w: cw * 0.9, h: body.h * 0.17 }, at: vAt + 0.03, dur: 0.1, px: Math.round(s.style.defaults.nodePx * 1.3) });
-  s.exit({ targets: ['vc-card', 'vc-stamp', 'vc-id', 'vc-text'], at: vAt + 1.9, dur: 0.3 });
+  // The card is HUD: the camera is still zoomed on the proof, and the card must sit over the whole page, unscaled.
+  const hud = (it) => { if (it) { it.hud = true; } return it; };
+  hud(s.node({ id: 'vc-card', text: '', rect: { x: cx - cw / 2, y: body.y + body.h * 0.2, w: cw, h: body.h * 0.58 }, at: vAt, dur: 0.03, color: tone, overlap: true }));
+  hud(s.stamp({ id: 'vc-stamp', text: c.review ? T.review : T.meets, color: tone, cx, cy: body.y + body.h * 0.34, at: vAt + 0.03 }));
+  hud(s.label({ id: 'vc-id', text: c.id, rect: { x: cx - cw * 0.4, y: body.y + body.h * 0.46, w: cw * 0.8, h: body.h * 0.09 }, at: vAt + 0.03, dur: 0.1 }));
+  hud(s.label({ id: 'vc-text', text: c.text, rect: { x: cx - cw * 0.45, y: body.y + body.h * 0.57, w: cw * 0.9, h: body.h * 0.17 }, at: vAt + 0.03, dur: 0.1, px: Math.round(s.style.defaults.nodePx * 1.3) }));
+  // The card stays to the end of the scene (nothing exits, the dim stays): the camera never goes back to 1x after the proof.
+  // The camera holds the proof framing until the card is up (as a plain framing rather than a target: the card is meant to
+  // cover it), then goes back to 1x behind the card, so the scene ends on the whole page under the dim.
+  const held = follow.focuses ? follow.focuses[follow.focuses.length - 1] : undefined;
+  if (held && !(follow.resets ?? []).some(r => r.at >= held.at)) {
+    s.camera.focus(s.reg.get(held.id), vAt - 0.03, 0.02, { zoom: 1.4 });
+    s.camera.reset(vAt + 0.1, 0.6);
+  }
   s.sourceFooter({ text: c.source, at: 0.5, zoomFade: 0.03 });
 }
 `;

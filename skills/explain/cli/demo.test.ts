@@ -299,14 +299,14 @@ describe('generateScene', () => {
         expect(names.slice(0, 3)).toEqual(['sectionTag', 'footage', 'follow']);
         expect(calls[0][1]).toMatchObject({ index: Number(sc.name.slice(2)), total: 3, name: title, zoomFade: 0.03 });
         expect(calls[1][1]).toEqual({ id: 'cam', clip: sc.name, frame: 'browser', segments: expect.any(Array), timeSkip: true, at: FOOTAGE_AT, area: { x: 80, y: 120, w: 1760, h: 870 } });
-        expect(calls[2][1]).toEqual({ footage: 'cam', zoom: 1.4 });
+        expect(calls[2][1]).toEqual({ footage: 'cam', zoom: 1.4, finalReset: false });
         expect(names.filter(n => n === 'stamp')).toHaveLength(1);
         expect(names.at(-1)).toBe('sourceFooter');
         // One short source line: the criterion's backstage source when it has one, else the first source; it fades with the zoom.
         const crit = demo.criteria.find(c => c.id === sc.name)!;
         expect(calls.at(-1)![1]).toMatchObject({ text: crit.backstage?.source ?? demo.sources[0], zoomFade: 0.03 });
         if (sc.name === 'ac2') {
-          expect(names).toEqual(['sectionTag', 'footage', 'follow', 'backstage', 'label', 'flow', 'exit', 'scribble', 'backstage', 'node', 'stamp', 'label', 'label', 'exit', 'sourceFooter']);
+          expect(names).toEqual(['sectionTag', 'footage', 'follow', 'backstage', 'label', 'flow', 'exit', 'scribble', 'backstage', 'node', 'stamp', 'label', 'label', 'sourceFooter']);
           // The window comes from the footage item, not from raw clip times.
           expect(calls[3][1]).toEqual({ footage: 'cam', at: 3.5, until: 9 });
           const label = calls[4][1] as { text: string, rect: { y: number }, at: number };
@@ -327,7 +327,9 @@ describe('generateScene', () => {
         // The verdict card comes once the box has been held 1.6 s and the camera's last reset (here 1.6 s) is over; the page dims without blur.
         const dim = calls.filter(c => c[0] === 'backstage').at(-1)![1] as { at: number, until: number, blur: number, dim: number };
         expect(dim.at).toBeCloseTo(8.15 + 1.7 + 0.3, 5);
-        expect(dim).toMatchObject({ blur: 0, until: dim.at + 2.2 });
+        // The dim stays to the end of the scene, with the card.
+        expect(dim).toMatchObject({ blur: 0 });
+        expect('until' in dim).toBe(false);
         expect(dim.dim).toBeCloseTo(0.55, 5);
         // The box has faded out (0.35 s) before the stamp lands, and was held at least 1.6 s.
         expect(box.until).toBeCloseTo(dim.at - 0.4, 5);
@@ -343,7 +345,8 @@ describe('generateScene', () => {
         // The card holds the literal criterion text (and its id) over the browser.
         const labels = calls.filter(c => c[0] === 'label').map(c => (c[1] as { text: string }).text);
         expect(labels).toEqual(expect.arrayContaining([sc.name, crit.text]));
-        expect((calls.find(c => c[0] === 'exit' && (c[1] as { targets: string[] }).targets.includes('vc-card'))![1] as { at: number }).at).toBeCloseTo(dim.at + 1.9, 5);
+        // Nothing exits: the card stays to the end of the scene.
+        expect(calls.some(c => c[0] === 'exit' && (c[1] as { targets: string[] }).targets.includes('vc-card'))).toBe(false);
       }
     }
   });
@@ -361,6 +364,43 @@ describe('generateScene', () => {
     sc.build(s);
     const dim = calls.filter(c => c[0] === 'backstage').at(-1)![1] as { at: number };
     expect(dim.at).toBeCloseTo(14.6 + 0.3, 5);
+  });
+
+  test('the proof zoom stays until the verdict card, which is HUD; the camera goes back to 1x behind it', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, 'scene.js'), source);
+    const mod = await import(join(dir, 'scene.js')) as { default: (kit: unknown) => { scenes: Array<{ name: string, build: (s: unknown) => void }> } };
+    const sc = mod.default({ scene: (d: unknown) => d, clamp: (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)) }).scenes.find(x => x.name === 'ac1')!;
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const made: Record<string, Record<string, unknown>> = {};
+    const footage = { end: 12, backstages: [], sceneAt: (c: number) => c, toScene: (r: { x: number, y: number, w: number, h: number }) => ({ ...r, y: r.y + 300 }) };
+    const target: Record<string, unknown> = {
+      area: {},
+      style: { defaults: { nodePx: 40 } },
+      reg: { get: () => ({ x: 200, y: 300, w: 1000, h: 600 }) },
+      camera: { focus: (...a: unknown[]) => calls.push(['camera.focus', { a }]), reset: (...a: unknown[]) => calls.push(['camera.reset', { a }]) },
+    };
+    const s = new Proxy(target, {
+      get: (tg, k: string) => tg[k] ?? ((o: Record<string, unknown>) => {
+        calls.push([k, o]);
+        if (k === 'footage') { return footage; }
+        if (k === 'follow') { return { resets: [], focuses: [{ id: 'cam.focus-1', at: 8, dur: 0.6 }] }; }
+        made[(o.id as string | undefined) ?? k] = {};
+        return made[(o.id as string | undefined) ?? k];
+      }),
+    });
+    sc.build(s);
+    // follow does not reset after the last proof ...
+    expect(calls.find(c => c[0] === 'follow')![1]).toMatchObject({ finalReset: false });
+    // ... the card items are HUD (unscaled over the whole page, camera still zoomed) ...
+    for (const id of ['vc-card', 'vc-stamp', 'vc-id', 'vc-text']) { expect(made[id].hud).toBe(true); }
+    // ... and the camera keeps the proof framing as a plain framing until the card is up, then resets behind it.
+    const dim = calls.filter(c => c[0] === 'backstage').at(-1)![1] as { at: number };
+    const focus = calls.find(c => c[0] === 'camera.focus')![1] as { a: [unknown, number, number, { zoom: number }] };
+    const reset = calls.find(c => c[0] === 'camera.reset')![1] as { a: [number, number] };
+    expect(focus.a[1]).toBeCloseTo(dim.at - 0.03, 5);
+    expect(reset.a[0]).toBeCloseTo(dim.at + 0.1, 5);
+    expect(reset.a[0]).toBeGreaterThan(dim.at);
   });
 
   test('English uses English words', () => {

@@ -94,3 +94,48 @@ describe('proof hold', () => {
     expect(r2.at).toBeLessThan(te + 1.5);
   });
 });
+
+describe('camera moves between events on the same page, and holds on the last proof when asked', () => {
+  /** A clip with two clicks on one page (no nav between them) a long time apart, optionally with a nav in the middle, then a proof. */
+  function twoClicks(nav: boolean, finalReset?: boolean) {
+    const base = JSON.parse(readFileSync(join(DIR, 'ac1.clip.json'), 'utf8'));
+    const click = (t: number, x: number) => ({ type: 'step', do: 'click', t, end: t + 0.1, rect: { x, y: 300, w: 120, h: 40 }, point: { x: x + 60, y: 320 } });
+    const events = [click(1, 200), ...(nav ? [{ type: 'nav', t: 5, url: 'b.html' }] : []), click(9, 900), { type: 'proof', t: 12, rect: { x: 500, y: 400, w: 300, h: 60 }, label: 'p' }];
+    const meta = { ...base, clip: 'x', duration: 14, events };
+    const stub = makeStubCtx(0.55);
+    installRoughStub(stub.log);
+    const assets = createAssets({ clips: { x: meta } }, { fetch: async (u: string) => ({ ok: true, status: 200, blob: async () => u }), decode: async (u: string) => ({ u }) });
+    const made: any = {};
+    createEngine({ canvas: stub.canvas, style: hologram, spec: { title: 't', scenes: [kit.scene({ name: 'a', dur: 18, build: (s: any) => {
+      made.f = s.footage({ id: 'cam', clip: 'x', frame: 'browser', segments: [{ from: 0, to: 14 }], at: 0, area: AREA });
+      made.follow = s.follow({ footage: 'cam', zoom: 1.4, ...(finalReset === undefined ? {} : { finalReset }) });
+      made.s = s;
+    } })] }, assets } as any);
+    return made;
+  }
+
+  test('on the same page the camera goes from one focus to the next without a trip to 1x, however long the gap', () => {
+    const { follow, f } = twoClicks(false);
+    expect(follow.focuses.map((x: any) => x.event.type)).toEqual(['step', 'step', 'proof']);
+    const between = follow.resets.filter((r: any) => r.at > f.sceneAt(1) && r.at < f.sceneAt(9));
+    expect(between).toEqual([]);
+    // Only the one after the last event (the final reset) is left.
+    expect(follow.resets).toHaveLength(1);
+    expect(follow.resets[0].at).toBeGreaterThan(f.sceneAt(12));
+  });
+
+  test('a page change between two events still resets the camera', () => {
+    const { follow, f } = twoClicks(true);
+    const between = follow.resets.filter((r: any) => r.at > f.sceneAt(1) && r.at < f.sceneAt(9));
+    expect(between).toHaveLength(1);
+  });
+
+  test('finalReset: false keeps the camera on the last proof (no reset after it)', () => {
+    const held = twoClicks(false, false);
+    expect(held.follow.resets).toEqual([]);
+    const te = held.f.sceneAt(12);
+    expect(held.s.camera.at(te + 10).z).toBeGreaterThan(1.05);
+    const normal = twoClicks(false);
+    expect(normal.s.camera.at(te + 10).z).toBeCloseTo(1, 5);
+  });
+});
