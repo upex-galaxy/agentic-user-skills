@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { checkCoverage, checkFreshness, deliverable, demoCommand, DemoError, evidenceText, expectedRecordingHash, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, guardScene, loadClips, loadDemo, mergedFlow, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, sceneStaleness, validateDemo } from './demo.ts';
+import { checkCoverage, checkFreshness, deliverable, demoCommand, DemoError, evidenceText, expectedRecordingHash, exportedMp4, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, guardScene, loadClips, loadDemo, mergedFlow, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, sceneGeneratedFrom, sceneStaleness, sha256File, validateDemo } from './demo.ts';
 import { inspectPage } from './headless.ts';
 import { ensureBuilt, footageDir, resolveTarget } from './index.ts';
 import { loadFlow, recordCommand, recordingHash } from './record.ts';
@@ -521,12 +521,21 @@ describe('release demo end to end (real Chrome)', () => {
   }, 180_000);
 });
 
-describe('deliverable: one answer for deliver and receipt (real Chrome, after the end-to-end run above)', () => {
+describe('deliverable: one answer for deliver and receipt (real Chrome)', () => {
   const dir = exampleDir();
   const demo = loadDemo(dir);
-  const verdict = (verifier: string, pass: boolean, findings: unknown[] = []) => {
+  const verdicts = new Map<string, { pass: boolean, findings: unknown[] }>();
+  /** review/review.json as review writes it (hash of the exported MP4 when there is one, the scene's generation), then the verdicts after it. */
+  const freshReview = async (): Promise<void> => {
+    const mp4 = await exportedMp4(dir);
     mkdirSync(join(dir, 'review', 'verdicts'), { recursive: true });
-    writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, pass, findings }));
+    writeFileSync(join(dir, 'review', 'review.json'), JSON.stringify({ version: 1, mp4: existsSync(mp4) ? { file: mp4, sha256: sha256File(mp4) } : null, generatedFrom: sceneGeneratedFrom(dir) }));
+    for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
+  };
+  const setVerdict = (verifier: string, pass: boolean, findings: unknown[] = []) => { verdicts.set(verifier, { pass, findings }); };
+  const ago = (file: string, seconds: number) => {
+    const d = new Date(Date.now() - seconds * 1000);
+    utimesSync(file, d, d);
   };
 
   test('blocks without review/ or verdicts, passes with them, and reports states, minutes, commit and the gate', async () => {
@@ -542,15 +551,14 @@ describe('deliverable: one answer for deliver and receipt (real Chrome, after th
       expect(blocked.problems.some(p => p.includes('the gate has no verdict from coverage, craft, comprehension, truth'))).toBe(true);
       expect(blocked.criteria.map(r => r.minute)).toEqual([null, null, null]);
 
-      mkdirSync(join(dir, 'review'), { recursive: true });
-      writeFileSync(join(dir, 'review', 'review.json'), '{}');
-      for (const v of ['coverage', 'comprehension', 'truth']) { verdict(v, true); }
-      verdict('craft', true, [{ severity: 'minor', issue: 'the stamp is a little big' }]);
+      for (const v of ['coverage', 'comprehension', 'truth']) { setVerdict(v, true); }
+      setVerdict('craft', true, [{ severity: 'minor', issue: 'the stamp is a little big' }]);
+      await freshReview();
       const ok = await deliverable(dir);
       expect(ok.problems).toEqual([]);
       expect(ok.ok).toBe(true);
       expect(ok.state).toBe('Cumple');
-      expect(ok.gate).toMatchObject({ present: true, passed: true, missing: [], rounds: 1, open: ['minor: the stamp is a little big'] });
+      expect(ok.gate).toMatchObject({ present: true, passed: true, missing: [], stale: [], rounds: 1, open: ['minor: the stamp is a little big'] });
       expect(ok.commit).toBeNull();
       expect(ok.warnings).toContain('demo.json has no "commit": this video cannot serve as PR evidence');
       expect(ok.title).toBe(demo.title);
@@ -567,16 +575,18 @@ describe('deliverable: one answer for deliver and receipt (real Chrome, after th
       }
 
       // A gate that did not pass does not block delivery: the total says so.
-      verdict('craft', false, [{ severity: 'major', issue: 'the cursor misses the button' }]);
+      setVerdict('craft', false, [{ severity: 'major', issue: 'the cursor misses the button' }]);
+      await freshReview();
       const failed = await deliverable(dir);
       expect(failed.ok).toBe(true);
       expect(failed.state).toBe('No aprobado por la puerta');
       expect(failed.gate).toMatchObject({ passed: false, open: ['major: the cursor misses the button'] });
 
       // A hand-made scene is refused, or allowed and then every verdict says Revisar.
-      verdict('craft', true);
+      setVerdict('craft', true);
       const scene = readFileSync(join(dir, 'scene.js'), 'utf8');
       writeFileSync(join(dir, 'scene.js'), scene.replace(/^export const generatedFrom = .*$/m, ''));
+      await freshReview();
       const refused = await deliverable(dir);
       expect(refused.ok).toBe(false);
       expect(refused.problems[0]).toContain('scene.js has no generatedFrom');
@@ -586,18 +596,109 @@ describe('deliverable: one answer for deliver and receipt (real Chrome, after th
       expect(hand.state).toBe('Revisar');
       expect(hand.criteria.every(r => r.state === 'Revisar')).toBe(true);
       writeFileSync(join(dir, 'scene.js'), scene);
+      await freshReview();
 
       // A clip recorded again after the scene: the scene is older than it.
       const file = join(dir, 'footage', 'ac2', 'clip.json');
       const clip = JSON.parse(readFileSync(file, 'utf8')) as ClipMeta;
       writeFileSync(file, JSON.stringify({ ...clip, recordedAt: '2099-01-01T00:00:00.000Z' }));
-      expect((await deliverable(dir)).problems).toEqual([expect.stringContaining('scene.js is older than the clips of ac2')]);
+      expect((await deliverable(dir)).problems.some(p => p.includes('scene.js is older than the clips of ac2'))).toBe(true);
       writeFileSync(file, JSON.stringify(clip));
+      await freshReview();
+      expect((await deliverable(dir)).problems).toEqual([]);
     }
     finally { out.mockRestore(); err.mockRestore(); }
   }, 240_000);
 
-  test('a clip of another commit blocks delivery; the verdict of an allowed app error says Revisar', async () => {
+  test('B2: a review or a verdict made for an older video does not count', async () => {
+    const mp4 = await exportedMp4(dir);
+    const review = join(dir, 'review', 'review.json');
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const v of ['coverage', 'craft', 'comprehension', 'truth']) { setVerdict(v, true); }
+      await freshReview();
+      expect((await deliverable(dir)).ok).toBe(true);
+
+      // review/ older than scene.js, or than a clip.
+      ago(review, 600);
+      let d = await deliverable(dir);
+      expect(d.ok).toBe(false);
+      expect(d.problems.some(p => p.includes('review/ is older than scene.js') && p.includes('run review'))).toBe(true);
+      expect(d.problems.some(p => p.includes('review/ is older than the clips of ac1, ac2, ac3'))).toBe(true);
+      // ... and every verdict is then older than review.json's mtime once review is rewritten without them.
+      await freshReview();
+      ago(join(dir, 'review', 'verdicts', 'round-1-craft.json'), 600);
+      d = await deliverable(dir);
+      expect(d.ok).toBe(false);
+      expect(d.gate).toMatchObject({ present: false, passed: false, missing: ['craft'], stale: ['craft'] });
+      expect(d.problems.some(p => p.includes('the verdicts of craft are older than review/'))).toBe(true);
+      expect(d.state).toBe('No aprobado por la puerta');
+      await freshReview();
+
+      // An MP4 appears (or changes) after the review: the review was about another video.
+      writeFileSync(mp4, 'first export');
+      d = await deliverable(dir);
+      expect(d.ok).toBe(false);
+      expect(d.problems.some(p => p.includes('review/ was made for another video (the MP4 it reviewed was none'))).toBe(true);
+      await freshReview();
+      expect((await deliverable(dir)).ok).toBe(true);
+      writeFileSync(mp4, 'second export, different bytes');
+      d = await deliverable(dir);
+      expect(d.ok).toBe(false);
+      expect(d.problems.some(p => p.includes('review/ was made for another video (the MP4 it reviewed differs'))).toBe(true);
+
+      // The scene was generated again from other clips: the review names another generation.
+      writeFileSync(mp4, 'first export');
+      await freshReview();
+      writeFileSync(review, JSON.stringify({ version: 1, mp4: { sha256: sha256File(mp4) }, generatedFrom: { ac1: { flowHash: 'x', recordedAt: 'y' } } }));
+      for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
+      expect((await deliverable(dir)).problems).toEqual([expect.stringContaining('review/ was made for another generation of scene.js')]);
+      rmSync(mp4);
+      await freshReview();
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  }, 120_000);
+
+  test('B2, the reviewer case: an old review, a clip recorded again, demo and export again: deliver refuses until review and the gate run again', async () => {
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const mp4 = await exportedMp4(dir);
+      writeFileSync(mp4, 'export of the first video');
+      await freshReview();
+      expect((await deliverable(dir)).ok).toBe(true);
+      // The app changed: ac1 is recorded again, the scene regenerated, the MP4 exported again. review/ and its verdicts stay.
+      expect(await recordCommand([dir], { clip: 'ac1' })).toBe(0);
+      expect(await demoCommand([dir], {})).toBe(0);
+      const old = new Date(Date.now() - 5000);
+      utimesSync(mp4, old, old);
+      writeFileSync(mp4, 'export of the second video');
+      const d = await deliverable(dir);
+      expect(d.ok).toBe(false);
+      expect(d.problems.some(p => p.includes('review/ is older than'))).toBe(true);
+      expect(d.problems.some(p => p.includes('review/ was made for another video'))).toBe(true);
+      // review itself refuses an MP4 older than the scene or a clip, telling to export first.
+      const oldMp4 = new Date(Date.now() - 600_000);
+      utimesSync(mp4, oldMp4, oldMp4);
+      const { reviewDemo } = await import('./review.ts');
+      const refused = await reviewDemo(dir).then(() => '', (e: Error) => e.message);
+      expect(refused).toContain('is older than scene.js and the clips of ac1');
+      expect(refused).toContain('first');
+      // Export again, review again (it records the MP4's hash and the scene's generation), then the gate: deliverable.
+      writeFileSync(mp4, 'export of the second video, again');
+      await reviewDemo(dir);
+      const manifest = JSON.parse(readFileSync(join(dir, 'review', 'review.json'), 'utf8')) as { mp4: { sha256: string, bytes: number } | null, generatedFrom: unknown };
+      expect(manifest.mp4).toMatchObject({ sha256: sha256File(mp4), bytes: 'export of the second video, again'.length });
+      expect(manifest.generatedFrom).toEqual(sceneGeneratedFrom(dir));
+      expect((await deliverable(dir)).problems.some(p => p.includes('the gate has no verdict'))).toBe(true);
+      await freshReview();
+      expect((await deliverable(dir)).ok).toBe(true);
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  }, 240_000);
+
+  test('a clip of another commit blocks delivery', async () => {
     const raw = JSON.parse(readFileSync(join(dir, 'demo.json'), 'utf8')) as Record<string, unknown>;
     raw.commit = 'abcdef1234567';
     raw.repo = 'o/n';

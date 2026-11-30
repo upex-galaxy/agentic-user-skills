@@ -3,6 +3,7 @@ import type { AudioConfig } from './audio.ts';
 // flow per criterion; `explain record <dir>` records them all, `explain demo <dir>` checks the footage covers every
 // criterion and writes scene.js. Validation, coverage and scene generation are pure functions (tested without a browser).
 import type { Flow, RecordResult } from './record.ts';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { footageEnd, planSegments, sceneAtSegments } from '../engine/pieces/demo.js';
@@ -1132,6 +1133,75 @@ async function evidence(dir: string, demo: Demo, clips: Record<string, ClipMeta 
 // Deliverable
 // ---------------------------------------------------------------------------
 
+/** The sha256 (hex) of a file's bytes: what review.json records of the MP4 it reviewed. */
+export const sha256File = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+/** Where export writes the MP4 of this explainer folder (or --out). Loads cli/index.ts when called, as sceneTimings does. */
+export async function exportedMp4(dir: string, out?: string | true): Promise<string> {
+  const { resolveOut, resolveTarget } = await import('./index.ts');
+  return resolveOut(out, resolveTarget(dir));
+}
+
+const mtime = (file: string): number => statSync(file).mtimeMs;
+
+/** The clips whose clip.json is newer than ms. */
+function clipsNewerThan(dir: string, demo: Demo, ms: number): string[] {
+  return demo.criteria.filter((c) => {
+    const f = join(dir, 'footage', c.id, 'clip.json');
+    return existsSync(f) && mtime(f) > ms;
+  }).map(c => c.id);
+}
+
+/**
+ * An exported MP4 only shows the scene and the clips it was made from. Returns why this one is older than them (export
+ * again), or undefined when it is current or there is no MP4.
+ */
+export function mp4Staleness(dir: string, demo: Demo, mp4: string): string | undefined {
+  if (!existsSync(mp4)) { return undefined; }
+  const scene = join(dir, 'scene.js');
+  const reasons: string[] = [];
+  if (existsSync(scene) && mtime(scene) > mtime(mp4)) { reasons.push('scene.js'); }
+  const newer = clipsNewerThan(dir, demo, mtime(mp4));
+  if (newer.length > 0) { reasons.push(`the clips of ${newer.join(', ')}`); }
+  return reasons.length > 0 ? `the MP4 ${mp4} is older than ${reasons.join(' and ')}: run export ${dir} first` : undefined;
+}
+
+/** The generatedFrom constant of the folder's scene.js (which recording of each clip it was generated from), or null. */
+export function sceneGeneratedFrom(dir: string): unknown {
+  const scene = join(dir, 'scene.js');
+  if (!existsSync(scene)) { return null; }
+  const m = /^export const generatedFrom = (.*);$/m.exec(readFileSync(scene, 'utf8'));
+  if (!m) { return null; }
+  try { return JSON.parse(m[1]) as unknown; }
+  catch { return null; }
+}
+
+/**
+ * Is review/ still about the video that would be delivered? review.json records the sha256 of the exported MP4 it reviewed
+ * and the scene's generatedFrom. A review older than scene.js or a clip, made for another MP4 or for another generation of
+ * the scene is a review of an older video: its verdicts do not count. Returns one message per problem.
+ */
+export function reviewProblems(dir: string, demo: Demo, mp4: string): string[] {
+  const file = join(dir, 'review', 'review.json');
+  if (!existsSync(file)) { return []; }
+  const again = `run review ${dir} and the verifier gate again (references/verifiers.md)`;
+  let manifest: Record<string, unknown> = {};
+  try { manifest = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>; }
+  catch { return [`review/review.json cannot be read: ${again}`]; }
+  const problems: string[] = [];
+  const at = mtime(file);
+  const scene = join(dir, 'scene.js');
+  if (existsSync(scene) && mtime(scene) > at) { problems.push(`review/ is older than scene.js: ${again}`); }
+  const newer = clipsNewerThan(dir, demo, at);
+  if (newer.length > 0) { problems.push(`review/ is older than the clips of ${newer.join(', ')}: ${again}`); }
+  const reviewed = isObject(manifest.mp4) && typeof manifest.mp4.sha256 === 'string' ? manifest.mp4.sha256 : null;
+  const current = existsSync(mp4) ? sha256File(mp4) : null;
+  if (current !== reviewed) { problems.push(`review/ was made for another video (the MP4 it reviewed ${reviewed === null ? 'was none' : 'differs'} from ${current === null ? 'no MP4' : mp4}): ${again}`); }
+  const from = sceneGeneratedFrom(dir);
+  if (from !== null && JSON.stringify(manifest.generatedFrom ?? null) !== JSON.stringify(from)) { problems.push(`review/ was made for another generation of scene.js: ${again}`); }
+  return problems;
+}
+
 export interface GateVerdicts {
   /** Every required verifier has a verdict file in review/verdicts/. */
   present: boolean
@@ -1139,6 +1209,8 @@ export interface GateVerdicts {
   missing: string[]
   /** Every required verifier answered pass: true. */
   passed: boolean
+  /** Required verifiers whose verdict file is older than review/review.json: made for an older video, so it does not count. */
+  stale: string[]
   /** Highest round number found in the verdict file names (round-N), or null. */
   rounds: number | null
   /** Open findings as "severity: issue" (every finding of a failing verifier, the minor ones of a passing one). */
@@ -1170,11 +1242,12 @@ export interface Deliverable {
 const REQUIRED_VERIFIERS = ['coverage', 'craft', 'comprehension'];
 
 /** Read <dir>/review/verdicts/*.json (references/verifiers.md): one verdict object per file, the newest file per verifier counts. */
-export function readGate(dir: string, demo: Demo): GateVerdicts {
+export function readGate(dir: string, demo: Demo, since?: number): GateVerdicts {
   const folder = join(dir, 'review', 'verdicts');
   const required = [...REQUIRED_VERIFIERS, ...(demo.criteria.some(c => c.backstage) ? ['truth'] : [])];
   const latest = new Map<string, { pass: boolean, findings: Array<{ severity?: string, issue?: string }>, mtime: number }>();
   let rounds: number | null = null;
+  const stale = new Set<string>();
   if (existsSync(folder)) {
     for (const name of readdirSync(folder).filter(n => n.endsWith('.json')).sort()) {
       const file = join(folder, name);
@@ -1185,6 +1258,8 @@ export function readGate(dir: string, demo: Demo): GateVerdicts {
       const round = /round-?(\d+)/i.exec(name);
       if (round) { rounds = Math.max(rounds ?? 0, Number(round[1])); }
       const mtime = statSync(file).mtimeMs;
+      // A verdict written before the review it should judge is about an older video: it does not count.
+      if (since !== undefined && mtime < since) { stale.add(v.verifier); continue; }
       const prev = latest.get(v.verifier);
       if (prev === undefined || mtime >= prev.mtime) { latest.set(v.verifier, { pass: v.pass, findings: Array.isArray(v.findings) ? v.findings as Array<{ severity?: string, issue?: string }> : [], mtime }); }
     }
@@ -1196,7 +1271,7 @@ export function readGate(dir: string, demo: Demo): GateVerdicts {
       if (!v.pass || f.severity === 'minor') { open.push(`${f.severity ?? 'finding'}: ${f.issue ?? ''}`); }
     }
   }
-  return { present: missing.length === 0, missing, passed: missing.length === 0 && required.every(r => latest.get(r)?.pass === true), rounds, open };
+  return { present: missing.length === 0, missing, stale: [...stale].filter(v => !latest.has(v)).sort(), passed: missing.length === 0 && required.every(r => latest.get(r)?.pass === true), rounds, open };
 }
 
 /**
@@ -1206,7 +1281,7 @@ export function readGate(dir: string, demo: Demo): GateVerdicts {
  * Throws a DemoError for a demo.json or a folder that cannot be read at all; everything else is in problems.
  * It builds the page (headless Chrome) to read the scene times, and only when nothing else blocks.
  */
-export async function deliverable(dir: string, opts: { allowHandScene?: boolean, allowAppErrors?: boolean, flags?: Record<string, string | true> } = {}): Promise<Deliverable> {
+export async function deliverable(dir: string, opts: { allowHandScene?: boolean, allowAppErrors?: boolean, mp4?: string, flags?: Record<string, string | true> } = {}): Promise<Deliverable> {
   const root = resolve(dir);
   const demo = loadDemo(root);
   const clips = loadClips(root, demo);
@@ -1221,9 +1296,15 @@ export async function deliverable(dir: string, opts: { allowHandScene?: boolean,
   const handScene = hasScene && guard.ok && guard.handMade;
   if (handScene) { warnings.push('scene.js was written by hand: it is not generated from the clips, so every verdict says review'); }
   if (demo.commit === undefined) { warnings.push('demo.json has no "commit": this video cannot serve as PR evidence'); }
-  if (!existsSync(join(root, 'review', 'review.json'))) { problems.push(`no review/ in ${root}: run review ${root}, then the verifier gate (references/verifiers.md)`); }
-  const gate = readGate(root, demo);
-  if (!gate.present) { problems.push(`the gate has no verdict from ${gate.missing.join(', ')} in review/verdicts/: run the verifier gate (references/verifiers.md)`); }
+  const reviewFile = join(root, 'review', 'review.json');
+  if (!existsSync(reviewFile)) { problems.push(`no review/ in ${root}: run review ${root}, then the verifier gate (references/verifiers.md)`); }
+  else { problems.push(...reviewProblems(root, demo, opts.mp4 ?? await exportedMp4(root))); }
+  // A verdict older than review/review.json judged an older video: it does not count.
+  const gate = readGate(root, demo, existsSync(reviewFile) ? mtime(reviewFile) : undefined);
+  if (!gate.present) {
+    const old = gate.stale.length > 0 ? ` (the verdicts of ${gate.stale.join(', ')} are older than review/, so they judged an older video)` : '';
+    problems.push(`the gate has no verdict from ${gate.missing.join(', ')} in review/verdicts/${old}: run the verifier gate (references/verifiers.md)`);
+  }
   const times = problems.length === 0 ? await sceneTimings(root) : [];
   const criteria = criteriaRows(demo, clips, times, problems.length === 0 ? demoPlans(root, demo, clips, opts.flags ?? {}) : {}, { handScene });
   const stamps = demo.criteria.map(c => clips[c.id]?.recordedAt).filter((s): s is string => typeof s === 'string').sort();

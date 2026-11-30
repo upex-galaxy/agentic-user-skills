@@ -3,9 +3,9 @@
 // and a summary of the recorded clips. The plan (which frames, which times) is a pure function, tested without a browser.
 import type { ClipEvent, ClipMeta, Demo, RawSeg } from './demo.ts';
 import type { SceneInfo, VoiceBeat } from './headless.ts';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { checkFreshness, DemoError, demoPlans, DemoUsageError, FOOTAGE_AT, footagePlan, loadClips, loadDemo, planSceneAt, sceneStaleness } from './demo.ts';
+import { checkFreshness, DemoError, demoPlans, DemoUsageError, exportedMp4, FOOTAGE_AT, footagePlan, loadClips, loadDemo, mp4Staleness, planSceneAt, sceneGeneratedFrom, sceneStaleness, sha256File } from './demo.ts';
 import { sheet, stillFile, stills, stillsFromMp4 } from './export.ts';
 import { inspectPage } from './headless.ts';
 
@@ -173,7 +173,7 @@ async function sheetFromMp4Scene(mp4: string, out: string, scene: { start: numbe
 export interface ReviewResult { dir: string, frames: number, sheets: number, seconds: number }
 
 /** Write <dir>/review/ (replacing an older one). `mp4`: cut every frame and sheet from that file with ffmpeg instead of rendering it in the page. */
-export async function reviewDemo(dir: string, opts: { mp4?: string, allowHandScene?: boolean } = {}): Promise<ReviewResult> {
+export async function reviewDemo(dir: string, opts: { mp4?: string, out?: string, allowHandScene?: boolean } = {}): Promise<ReviewResult> {
   const started = performance.now();
   const demo = loadDemo(dir);
   const clips = loadClips(dir, demo);
@@ -185,6 +185,10 @@ export async function reviewDemo(dir: string, opts: { mp4?: string, allowHandSce
   const outdated = sceneStaleness(dir, { allowHandScene: opts.allowHandScene === true });
   if (outdated !== undefined) { throw new DemoError(outdated); }
   if (!existsSync(join(dir, 'scene.js'))) { throw new DemoError(`no scene.js in ${dir}; run: explain demo <dir>`); }
+  // The exported MP4 (when there is one) is what the gate will have reviewed: it must be as new as the scene and the clips.
+  const exported = opts.mp4 ?? await exportedMp4(dir, opts.out);
+  const outdatedMp4 = mp4Staleness(dir, demo, exported);
+  if (outdatedMp4 !== undefined) { throw new DemoError(outdatedMp4); }
   if (opts.mp4 !== undefined) {
     if (!Bun.which('ffmpeg')) { throw new DemoUsageError('--from-mp4 needs ffmpeg on PATH'); }
     if (!existsSync(opts.mp4)) { throw new DemoUsageError(`no MP4 at ${opts.mp4}: run export first (or pass its --out)`); }
@@ -223,6 +227,10 @@ export async function reviewDemo(dir: string, opts: { mp4?: string, allowHandSce
   const manifest = {
     version: 1,
     title: demo.title,
+    // Which video this review is about: the exported MP4's hash (null when none was exported yet) and the scene's generation.
+    // deliverable refuses verdicts that are older than this file or made for another MP4.
+    mp4: existsSync(exported) ? { file: exported, sha256: sha256File(exported), bytes: statSync(exported).size } : null,
+    generatedFrom: sceneGeneratedFrom(dir),
     source: opts.mp4 === undefined ? 'page' : 'mp4',
     duration: info.duration,
     scenes: info.scenes.map(s => ({ name: s.name, start: r2(s.start), dur: r2(s.dur) })),
@@ -252,7 +260,7 @@ export async function reviewCommand(positional: string[], flags: Record<string, 
       const target = resolveTarget(dir);
       mp4 = resolveOut(flags.out, target, await ensureBuilt(target, undefined));
     }
-    const r = await reviewDemo(dir, { mp4, allowHandScene: flags['allow-hand-scene'] === true });
+    const r = await reviewDemo(dir, { mp4, out: typeof flags.out === 'string' ? flags.out : undefined, allowHandScene: flags['allow-hand-scene'] === true });
     console.error(`${r.sheets} sheets and ${r.frames} frames in ${r.seconds.toFixed(1)} s`);
     console.log(r.dir);
     return 0;
