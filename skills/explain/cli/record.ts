@@ -521,28 +521,59 @@ async function connectToPage(profile: string, exited: Promise<number>, stderrTai
   return CdpClient.connect(wsUrl);
 }
 
-/** Every scalar inside parsed JSON: strings, and numbers of 3 or more digits. A string that is JSON itself is searched too. */
+/** Every string inside parsed JSON. A string that is JSON itself is searched too (numbers are read from its text). */
 export function addJsonLeaves(v: unknown, add: (s: string) => void): void {
   if (typeof v === 'string') {
     add(v);
-    if (/^\s*[{[]/.test(v)) {
-      try { addJsonLeaves(JSON.parse(v) as unknown, add); }
-      catch {}
-    }
+    if (/^\s*[{[]/.test(v)) { addJsonText(v, add); }
   }
-  else if (typeof v === 'number') { if (/\d{3,}/.test(String(v))) { add(String(v)); } }
   else if (Array.isArray(v)) { for (const x of v) { addJsonLeaves(x, add); } }
   else if (v && typeof v === 'object') { for (const x of Object.values(v)) { addJsonLeaves(x, add); } }
 }
 
+const JSON_NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/iy;
+
+/**
+ * Every scalar of a JSON text: its strings, and its numbers of 3 or more digits taken from the text itself, so an
+ * integer above 2^53 keeps its original digits (a parse into a JS number would round them). Not JSON: nothing is added.
+ */
+export function addJsonText(text: string, add: (s: string) => void): void {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); }
+  catch { return; }
+  addJsonLeaves(parsed, add);
+  for (let i = 0; i < text.length;) {
+    const ch = text[i];
+    if (ch === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i += text[i] === '\\' ? 2 : 1) { ; }
+      i++;
+    }
+    else if (ch === '-' || (ch >= '0' && ch <= '9')) {
+      JSON_NUMBER.lastIndex = i;
+      const m = JSON_NUMBER.exec(text);
+      if (!m) { i++; continue; }
+      if (/\d{3,}/.test(m[0])) {
+        add(m[0]);
+        if (m[0].startsWith('-')) { add(m[0].slice(1)); }
+      }
+      i += m[0].length;
+    }
+    else { i++; }
+  }
+}
+
 /**
  * A URL inside free text loses its ?query and #fragment (up to the next whitespace or double quote): a redirect URL
- * can carry a code or a token, and the token may hold ) ' or [. Schemes http(s), ws(s) and file in any case, and a
- * relative path with a query (/callback?code=...) too.
+ * can carry a code or a token, and the token may hold ) ' or [. Schemes http(s), ws(s), ftp(s), file and
+ * chrome-extension in any case; a relative path with a query (/callback?code=... or page?code=...); a data: URL after
+ * its media type; a ;jsessionid= path parameter.
  */
 export const stripUrlQueries = (text: string): string => text
-  .replace(/\b(?:https?|wss?|file):\/\/[^\s"]*/gi, m => m.replace(/[?#][\s\S]*$/, ''))
-  .replace(/(^|[\s"'(=[,])(\.{0,2}\/[\w.~%+@-]*(?:\/[\w.~%+@-]*)*)[?#][^\s"]*/g, '$1$2');
+  .replace(/;jsessionid=[^\s"?#;]*/gi, '')
+  .replace(/\bdata:[^\s"]*/gi, m => /^data:[\w.+-]+\/[\w.+-]+/i.exec(m)?.[0] ?? 'data:')
+  .replace(/\b(?:https?|wss?|ftps?|file|chrome-extension):\/\/[^\s"]*/gi, m => m.replace(/[?#][\s\S]*$/, ''))
+  .replace(/(^|[\s"'(=[,])(\.{0,2}\/[\w.~%+@-]*(?:\/[\w.~%+@-]*)*)[?#][^\s"]*/g, '$1$2')
+  .replace(/(^|[\s"'(=[,])([\w.~%+@-]+(?:\/[\w.~%+@-]+)*)\?[^\s"]+/g, '$1$2');
 
 const visibleSecretMessage = (what: string) => `${what} would be typed into a field that is not type=password, so the value would be visible in the video. Type it into a password field, or set "visibleSecret": true on the step to accept that`;
 
@@ -656,13 +687,16 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       // A page often shows the decoded form of a cookie value.
       try { addSecret(decodeURIComponent(String(ck.value))); }
       catch {}
+      // A cookie often holds JSON (raw or URL-encoded): walk it like a localStorage value.
+      addJsonText(String(ck.value), addSecret);
+      try { addJsonText(decodeURIComponent(String(ck.value)), addSecret); }
+      catch {}
     }
     for (const o of storage.origins ?? []) {
       for (const kv of o.localStorage ?? []) {
         addSecret(kv.value);
         // A page often logs one field of a stored JSON object, not the whole value.
-        try { addJsonLeaves(JSON.parse(kv.value) as unknown, addSecret); }
-        catch {}
+        addJsonText(String(kv.value), addSecret);
       }
     }
   }

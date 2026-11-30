@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, recordingHash, resolveUrl, stripUrlQueries } from './record.ts';
+import { addJsonText, describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, recordingHash, resolveUrl, stripUrlQueries } from './record.ts';
 
 const EXAMPLE = join(import.meta.dir, '..', 'examples', 'release-demo');
 const APP = join(EXAMPLE, 'app');
@@ -625,4 +625,69 @@ describe('delivery fixes', () => {
     expect(texts.some(x => x.includes('/boom-worker'))).toBe(true);
     expect(texts.some(x => x.includes('/boom-frame.png'))).toBe(true);
   }, 60_000);
+});
+
+describe('review 3 fixes', () => {
+  test('S7: addJsonText reads numbers from the text, so a big integer keeps its digits', () => {
+    const got = new Set<string>();
+    addJsonText('{"a":9007199254740993123,"b":-12345,"c":1234.5678,"d":12,"e":["x-str",{"f":"{\\"g\\":98765432109876543210}"}],"h":1e300}', s => got.add(s));
+    for (const want of ['9007199254740993123', '-12345', '12345', '1234.5678', 'x-str', '98765432109876543210', '1e300']) { expect(got.has(want)).toBe(true); }
+    expect(got.has('12')).toBe(false);
+    expect(got.has('9007199254740993000')).toBe(false);
+    const none = new Set<string>();
+    addJsonText('not json 123456', s => none.add(s));
+    expect(none.size).toBe(0);
+  });
+
+  test('S7: JSON in a cookie value (raw or URL-encoded) and a big integer in localStorage are masked', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/page.html') { return new Response('missing', { status: 404 }); }
+        const html = `<!doctype html><title>t</title><script>
+          var raw = decodeURIComponent(document.cookie.split('=')[1]);
+          console.error('mail=' + raw.match(/"mail":"([^"]+)"/)[1] + ' id=' + raw.match(/"id":(\\d+)/)[1]);
+          console.error('big=' + localStorage.getItem('prefs').match(/"big":(\\d+)/)[1]);
+          console.error('raw=' + document.cookie.match(/raw=\\{"k":"([^"]+)"/)[1]);
+        </script>`;
+        return new Response(html, { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    const port = server.port;
+    const flowDir = temp();
+    const dir = temp();
+    try {
+      const cookieJson = `{"user":{"mail":"cookie-${SENTINEL}@x.com"},"id":12345678901234567890}`;
+      writeFileSync(join(flowDir, 'state.json'), JSON.stringify({
+        cookies: [
+          { name: 'sid', value: encodeURIComponent(cookieJson), domain: '127.0.0.1', path: '/' },
+          // A raw JSON value with a stray % cannot be URL-decoded: only the raw walk finds its leaf.
+          { name: 'raw', value: `{"k":"rawleaf-${SENTINEL}","p":"100%"}`, domain: '127.0.0.1', path: '/' },
+        ],
+        origins: [{ origin: `http://127.0.0.1:${port}`, localStorage: [{ name: 'prefs', value: '{"big":9007199254740993123}' }] }],
+      }));
+      const flow = parseFlow({ storage: 'state.json', steps: [{ do: 'goto', url: 'page.html' }, { do: 'pause', ms: 300 }] });
+      await recordClip({ dir, clip: 'c', flow, flowDir, url: `http://127.0.0.1:${port}/` });
+    }
+    finally { void server.stop(true); }
+    const text = readFileSync(join(dir, 'footage', 'c', 'clip.json'), 'utf8');
+    for (const leak of [SENTINEL, '12345678901234567890', '9007199254740993123']) { expect(text).not.toContain(leak); }
+    const ev: CdpParams[] = JSON.parse(text).events;
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('mail='))!.text).toBe('mail=•••••• id=••••••');
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('big='))!.text).toBe('big=••••••');
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('raw='))!.text).toBe('raw=••••••');
+  }, 60_000);
+
+  test('nit: stripUrlQueries covers ftp, chrome-extension, data:, relative paths without a slash and path parameters', () => {
+    expect(stripUrlQueries('get ftp://h/f?x=1 and FTPS://h/g#y')).toBe('get ftp://h/f and FTPS://h/g');
+    expect(stripUrlQueries('at chrome-extension://abcdef/page.html?token=zz#a end')).toBe('at chrome-extension://abcdef/page.html end');
+    expect(stripUrlQueries('img data:image/png;base64,iVBORw0KGgo= done')).toBe('img data:image/png done');
+    expect(stripUrlQueries('x data:,secretvalue y')).toBe('x data: y');
+    expect(stripUrlQueries('GET page?code=1 and dir/sub/page?code=2 end')).toBe('GET page and dir/sub/page end');
+    expect(stripUrlQueries('"url":"next?state=zz"')).toBe('"url":"next"');
+    expect(stripUrlQueries('https://h/p;jsessionid=ABC123?x=1')).toBe('https://h/p');
+    expect(stripUrlQueries('go /p;jsessionid=ABC123 now')).toBe('go /p now');
+    // Ordinary text is left alone.
+    expect(stripUrlQueries('what? c# and data: foo and ok?')).toBe('what? c# and data: foo and ok?');
+  });
 });
