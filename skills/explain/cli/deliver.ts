@@ -5,10 +5,10 @@ import type { Deliverable } from './demo.ts';
 // request carries). Publishing is not done here: the agent or the person does it with the destination's tool, then
 // `receipt <dir> --url ...` fills the receipt in. Nothing is ever deleted.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { exportVideo } from './export.ts';
-import { pageScenes } from './headless.ts';
+import { inspectPage } from './headless.ts';
 
 export class DeliverError extends Error {}
 /** Exit code 2: the command line is wrong. */
@@ -22,6 +22,8 @@ export type TotalState = CriterionState | 'No aprobado por la puerta';
 /** Largest file a claude.ai Artifact page carries, with a margin under the 15 MB limit. */
 export const ARTIFACT_MAX_BYTES = 14 * 1024 * 1024;
 const MB = 1024 * 1024;
+/** A path as a shell word: left alone when it is plain, else in single quotes. */
+export const shq = (p: string) => /^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, '\'\\\'\'')}'`;
 const AUDIO_BITRATE = 160e3; // what the exporter's audio track takes (cli/export.ts)
 
 export interface DeliveryCriterion {
@@ -50,7 +52,8 @@ export interface DeliveryState {
   gate: Gate
 }
 
-export interface Gate { passed: boolean, rounds: number, open: string[] }
+/** `rounds` is the count review recorded (round-N in the verdict names), or null when it recorded none. */
+export interface Gate { passed: boolean, rounds: number | null, open: string[] }
 
 export interface Receipt {
   kind: 'explain-release-demo'
@@ -82,15 +85,27 @@ export function totalState(criteria: DeliveryCriterion[], gate: Gate): TotalStat
   return criteria.length > 0 && criteria.every(c => c.state === 'Cumple') ? 'Cumple' : 'Revisar';
 }
 
-/** A receipt is evidence for one commit: it is current only when the pull request's head is that commit. */
+/**
+ * A receipt is evidence for one commit: it is current only when the pull request's head is that commit. demo.json takes a
+ * 7 to 40 character sha, so two shas match when one starts with the other (each at least 7 hex characters).
+ */
 export function receiptIsCurrent(receipt: Pick<Receipt, 'commit'>, headSha: string): boolean {
-  return receipt.commit !== null && receipt.commit.sha.toLowerCase() === headSha.trim().toLowerCase();
+  if (receipt.commit === null) { return false; }
+  const a = receipt.commit.sha.trim().toLowerCase();
+  const b = headSha.trim().toLowerCase();
+  return /^[0-9a-f]{7,40}$/.test(a) && /^[0-9a-f]{7,40}$/.test(b) && (a.startsWith(b) || b.startsWith(a));
 }
 
 /** The most bytes a destination takes; Infinity for the ones without a limit. */
 export function budgetBytes(to: Destination, maxMb?: number): number {
   if (maxMb !== undefined) { return Math.round(maxMb * MB); }
   return to === 'artifact' ? ARTIFACT_MAX_BYTES : Number.POSITIVE_INFINITY;
+}
+
+/** The message for a video over its budget; the budget is shown with the decimals a small --max-mb needs. */
+export function overBudget(bytes: number, budget: number, where: string): string {
+  const mb = (n: number) => n >= 10 * MB ? (n / MB).toFixed(0) : (n / MB).toFixed(n >= MB ? 1 : 3);
+  return `the video is ${(bytes / MB).toFixed(1)} MB ${where}, over the ${mb(budget)} MB this destination takes: publish it with Loom (--to loom) or as a local file`;
 }
 
 export interface Rendition { height: 1080 | 720, bytes: number, fits: boolean }
@@ -104,7 +119,7 @@ export async function chooseRendition(budget: number, encode: (height: 1080 | 72
   if (first <= budget) { return { height: 1080, bytes: first, warning: null }; }
   const second = await encode(720);
   if (second <= budget) { return { height: 720, bytes: second, warning: null }; };
-  return { height: 720, bytes: second, warning: `the video is ${(second / MB).toFixed(1)} MB at 720p, over the ${(budget / MB).toFixed(0)} MB this destination takes: publish it with Loom (--to loom) or as a local file` };
+  return { height: 720, bytes: second, warning: overBudget(second, budget, 'at 720p') };
 }
 
 /** The bitrate (bits per second) that makes a video of `seconds` fit `budget` bytes, with a 8 % margin for the container and the audio. */
@@ -118,25 +133,29 @@ const MARK_CLOSE = '<!-- /explain:release-demo -->';
 const BLOCK = /<!-- explain:release-demo v1 sha=[^\s>]* -->[\s\S]*?<!-- \/explain:release-demo -->/;
 
 const WORDS = {
-  es: { title: 'Video de evidencia (release demo)', pending: '(sin publicar)', state: 'estado', commit: 'commit', noCommit: 'sin commit: no sirve como evidencia de un PR', notShared: 'Aún no está compartido: la persona debe compartirlo antes de abrirlo.', crit: 'Criterio', minute: 'Minuto', st: 'Estado', preview: 'Preview', recorded: 'Grabado', delivered: 'Entregado', gate: 'Puerta', gateOk: 'aprobado', gateNo: 'no aprobado', rounds: 'rondas', open: 'Hallazgos abiertos', none: 'ninguno', warnings: 'Avisos de la grabación', chapters: 'Capítulos', literal: 'Texto literal', from: 'a' },
-  en: { title: 'Evidence video (release demo)', pending: '(not published yet)', state: 'state', commit: 'commit', noCommit: 'no commit: not valid as evidence for a PR', notShared: 'Not shared yet: the person must share it before it can be opened.', crit: 'Criterion', minute: 'Minute', st: 'State', preview: 'Preview', recorded: 'Recorded', delivered: 'Delivered', gate: 'Gate', gateOk: 'passed', gateNo: 'not approved', rounds: 'rounds', open: 'Open findings', none: 'none', warnings: 'Recording warnings', chapters: 'Chapters', literal: 'Literal text', from: 'to' },
+  es: { title: 'Video de evidencia (release demo)', pending: '(sin publicar)', state: 'estado', commit: 'commit', noCommit: 'sin commit: no sirve como evidencia de un PR', notShared: 'enlace sin compartir: falta que la persona lo comparta y confirme que lo pueden abrir (receipt --shared)', crit: 'Criterio', minute: 'Minuto', st: 'Estado', preview: 'Preview', recorded: 'Grabado', delivered: 'Entregado', gate: 'Puerta', gateOk: 'aprobado', gateNo: 'no aprobado', rounds: 'rondas', open: 'Hallazgos abiertos', none: 'ninguno', warnings: 'Avisos de la grabación', chapters: 'Capítulos', literal: 'Texto literal', from: 'a' },
+  en: { title: 'Evidence video (release demo)', pending: '(not published yet)', state: 'state', commit: 'commit', noCommit: 'no commit: not valid as evidence for a PR', notShared: 'link not shared yet: the person must share it and confirm the reviewers can open it (receipt --shared)', crit: 'Criterion', minute: 'Minute', st: 'State', preview: 'Preview', recorded: 'Recorded', delivered: 'Delivered', gate: 'Gate', gateOk: 'passed', gateNo: 'not approved', rounds: 'rounds', open: 'Open findings', none: 'none', warnings: 'Recording warnings', chapters: 'Chapters', literal: 'Literal text', from: 'to' },
 } as const;
 const stateWord = (s: string, lang: 'es' | 'en') => lang === 'es' ? s : s === 'Cumple' ? 'Meets' : s === 'Revisar' ? 'Review' : 'Not approved by the gate';
-const cell = (s: string) => s.replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+/** Text that goes into delivery.md or the page: one line, no table pipe, and no HTML comment marker (it would break the PR block). */
+const neutral = (s: string) => s.replace(/<!--/g, '&lt;!--').replace(/-->/g, '--&gt;');
+const cell = (s: string) => neutral(s.replace(/\|/g, '/').replace(/\s+/g, ' ').trim());
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 const day = (iso: string | null) => (iso ?? '').slice(0, 10);
 
 /** delivery.md: the block a pull request carries, between stable markers. */
 export function deliveryBlock(r: Receipt): string {
   const w = WORDS[r.lang];
-  const sha = r.commit?.sha ?? 'none';
+  const sha = cell(r.commit?.sha ?? 'none').replace(/\s/g, '');
+  // The URL stays out of the block until the person confirms it opens for the reviewers (shared), for every destination.
+  const link = r.url !== null && r.shared ? cell(r.url) : r.url === null ? w.pending : w.notShared;
   return [
     MARK_OPEN(sha),
-    `**${w.title}:** ${r.url ?? w.pending} · ${w.state}: ${stateWord(r.state, r.lang)} · ${r.commit ? `${w.commit} ${r.commit.sha.slice(0, 7)}` : w.noCommit} · ${day(r.deliveredAt ?? r.recordedAt?.to ?? null)}`,
-    ...(r.url && !r.shared && r.destination === 'artifact' ? ['', w.notShared] : []),
+    `**${w.title}:** ${link} · ${w.state}: ${stateWord(r.state, r.lang)} · ${r.commit ? `${w.commit} ${cell(r.commit.sha.slice(0, 7))}` : w.noCommit} · ${day(r.deliveredAt ?? r.recordedAt?.to ?? null)}`,
     '',
     `| ${w.crit} | ${w.minute} | ${w.st} |`,
     '| --- | --- | --- |',
-    ...r.criteria.map(c => `| ${c.id} ${cell(c.text)} | ${c.minute ?? '-'} | ${stateWord(c.state, r.lang)} |`),
+    ...r.criteria.map(c => `| ${cell(c.id)} ${cell(c.text)} | ${c.minute ?? '-'} | ${stateWord(c.state, r.lang)} |`),
     MARK_CLOSE,
     '',
   ].join('\n');
@@ -212,13 +231,13 @@ export function deliveryPage(r: Receipt): string {
     '<video id="v" controls preload="metadata" src="video.mp4"></video>',
     `<section><h2>${w.chapters}</h2><ol>`,
     ...r.criteria.map(c => c.t === null
-      ? `<li>${esc(c.id)}: ${esc(cell(c.text))}</li>`
-      : `<li><a href="#v" data-t="${c.t}">${clock(c.minute)} · ${esc(c.id)}: ${esc(cell(c.text))}</a></li>`),
+      ? `<li>${esc(c.id)}: ${esc(oneLine(c.text))}</li>`
+      : `<li><a href="#v" data-t="${c.t}">${clock(c.minute)} · ${esc(c.id)}: ${esc(oneLine(c.text))}</a></li>`),
     '</ol></section>',
     `<section><h2>${w.crit}</h2><div class="scroll"><table><thead><tr><th>ID</th><th>${w.literal}</th><th>${w.minute}</th><th>${w.st}</th></tr></thead><tbody>`,
     ...r.criteria.map(c => `<tr><td>${esc(c.id)}</td><td>${esc(c.text)}</td><td class="num">${clock(c.minute)}</td><td class="state ${c.state === 'Cumple' ? 'ok' : 'warn'}">${esc(stateWord(c.state, r.lang))}</td></tr>`),
     '</tbody></table></div></section>',
-    `<section><h2>${w.gate}</h2><p class="meta">${r.gate.passed ? w.gateOk : w.gateNo} · ${w.rounds}: ${r.gate.rounds}</p>`,
+    `<section><h2>${w.gate}</h2><p class="meta">${r.gate.passed ? w.gateOk : w.gateNo} · ${r.gate.rounds === null ? '' : ` · ${w.rounds}: ${r.gate.rounds}`}</p>`,
     ...(open > 0 ? [`<details><summary>${w.open}: ${open}</summary><ul>`, ...r.gate.open.map(o => `<li>${esc(o)}</li>`), '</ul></details>'] : [`<p class="meta">${w.open}: ${w.none}</p>`]),
     '</section>',
     ...(r.warnings.length > 0 ? [`<section><h2>${w.warnings}</h2><ul>`, ...r.warnings.map(o => `<li>${esc(o)}</li>`), '</ul></section>'] : []),
@@ -266,22 +285,23 @@ async function mediaSeconds(ffmpeg: string | null, file: string): Promise<number
 }
 
 /**
- * Without ffmpeg: render the page again with WebCodecs at the bitrate the budget allows (1080p only: the exporter
- * writes 1920x1080). One retry at 75 % of the bitrate when the first file is over the budget.
+ * Without ffmpeg: render the page again with WebCodecs at the bitrate the budget allows. The exporter writes 1920x1080
+ * only, so there is no 720p here: the bitrate steps down (100 %, 75 %, then 50 % of the first) until the file fits.
+ * The frame rate and the preset are the folder's own (the page's fps, explain.json through ensureBuilt).
  */
 async function reexport(dir: string, out: string, budget: number): Promise<{ bytes: number, seconds: number, warning: string | null }> {
   const { ensureBuilt, footageDir, resolveTarget } = await import('./index.ts');
   const target = resolveTarget(dir);
   const build = await ensureBuilt(target, undefined);
   const html = readFileSync(build.index, 'utf8');
-  const { duration } = await pageScenes(html, footageDir(target));
-  let bitrate = bitrateFor(budget, duration);
-  let res = await exportVideo({ html, out, duration, fps: 30, bitrate, assetsDir: footageDir(target) });
-  if (res.bytes > budget) {
-    bitrate = Math.max(150e3, Math.floor(bitrate * 0.75));
-    res = await exportVideo({ html, out, duration, fps: 30, bitrate, assetsDir: footageDir(target) });
+  const { duration, fps } = await inspectPage(html, 120_000, undefined, { info: true, assetsDir: footageDir(target) });
+  const first = bitrateFor(budget, duration);
+  let res = { bytes: Number.POSITIVE_INFINITY };
+  for (const factor of [1, 0.75, 0.5]) {
+    res = await exportVideo({ html, out, duration, fps, bitrate: Math.max(100e3, Math.floor(first * factor)), assetsDir: footageDir(target) });
+    if (res.bytes <= budget) { break; }
   }
-  const warning = res.bytes > budget ? `the video is ${(res.bytes / MB).toFixed(1)} MB, over the ${(budget / MB).toFixed(0)} MB this destination takes (re-rendered without ffmpeg): install ffmpeg, or publish it with Loom (--to loom)` : null;
+  const warning = res.bytes > budget ? overBudget(res.bytes, budget, 'at 1080p (re-rendered without ffmpeg; install ffmpeg for a 720p try)') : null;
   return { bytes: res.bytes, seconds: duration, warning };
 }
 
@@ -316,7 +336,7 @@ export function toDeliveryState(r: Deliverable): DeliveryState {
     recordedAt: r.recordedAt,
     criteria: r.criteria.map(c => ({ id: c.id, text: c.text, state: c.review ? 'Revisar' : 'Cumple', minute: c.minute, t: c.t })),
     warnings: r.warnings,
-    gate: { passed: r.gate.passed, rounds: r.gate.rounds ?? (r.gate.present ? 1 : 0), open: r.gate.open },
+    gate: { passed: r.gate.passed, rounds: r.gate.rounds, open: r.gate.open },
   };
 }
 
@@ -327,7 +347,7 @@ async function defaultInspect(dir: string, flags: Record<string, string | true> 
 
 /** Problems with the MP4: missing, or older than scene.js or any clip (so it shows an older recording). */
 export function mp4Problems(dir: string, mp4: string): string[] {
-  if (!existsSync(mp4)) { return [`no MP4 at ${mp4}: run: explain export ${dir}`]; }
+  if (!existsSync(mp4)) { return [`no MP4 at ${mp4}: run: explain export ${shq(dir)}`]; }
   const when = statSync(mp4).mtimeMs;
   const sources = [join(dir, 'scene.js')];
   const footage = join(dir, 'footage');
@@ -338,7 +358,7 @@ export function mp4Problems(dir: string, mp4: string): string[] {
     }
   }
   const newer = sources.filter(f => existsSync(f) && statSync(f).mtimeMs > when).map(f => relative(dir, f));
-  return newer.length > 0 ? [`the MP4 is older than ${newer.join(', ')}: run: explain export ${dir}`] : [];
+  return newer.length > 0 ? [`the MP4 is older than ${newer.join(', ')}: run: explain export ${shq(dir)}`] : [];
 }
 
 function dirBytes(dir: string): number {
@@ -349,27 +369,28 @@ function dirBytes(dir: string): number {
 /** What to do next, per destination. */
 export function nextSteps(to: Destination, dir: string, bytes: number, diskBytes: number): string[] {
   const d = join(dir, 'delivery');
-  const receipt = (extra: string) => `then record it: explain receipt ${dir} --url <url> --to ${to}${extra}`;
+  const receipt = (extra: string) => `then record it: explain receipt ${shq(dir)} --url <url> --to ${to}${extra}`;
+  const shared = ' (add --shared only when the person confirms the reviewers can open the link: until then the PR block leaves the URL out)';
   switch (to) {
     case 'artifact':
       return [
-        `The Artifact tool reads only from the working directory or the session scratchpad: copy ${join(d, 'index.html')} and ${join(d, 'video.mp4')} into a folder there, then publish with file_path <that folder>/index.html, files [{ path: "video.mp4" }], root <that folder>. Comments need no capability: the viewer offers them.`,
+        `The Artifact tool reads only from the working directory or the session scratchpad: copy ${shq(join(d, 'index.html'))} and ${shq(join(d, 'video.mp4'))} into a folder there, then publish with file_path <that folder>/index.html, files [{ path: "video.mp4" }], root <that folder>. Comments need no capability: the viewer offers them.`,
         'A new artifact is private and you cannot share it: tell the person to share it from Share, and wait for their "done".',
         receipt(' --shared'),
       ];
     case 'loom':
       return [
         'Ask the person which visibility the video gets (the workspace default may be public) before you upload.',
-        `With the Rovo Loom connector: createLoomObjectUpload (size ${bytes} bytes), upload the file ${join(d, 'video.mp4')} with curl from the shell (the bytes never pass through the model), then publishLoomObject.`,
-        receipt(' --visibility "<what the person chose>"'),
+        `With the Rovo Loom connector: createLoomObjectUpload (size ${bytes} bytes), upload the file ${shq(join(d, 'video.mp4'))} with curl from the shell (the bytes never pass through the model), then publishLoomObject.`,
+        receipt(' --visibility "<what the person chose>"') + shared,
       ];
     case 'slack':
       return [
         'Slack takes the link only: the connector cannot upload files. Publish with artifact or loom first, or ask the person to upload the MP4 by hand, then send the link to the channel.',
-        receipt(''),
+        receipt('') + shared,
       ];
     case 'other':
-      return [`Ask the person where to publish ${join(d, 'video.mp4')} (or ${join(d, 'index.html')} with the video beside it) and for the URL.`, receipt('')];
+      return [`Ask the person where to publish ${shq(join(d, 'video.mp4'))} (or ${join(d, 'index.html')} with the video beside it) and for the URL.`, receipt('') + shared];
     default:
       return [`The delivery stays on this machine: ${d} (the folder takes ${(diskBytes / MB).toFixed(0)} MB with the clips). Nothing is deleted.`];
   }
@@ -387,6 +408,7 @@ export async function deliverDemo(dirArg: string, opts: DeliverOptions): Promise
   const outDir = join(dir, 'delivery');
   mkdirSync(outDir, { recursive: true });
   const out = join(outDir, 'video.mp4');
+  const part = join(outDir, 'video.part.mp4');
   const budget = budgetBytes(to, opts.maxMb);
   const ffmpeg = opts.ffmpeg !== undefined ? opts.ffmpeg : process.env.EXPLAIN_NO_FFMPEG === '1' ? null : Bun.which('ffmpeg');
   const warnings = [...state.warnings];
@@ -397,21 +419,24 @@ export async function deliverDemo(dirArg: string, opts: DeliverOptions): Promise
   if (ffmpeg) {
     compressor = 'ffmpeg';
     const r = Number.isFinite(budget)
-      ? await chooseRendition(budget, async h => encodeFfmpeg(ffmpeg, opts.mp4, out, h))
-      : { height: 1080 as const, bytes: await encodeFfmpeg(ffmpeg, opts.mp4, out, 1080), warning: null };
+      ? await chooseRendition(budget, async h => encodeFfmpeg(ffmpeg, opts.mp4, part, h))
+      : { height: 1080 as const, bytes: await encodeFfmpeg(ffmpeg, opts.mp4, part, 1080), warning: null };
     height = r.height;
     bytes = r.bytes;
     if (r.warning) { warnings.push(r.warning); }
-    seconds = await mediaSeconds(ffmpeg, out);
+    seconds = await mediaSeconds(ffmpeg, part);
   }
   else {
     compressor = 'webcodecs';
-    const r = await reexport(dir, out, budget);
+    const r = await reexport(dir, part, budget);
     height = 1080;
     bytes = r.bytes;
     seconds = Math.round(r.seconds * 100) / 100;
     if (r.warning) { warnings.push(r.warning); }
   }
+  // A destination with a hard limit never gets a file over it: say so and point to Loom instead of printing its steps.
+  if (to === 'artifact' && bytes > budget) { throw new DeliverError(`${warnings.pop() ?? overBudget(bytes, budget, '')}\nNothing was delivered (the oversize file stays at ${part}). Deliver it with: explain deliver ${shq(dir)} --to loom`); }
+  renameSync(part, out);
   if (state.commit === null) { warnings.push('demo.json has no commit: the receipt is not valid as evidence for a pull request'); }
 
   const gate = state.gate;
@@ -450,17 +475,60 @@ export function writeReceipt(dir: string, receipt: Receipt): void {
 // receipt
 // ---------------------------------------------------------------------------
 
-export interface ReceiptOptions { url?: string, to: Destination, shared?: boolean, visibility?: string, now?: () => Date }
+export interface ReceiptOptions {
+  url?: string
+  to: Destination
+  shared?: boolean
+  visibility?: string
+  now?: () => Date
+  /** The exported MP4 deliver compressed (default: the folder's own, as export names it). */
+  mp4?: string
+  /** --out of export, to find the MP4. */
+  out?: string | true
+  inspect?: (dir: string) => Promise<DeliveryState>
+  flags?: Record<string, string | true>
+}
 
-/** Fill the receipt in after publishing: url, destination, shared, visibility and the delivery time. delivery.md is rewritten whole, so a second run changes nothing but the time. */
-export function applyReceipt(dirArg: string, opts: ReceiptOptions): Receipt {
+/** What a receipt says that the folder no longer says: its state, gate, commit, criteria or video. Empty when it still matches. */
+export function receiptMismatches(receipt: Receipt, fresh: DeliveryState, videoFile: string): string[] {
+  const out: string[] = [];
+  const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const now = totalState(fresh.criteria, fresh.gate);
+  if (receipt.state !== now) { out.push(`state: the receipt says ${receipt.state}, the clips and the gate say ${now}`); }
+  if (receipt.gate.passed !== fresh.gate.passed || receipt.gate.rounds !== fresh.gate.rounds || !sameJson(receipt.gate.open, fresh.gate.open)) { out.push('gate: the receipt records another gate verdict than review/verdicts/'); }
+  if ((receipt.commit?.sha ?? null) !== (fresh.commit?.sha ?? null) || (receipt.commit?.repo ?? null) !== (fresh.commit?.repo ?? null)) {
+    out.push(`commit: the receipt says ${receipt.commit?.sha ?? 'none'}, demo.json says ${fresh.commit?.sha ?? 'none'}`);
+  }
+  if (!sameJson(receipt.criteria, fresh.criteria)) { out.push('criteria: the states or minutes of the receipt differ from the current clips'); }
+  if (receipt.title !== fresh.title) { out.push('title: the receipt has another title than demo.json'); }
+  if (!existsSync(videoFile)) { out.push(`video: ${videoFile} is missing`); }
+  else {
+    const bytes = readFileSync(videoFile);
+    if (bytes.length !== receipt.video.bytes || createHash('sha256').update(bytes).digest('hex') !== receipt.video.sha256) { out.push('video: delivery/video.mp4 is not the file the receipt describes (size or sha256 differ)'); }
+  }
+  return out;
+}
+
+/**
+ * Fill the receipt in after publishing: url, destination, shared, visibility and the delivery time. First it checks
+ * again what deliver checked: the folder is deliverable, the MP4 is newer than the scene and the clips, delivery/video.mp4
+ * is the file the receipt hashed, and the receipt's state, gate, commit and criteria are what the clips and demo.json say
+ * now. Any difference refuses the receipt (a URL never lands on a swapped video or an edited receipt). delivery.md is
+ * rewritten whole, so a second run changes nothing but the time.
+ */
+export async function applyReceipt(dirArg: string, opts: ReceiptOptions): Promise<Receipt> {
   const dir = resolve(dirArg);
-  if (!existsSync(receiptFile(dir))) { throw new DeliverError(`no delivery.json in ${dir}: run: explain deliver ${dir}`); }
+  if (!existsSync(receiptFile(dir))) { throw new DeliverError(`no delivery.json in ${dir}: run: explain deliver ${shq(dir)}`); }
   if (!DESTINATIONS.includes(opts.to)) { throw new DeliverUsageError(`--to must be one of ${DESTINATIONS.join(', ')}`); }
   if (opts.to === 'local' && opts.url !== undefined) { throw new DeliverUsageError('a local delivery has no URL: drop --url, or pick the destination the URL belongs to'); }
   if (opts.to !== 'local' && opts.url === undefined) { throw new DeliverUsageError(`receipt needs --url for ${opts.to}`); }
-  if (opts.url !== undefined && !/^https?:\/\/\S+$/i.test(opts.url)) { throw new DeliverUsageError('--url must be an http(s) URL'); }
+  if (opts.url !== undefined && !/^https:\/\/[^\s<>]+$/i.test(opts.url)) { throw new DeliverUsageError('--url must start with https:// and hold no space, < or >'); }
   const receipt = parseReceipt(readFileSync(receiptFile(dir), 'utf8'));
+  const fresh = await (opts.inspect ?? (async x => defaultInspect(x, opts.flags)))(dir);
+  if (!fresh.ok) { throw new DeliverError(`the folder is not deliverable any more:\n${fresh.problems.map(p => `  - ${p}`).join('\n')}`); }
+  const mp4 = opts.mp4 ?? await sourceMp4(dir, opts.out);
+  const problems = [...mp4Problems(dir, mp4), ...receiptMismatches(receipt, fresh, join(dir, 'delivery', 'video.mp4'))];
+  if (problems.length > 0) { throw new DeliverError(`the receipt does not match the folder, so no URL was recorded:\n${problems.map(p => `  - ${p}`).join('\n')}\nrun: explain deliver ${shq(dir)} again`); }
   const next: Receipt = {
     ...receipt,
     url: opts.url ?? null,
@@ -471,6 +539,11 @@ export function applyReceipt(dirArg: string, opts: ReceiptOptions): Receipt {
   };
   writeReceipt(dir, next);
   return next;
+}
+
+async function sourceMp4(dir: string, out?: string | true): Promise<string> {
+  const { resolveOut, resolveTarget } = await import('./index.ts');
+  return resolveOut(out, resolveTarget(dir));
 }
 
 // ---------------------------------------------------------------------------
@@ -519,13 +592,13 @@ export async function deliverCommand(positional: string[], flags: Record<string,
 }
 
 /** explain receipt <dir> --url <url> --to <dest> [--shared] [--visibility <text>]: prints the receipt path. */
-export async function receiptCommand(positional: string[], flags: Record<string, string | true>): Promise<number> {
+export async function receiptCommand(positional: string[], flags: Record<string, string | true>, deps: { inspect?: (dir: string) => Promise<DeliveryState>, mp4?: string } = {}): Promise<number> {
   try {
     const dirArg = positional[0];
     if (!dirArg) { throw new DeliverUsageError('receipt needs the explainer folder'); }
     if (flags.url === true || flags.visibility === true) { throw new DeliverUsageError('--url and --visibility need a value'); }
     const to = destination(flags.to);
-    applyReceipt(dirArg, { to, url: flags.url, shared: flags.shared === true, visibility: flags.visibility });
+    await applyReceipt(dirArg, { to, url: flags.url, shared: flags.shared === true, visibility: flags.visibility, out: flags.out, flags, ...deps });
     console.log(receiptFile(resolve(dirArg)));
     return 0;
   }
