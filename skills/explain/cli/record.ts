@@ -299,8 +299,6 @@ export interface RecordOptions {
   dir: string
   clip: string
   flow: Flow
-  /** The flow file's bytes as recorded; their hash goes into clip.json (default: the flow re-serialized). */
-  flowSource?: string | Uint8Array
   /** Folder of the flow file: a relative "storage" path resolves against it. */
   flowDir?: string
   /** Base URL (or local folder) that relative goto URLs resolve against. */
@@ -519,12 +517,38 @@ async function connectToPage(profile: string, exited: Promise<number>, stderrTai
   return CdpClient.connect(wsUrl);
 }
 
+/** Every string inside parsed JSON. */
+function addJsonLeaves(v: unknown, add: (s: string) => void): void {
+  if (typeof v === 'string') { add(v); }
+  else if (Array.isArray(v)) { for (const x of v) { addJsonLeaves(x, add); } }
+  else if (v && typeof v === 'object') { for (const x of Object.values(v)) { addJsonLeaves(x, add); } }
+}
+
+/** A URL inside free text loses its ?query and #fragment: a redirect URL can carry a code or a token. */
+export const stripUrlQueries = (text: string): string => text.replace(/\b(?:https?|file):\/\/[^\s'")\]>]+/g, m => m.replace(/[?#].*$/, ''));
+
 const visibleSecretMessage = (what: string) => `${what} would be typed into a field that is not type=password, so the value would be visible in the video. Type it into a password field, or set "visibleSecret": true on the step to accept that`;
 
 const CLIP_NAME = /^[a-z0-9][\w-]*$/i;
 
 /** First 16 hex chars of the SHA-256 of a flow file's bytes: what clip.json stores as flowHash. */
-export const hashFlow = (bytes: string | Uint8Array): string => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+const sha256 = (bytes: string | Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+const sortKeys = (v: unknown): unknown => Array.isArray(v)
+  ? v.map(sortKeys)
+  : v && typeof v === 'object'
+    ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, sortKeys(x)]))
+    : v;
+
+/**
+ * What a clip was recorded from, as 16 hex chars (clip.json "flowHash"): the flow exactly as run (demo auth already
+ * merged in), the storage file's bytes (null when there is none) and the viewport. Any change to one of them
+ * makes the old clip stale.
+ */
+export function recordingHash(input: { flow: Flow, storage: string | Uint8Array | null, viewport: { w: number, h: number, dpr: number } }): string {
+  const canonical = JSON.stringify(sortKeys({ flow: input.flow, storageSha256: input.storage === null ? null : sha256(input.storage), viewport: input.viewport }));
+  return sha256(canonical).slice(0, 16);
+}
 
 // Cleanups of the recordings in progress. A SIGINT or SIGTERM kills their Chrome, removes their temp folders, then exits.
 const liveRecordings = new Set<() => Promise<void>>();
@@ -561,6 +585,7 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
   const footage = join(opts.dir, 'footage');
   const finalDir = join(footage, clip);
   const failPng = join(footage, `${clip}.fail.png`);
+  if (existsSync(finalDir)) { console.error(`explain: removed the previous clip ${clip}`); }
   rmSync(finalDir, { recursive: true, force: true });
   rmSync(failPng, { force: true });
   const recordedAt = new Date().toISOString();
@@ -580,18 +605,33 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
   // Only values that come from the environment or the storage file are masked (never a word the page happens to show).
   // Values under 3 characters are skipped: they would mask half of any text.
   const addSecret = (v: unknown) => { if (typeof v === 'string' && v.length >= 3) { secrets.push(v); } };
-  const scrub = (s: string) => secrets.reduce((acc, v) => (v.length >= 3 ? acc.split(v).join(SECRET_MASK) : acc), s);
+  // The longest values first, so a value that contains another is masked whole.
+  const scrub = (s: string) => [...secrets].sort((a, b) => b.length - a.length).reduce((acc, v) => (v.length >= 3 ? acc.split(v).join(SECRET_MASK) : acc), stripUrlQueries(s));
 
   let storage: StorageState | undefined;
   let storageName: string | null = null;
+  let storageBytes: Buffer | null = null;
   if (flow.storage) {
     const path = isAbsolute(flow.storage) ? flow.storage : join(opts.flowDir ?? process.cwd(), flow.storage);
     if (!existsSync(path)) { throw new FlowError(`storage file not found: ${path}`); }
-    try { storage = JSON.parse(readFileSync(path, 'utf8')) as StorageState; }
+    storageBytes = readFileSync(path);
+    try { storage = JSON.parse(storageBytes.toString('utf8')) as StorageState; }
     catch { throw new FlowError(`storage file is not valid JSON: ${path}`); }
     storageName = basename(path);
-    for (const ck of storage.cookies ?? []) { addSecret(ck.value); }
-    for (const o of storage.origins ?? []) { for (const kv of o.localStorage ?? []) { addSecret(kv.value); } }
+    for (const ck of storage.cookies ?? []) {
+      addSecret(ck.value);
+      // A page often shows the decoded form of a cookie value.
+      try { addSecret(decodeURIComponent(String(ck.value))); }
+      catch {}
+    }
+    for (const o of storage.origins ?? []) {
+      for (const kv of o.localStorage ?? []) {
+        addSecret(kv.value);
+        // A page often logs one field of a stored JSON object, not the whole value.
+        try { addJsonLeaves(JSON.parse(kv.value) as unknown, addSecret); }
+        catch {}
+      }
+    }
   }
   const firstGoto = flow.steps.find(s => s.do === 'goto');
   const startUrl = publicUrl(firstGoto ? resolveUrl(firstGoto.url!, base) : base ?? 'about:blank');
@@ -680,7 +720,8 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       if (p.type === 'error') { fail('console', (p.args ?? []).map((a: CdpParams) => String(a.value ?? a.description ?? '')).join(' ')); }
     });
     c.on('Log.entryAdded', (p) => {
-      if (p.entry?.level === 'error') { fail('console', String(p.entry.text)); }
+      // "Failed to load resource: the server responded with a status of 404" is network noise: the http event covers it, with its status.
+      if (p.entry?.level === 'error' && !/the server responded with a status of \d{3}/.test(String(p.entry.text))) { fail('console', String(p.entry.text)); }
     });
     c.on('Runtime.exceptionThrown', (p) => { fail('exception', String(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text)); });
     c.on('Network.responseReceived', (p) => {
@@ -918,7 +959,7 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       url: startUrl,
       baseUrl: base ? publicUrl(base) : null,
       recordedAt,
-      flowHash: hashFlow(opts.flowSource ?? JSON.stringify(flow)),
+      flowHash: recordingHash({ flow, storage: storageBytes, viewport: { w: width, h: height, dpr } }),
       storage: storageName,
       viewport: { w: width, h: height },
       dpr,
@@ -978,6 +1019,7 @@ export async function recordCommand(positional: string[], flags: Record<string, 
     if (!dir) { throw new RecordUsageError('record needs the explainer folder'); }
     // No --flow and a demo.json in the folder: record every criterion's flow (or only --clip <id>), one JSON line per clip.
     if (!flowFile && existsSync(join(dir, 'demo.json'))) {
+      if (flags.url !== undefined) { throw new RecordUsageError('--url has no effect in demo mode: set "url" in demo.json instead'); }
       const { loadDemo, recordDemo } = await import('./demo.ts');
       // One line per clip as it lands, so a run where a later criterion fails still reports the ones that recorded.
       await recordDemo(resolve(dir), loadDemo(resolve(dir)), { only: clip, onResult: r => console.log(JSON.stringify(r)) });
@@ -986,12 +1028,10 @@ export async function recordCommand(positional: string[], flags: Record<string, 
     if (!flowFile) { throw new RecordUsageError('record needs --flow <file>'); }
     if (!clip) { throw new RecordUsageError('record needs --clip <name>'); }
     const flowPath = resolve(flowFile);
-    const flowSource = existsSync(flowPath) ? readFileSync(flowPath) : undefined;
     const result = await recordClip({
       dir: resolve(dir),
       clip,
       flow: loadFlow(flowPath),
-      flowSource,
       flowDir: dirname(flowPath),
       url: text('url'),
       width: num('width'),

@@ -1,12 +1,11 @@
 import type { CdpParams } from './cdp.ts';
 import type { Flow, RecordResult } from './record.ts';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, resolveUrl } from './record.ts';
+import { describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, recordingHash, resolveUrl } from './record.ts';
 
 const EXAMPLE = join(import.meta.dir, '..', 'examples', 'release-demo');
 const APP = join(EXAMPLE, 'app');
@@ -250,7 +249,11 @@ describe('record the example app (real Chrome)', () => {
     expect(exit).toBe(0);
     expect(existsSync(join(dir, 'footage', 'ac3', 'stale.txt'))).toBe(false);
     const clip = readClip(dir, 'ac3');
-    expect(clip.flowHash).toBe(createHash('sha256').update(readFileSync(flowPath)).digest('hex').slice(0, 16));
+    expect(clip.flowHash).toBe(recordingHash({
+      flow: loadFlow(flowPath),
+      storage: readFileSync(join(FLOWS, 'enrolled.storage.json')),
+      viewport: { w: 1440, h: 900, dpr: 2 },
+    }));
     expect(clip.storage).toBe('enrolled.storage.json');
     expect(clip.events.find((e: CdpParams) => e.type === 'proof')).toMatchObject({ label: 'El curso aparece en Mis cursos' });
     expect(clip.events.some((e: CdpParams) => e.type === 'step' && e.do === 'hover' && e.rect)).toBe(true);
@@ -320,8 +323,13 @@ describe('review fixes', () => {
     writeFileSync(join(dir, 'footage', 'old', 'clip.json'), '{}');
     writeFileSync(join(dir, 'footage', 'old.fail.png'), 'x');
     const flow = parseFlow({ steps: [{ do: 'type', textEnv: 'NOT_SET_ANYWHERE' }] });
-    expect(await errorOf(recordClip({ dir, clip: 'old', flow, env: {} }))).toContain('NOT_SET_ANYWHERE');
+    const said: string[] = [];
+    const err = console.error;
+    console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
+    try { expect(await errorOf(recordClip({ dir, clip: 'old', flow, env: {} }))).toContain('NOT_SET_ANYWHERE'); }
+    finally { console.error = err; }
     expect(readdirSync(join(dir, 'footage'))).toEqual([]);
+    expect(said).toContain('explain: removed the previous clip old');
   });
 
   test('S1: a proof is exact by default (whole text, case-sensitive); exact: false and other steps keep the substring match', async () => {
@@ -426,4 +434,90 @@ process.exit(await recordCommand([process.argv[2]], { flow: process.argv[3], cli
     await one('SIGTERM', 143);
     await one('SIGINT', 130);
   }, 90_000);
+});
+
+describe('second review fixes', () => {
+  test('recordingHash: stable under key order, sensitive to flow, storage bytes and viewport', () => {
+    const flow = parseFlow({ steps: [{ do: 'goto', url: 'a.html' }], headersEnv: { 'x-a': 'TOKEN' }, storage: 's.json' });
+    const reordered = { storage: 's.json', headersEnv: { 'x-a': 'TOKEN' }, steps: [{ url: 'a.html', do: 'goto' }] } as Flow;
+    const vp = { w: 1440, h: 900, dpr: 2 };
+    const base = recordingHash({ flow, storage: '{"a":1}', viewport: vp });
+    expect(base).toMatch(/^[0-9a-f]{16}$/);
+    expect(recordingHash({ flow: reordered, storage: Buffer.from('{"a":1}'), viewport: { dpr: 2, h: 900, w: 1440 } })).toBe(base);
+    expect(recordingHash({ flow, storage: '{}', viewport: vp })).not.toBe(base);
+    expect(recordingHash({ flow, storage: null, viewport: vp })).not.toBe(base);
+    expect(recordingHash({ flow, storage: '{"a":1}', viewport: { ...vp, w: 1280 } })).not.toBe(base);
+    expect(recordingHash({ flow, storage: '{"a":1}', viewport: { ...vp, dpr: 1 } })).not.toBe(base);
+    expect(recordingHash({ flow: { ...flow, headersEnv: { 'x-a': 'OTHER' } }, storage: '{"a":1}', viewport: vp })).not.toBe(base);
+    expect(recordingHash({ flow: { ...flow, storage: 't.json' }, storage: '{"a":1}', viewport: vp })).not.toBe(base);
+  });
+
+  test('record <dir> --url in demo mode is a usage error that points at demo.json', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, 'demo.json'), '{}');
+    const said: string[] = [];
+    const err = console.error;
+    console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
+    try { expect(await recordCommand([dir], { url: 'http://localhost:3000' })).toBe(2); }
+    finally { console.error = err; }
+    expect(said.join('\n')).toContain('set "url" in demo.json');
+  });
+
+  test('1: a missing resource is one http event with its status, not a console error; a refused connection stays a console error', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/page.html') { return new Response('missing', { status: 404 }); }
+        return new Response('<!doctype html><title>t</title><img src="/favicon.ico"><p>hola</p>', { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    const dir = temp();
+    try {
+      await recordClip({ dir, clip: 'n', flow: parseFlow({ steps: [{ do: 'goto', url: 'page.html' }, { do: 'pause', ms: 300 }] }), url: `http://127.0.0.1:${server.port}/` });
+    }
+    finally { void server.stop(true); }
+    const errors = (readClip(dir, 'n').events as CdpParams[]).filter(e => e.type === 'error');
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every(e => e.kind === 'http' && e.status === 404)).toBe(true);
+
+    const refused = temp();
+    await recordClip({ dir: refused, clip: 'n', flow: parseFlow({ steps: [{ do: 'goto', url: pageUrl('<img src="http://127.0.0.1:1/x.png"><p>hola</p>') }, { do: 'pause', ms: 300 }] }) });
+    const kinds = (readClip(refused, 'n').events as CdpParams[]).filter(e => e.type === 'error').map(e => e.kind);
+    expect(kinds).toContain('console');
+  }, 60_000);
+
+  test('4: JSON leaves of localStorage, the decoded cookie value and URL queries inside error text never reach clip.json', async () => {
+    const addr = { port: 0 };
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/page.html') { return new Response('missing', { status: 404 }); }
+        const html = `<!doctype html><title>t</title><script>
+          var prefs = JSON.parse(localStorage.getItem('prefs'));
+          console.error('mail=' + prefs.user.mail + ' cookie=' + decodeURIComponent(document.cookie.split('=')[1]));
+          console.error('back to http://127.0.0.1:${addr.port}/cb?code=${SENTINEL}#frag-${SENTINEL} now');
+          setTimeout(function () { throw new Error('redirect http://127.0.0.1:${addr.port}/cb?code=${SENTINEL}#frag'); }, 50);
+        </script>`;
+        return new Response(html, { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    addr.port = server.port!;
+    const flowDir = temp();
+    const dir = temp();
+    try {
+      writeFileSync(join(flowDir, 'state.json'), JSON.stringify({
+        cookies: [{ name: 'sid', value: encodeURIComponent(`a b-${SENTINEL}`), domain: '127.0.0.1', path: '/' }],
+        origins: [{ origin: `http://127.0.0.1:${server.port}`, localStorage: [{ name: 'prefs', value: JSON.stringify({ user: { mail: `leaf-${SENTINEL}@x.com` } }) }] }],
+      }));
+      const flow = parseFlow({ storage: 'state.json', steps: [{ do: 'goto', url: 'page.html' }, { do: 'pause', ms: 400 }] });
+      await recordClip({ dir, clip: 'l', flow, flowDir, url: `http://127.0.0.1:${server.port}/` });
+    }
+    finally { void server.stop(true); }
+    const text = readFileSync(join(dir, 'footage', 'l', 'clip.json'), 'utf8');
+    for (const leak of [SENTINEL, 'code=', 'frag']) { expect(text).not.toContain(leak); }
+    const ev: CdpParams[] = JSON.parse(text).events;
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('mail='))!.text).toBe('mail=•••••• cookie=••••••');
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('back to'))!.text).toBe(`back to http://127.0.0.1:${text.match(/127\.0\.0\.1:(\d+)\/cb/)![1]}/cb now`);
+    expect(ev.some(e => e.kind === 'exception' && String(e.text).includes('/cb'))).toBe(true);
+  }, 60_000);
 });
