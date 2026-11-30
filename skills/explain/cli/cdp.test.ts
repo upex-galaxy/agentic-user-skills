@@ -8,8 +8,9 @@ const server = Bun.serve({
   fetch(req, srv) { return srv.upgrade(req) ? undefined : new Response('no'); },
   websocket: {
     message(ws, raw) {
-      const { id, method, params } = JSON.parse(String(raw));
+      const { id, method, params, sessionId } = JSON.parse(String(raw));
       if (method === 'Echo') { ws.send(JSON.stringify({ id, result: params })); }
+      else if (method === 'EchoSession') { ws.send(JSON.stringify({ id, result: { sessionId } })); ws.send(JSON.stringify({ method: 'Child.event', params: {}, sessionId: sessionId ?? 'none' })); }
       else if (method === 'Fail') { ws.send(JSON.stringify({ id, error: { code: -32000, message: 'nope' } })); }
       else if (method === 'Emit') {
         ws.send(JSON.stringify({ id, result: {} }));
@@ -31,6 +32,17 @@ describe('cdp client', () => {
     expect(b).toEqual({ n: 2 });
     c.close();
     await c.closed;
+  });
+
+  test('a call can name a session, and an event says which session it came from', async () => {
+    const c = await CdpClient.connect(url);
+    const seen: (string | undefined)[] = [];
+    c.on('Child.event', (_p, sid) => seen.push(sid));
+    expect(await c.send('EchoSession', {}, 5000, 'S1')).toEqual({ sessionId: 'S1' });
+    expect(await c.send('EchoSession')).toEqual({});
+    await Bun.sleep(50);
+    expect(seen).toEqual(['S1', 'none']);
+    c.close();
   });
 
   test('a protocol error rejects with its message and code', async () => {

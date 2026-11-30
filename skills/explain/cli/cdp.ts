@@ -16,7 +16,7 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>
 }
 
-type Listener = (params: CdpParams) => void;
+type Listener = (params: CdpParams, sessionId?: string) => void;
 
 export class CdpClient {
   private nextId = 1;
@@ -65,12 +65,12 @@ export class CdpClient {
       else { p.resolve(msg.result ?? {}); }
     }
     else if (typeof msg.method === 'string') {
-      for (const fn of [...(this.listeners.get(msg.method) ?? [])]) { fn(msg.params ?? {}); }
+      for (const fn of [...(this.listeners.get(msg.method) ?? [])]) { fn(msg.params ?? {}, typeof msg.sessionId === 'string' ? msg.sessionId : undefined); }
     }
   }
 
   /** Call a CDP method; rejects on a protocol error, a closed socket or after `timeoutMs`. */
-  async send(method: string, params: CdpParams = {}, timeoutMs = 30_000): Promise<CdpParams> {
+  async send(method: string, params: CdpParams = {}, timeoutMs = 30_000, sessionId?: string): Promise<CdpParams> {
     if (this.isClosed) { return Promise.reject(new CdpError(`CDP connection closed (${method})`)); }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -79,7 +79,7 @@ export class CdpClient {
         reject(new CdpError(`CDP ${method} timed out after ${timeoutMs} ms`));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      this.ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }));
     });
   }
 

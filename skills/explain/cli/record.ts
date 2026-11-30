@@ -299,6 +299,10 @@ export interface RecordOptions {
   dir: string
   clip: string
   flow: Flow
+  /** The commit (SHA) of the code the app was deployed from: stored in clip.json as "commit" (null when absent). */
+  commit?: string
+  /** The repository ("owner/name"): stored in clip.json as "repo" (null when absent). */
+  repo?: string
   /** Folder of the flow file: a relative "storage" path resolves against it. */
   flowDir?: string
   /** Base URL (or local folder) that relative goto URLs resolve against. */
@@ -517,21 +521,36 @@ async function connectToPage(profile: string, exited: Promise<number>, stderrTai
   return CdpClient.connect(wsUrl);
 }
 
-/** Every string inside parsed JSON. */
-function addJsonLeaves(v: unknown, add: (s: string) => void): void {
-  if (typeof v === 'string') { add(v); }
+/** Every scalar inside parsed JSON: strings, and numbers of 3 or more digits. A string that is JSON itself is searched too. */
+export function addJsonLeaves(v: unknown, add: (s: string) => void): void {
+  if (typeof v === 'string') {
+    add(v);
+    if (/^\s*[{[]/.test(v)) {
+      try { addJsonLeaves(JSON.parse(v) as unknown, add); }
+      catch {}
+    }
+  }
+  else if (typeof v === 'number') { if (/\d{3,}/.test(String(v))) { add(String(v)); } }
   else if (Array.isArray(v)) { for (const x of v) { addJsonLeaves(x, add); } }
   else if (v && typeof v === 'object') { for (const x of Object.values(v)) { addJsonLeaves(x, add); } }
 }
 
-/** A URL inside free text loses its ?query and #fragment: a redirect URL can carry a code or a token. */
-export const stripUrlQueries = (text: string): string => text.replace(/\b(?:https?|file):\/\/[^\s'")\]>]+/g, m => m.replace(/[?#].*$/, ''));
+/**
+ * A URL inside free text loses its ?query and #fragment (up to the next whitespace or double quote): a redirect URL
+ * can carry a code or a token, and the token may hold ) ' or [. Schemes http(s), ws(s) and file in any case, and a
+ * relative path with a query (/callback?code=...) too.
+ */
+export const stripUrlQueries = (text: string): string => text
+  .replace(/\b(?:https?|wss?|file):\/\/[^\s"]*/gi, m => m.replace(/[?#][\s\S]*$/, ''))
+  .replace(/(^|[\s"'(=[,])(\.{0,2}\/[\w.~%+@-]*(?:\/[\w.~%+@-]*)*)[?#][^\s"]*/g, '$1$2');
 
 const visibleSecretMessage = (what: string) => `${what} would be typed into a field that is not type=password, so the value would be visible in the video. Type it into a password field, or set "visibleSecret": true on the step to accept that`;
 
+/** A storage value of this many characters (an id, a token) is masked inside URLs too. */
+const URL_MASK_MIN = 12;
+
 const CLIP_NAME = /^[a-z0-9][\w-]*$/i;
 
-/** First 16 hex chars of the SHA-256 of a flow file's bytes: what clip.json stores as flowHash. */
 const sha256 = (bytes: string | Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 const sortKeys = (v: unknown): unknown => Array.isArray(v)
@@ -546,7 +565,9 @@ const sortKeys = (v: unknown): unknown => Array.isArray(v)
  * makes the old clip stale.
  */
 export function recordingHash(input: { flow: Flow, storage: string | Uint8Array | null, viewport: { w: number, h: number, dpr: number } }): string {
-  const canonical = JSON.stringify(sortKeys({ flow: input.flow, storageSha256: input.storage === null ? null : sha256(input.storage), viewport: input.viewport }));
+  // The storage file's bytes are in the hash already; its folder is not, so moving the folder keeps the clip fresh.
+  const flow = input.flow.storage ? { ...input.flow, storage: input.flow.storage.split(/[\\/]/).pop() } : input.flow;
+  const canonical = JSON.stringify(sortKeys({ flow, storageSha256: input.storage === null ? null : sha256(input.storage), viewport: input.viewport }));
   return sha256(canonical).slice(0, 16);
 }
 
@@ -593,10 +614,12 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
   // Secrets: read here, never printed or written. A missing variable is reported by name only.
   const env = opts.env ?? process.env;
   const secrets: string[] = [];
+  const fromEnvValues = new Set<string>();
   const fromEnv = (name: string): string => {
     const v = env[name];
     if (!v) { throw new FlowError(`environment variable ${name} is not set`); }
     secrets.push(v);
+    fromEnvValues.add(v);
     return v;
   };
   const headers: Record<string, string> = {};
@@ -604,9 +627,19 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
   const typed = flow.steps.map(s => s.valueEnv ? fromEnv(s.valueEnv) : s.textEnv ? fromEnv(s.textEnv) : s.value ?? s.text);
   // Only values that come from the environment or the storage file are masked (never a word the page happens to show).
   // Values under 3 characters are skipped: they would mask half of any text.
-  const addSecret = (v: unknown) => { if (typeof v === 'string' && v.length >= 3) { secrets.push(v); } };
-  // The longest values first, so a value that contains another is masked whole.
-  const scrub = (s: string) => [...secrets].sort((a, b) => b.length - a.length).reduce((acc, v) => (v.length >= 3 ? acc.split(v).join(SECRET_MASK) : acc), stripUrlQueries(s));
+  const weak = new Set<string>();
+  // A storage value is also masked in its URL-encoded and JSON-escaped forms.
+  const addSecret = (v: unknown) => {
+    if (typeof v !== 'string') { return; }
+    for (const form of new Set([v, encodeURIComponent(v), JSON.stringify(v).slice(1, -1)])) {
+      if (form.length < 3) { continue; }
+      secrets.push(form);
+      // A short storage value (a name, an id like "1234") would mask path segments of any URL, so only long ones count there.
+      if (form.length < URL_MASK_MIN && !fromEnvValues.has(form)) { weak.add(form); }
+    }
+  };
+  // The longest values first, so a value that contains another is masked whole. In a URL field, weak values stay.
+  const scrub = (s: string, inUrl = false) => [...secrets].sort((a, b) => b.length - a.length).reduce((acc, v) => (v.length >= 3 && !(inUrl && weak.has(v)) ? acc.split(v).join(SECRET_MASK) : acc), stripUrlQueries(s));
 
   let storage: StorageState | undefined;
   let storageName: string | null = null;
@@ -735,6 +768,18 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     c.on('Network.loadingFailed', requestDone);
 
     await Promise.all(['Page', 'Runtime', 'Network', 'Log'].map(async d => c.send(`${d}.enable`)));
+    // Workers and cross-site iframes live in their own targets: attach to each, turn its network reporting on before it
+    // runs, so a 500 from there becomes an http event too.
+    const attach = async (sessionId: string) => {
+      try {
+        await c.send('Network.enable', {}, 10_000, sessionId);
+        await c.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, 10_000, sessionId);
+      }
+      catch {}
+      finally { await c.send('Runtime.runIfWaitingForDebugger', {}, 10_000, sessionId).catch(() => {}); }
+    };
+    c.on('Target.attachedToTarget', (p) => { if (typeof p.sessionId === 'string') { void attach(p.sessionId); } });
+    await c.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     await c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
     if (Object.keys(headers).length) { await c.send('Network.setExtraHTTPHeaders', { headers }); }
     if (storage?.cookies?.length) { await c.send('Network.setCookies', { cookies: storage.cookies.map(cookieParams) }); }
@@ -959,6 +1004,8 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       url: startUrl,
       baseUrl: base ? publicUrl(base) : null,
       recordedAt,
+      commit: opts.commit ?? null,
+      repo: opts.repo ?? null,
       flowHash: recordingHash({ flow, storage: storageBytes, viewport: { w: width, h: height, dpr } }),
       storage: storageName,
       viewport: { w: width, h: height },
@@ -969,7 +1016,7 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       events: events.sort((a, b) => a.t - b.t),
     };
     // Mask secret values in the free-text fields only, never in structural ones (a short secret must not touch "true" or a file name).
-    for (const e of clipJson.events) { for (const k of ['label', 'text', 'url', 'what']) { if (typeof e[k] === 'string') { e[k] = scrub(e[k]); } } }
+    for (const e of clipJson.events) { for (const k of ['label', 'text', 'url', 'what']) { if (typeof e[k] === 'string') { e[k] = scrub(e[k], k === 'url'); } } }
     writeFileSync(join(tmp, 'clip.json'), JSON.stringify(clipJson, null, 1));
     renameSync(tmp, finalDir);
     return { clip, path: finalDir, duration, frames: frames.length, size, events: events.length, bytes };
