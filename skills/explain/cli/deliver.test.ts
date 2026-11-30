@@ -7,7 +7,7 @@ import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
 import { CdpClient } from './cdp.ts';
 import { findChrome, isHeadlessShell, launchChrome } from './chrome.ts';
-import { applyReceipt, ARTIFACT_MAX_BYTES, bitrateFor, budgetBytes, chooseRendition, deliverCommand, deliverDemo, deliveryBlock, deliveryPage, mp4Problems, nextSteps, parseReceipt, receiptCommand, receiptIsCurrent, replaceBlock, shq, toDeliveryState, totalState } from './deliver.ts';
+import { applyReceipt, ARTIFACT_MAX_BYTES, bitrateFor, budgetBytes, chooseRendition, deliverCommand, deliverDemo, deliveryBlock, deliveryPage, mp4Problems, nextSteps, parseReceipt, provenance, receiptCommand, receiptIsCurrent, replaceBlock, shq, toDeliveryState, totalState } from './deliver.ts';
 
 const temps: string[] = [];
 const temp = () => {
@@ -48,15 +48,23 @@ const receipt = (over: Partial<Receipt> = {}): Receipt => ({
   visibility: null,
   commit: { repo: 'owner/name', sha: SHA },
   preview: 'https://preview-1.example.app',
-  recordedAt: null,
+  recordedAt: state().recordedAt,
   deliveredAt: null,
   video: { file: 'delivery/video.mp4', bytes: 1000, sha256: 'ab', seconds: 4, height: 1080, compressor: 'ffmpeg' },
+  source: { file: 'entrega.mp4', sha256: 'ee', bytes: 8 },
+  review: { manifestSha256: 'rr', mp4Sha256: 'ee' },
   criteria: state().criteria,
   state: 'Cumple',
   gate: state().gate,
   warnings: [],
   ...over,
 });
+
+/** review/review.json as export and review leave it: it records the sha256 of the MP4 it reviewed. */
+function writeReview(dir: string, mp4: string, sha = createHash('sha256').update(readFileSync(mp4)).digest('hex')): void {
+  mkdirSync(join(dir, 'review'), { recursive: true });
+  writeFileSync(join(dir, 'review', 'review.json'), JSON.stringify({ version: 1, mp4: { file: mp4, sha256: sha } }));
+}
 
 const thrown = (fn: () => unknown): string => {
   try { fn(); return ''; }
@@ -101,6 +109,10 @@ describe('rules', () => {
     expect(ARTIFACT_MAX_BYTES).toBe(14 * 1024 * 1024);
     for (const to of ['loom', 'slack', 'local', 'other'] as const) { expect(budgetBytes(to)).toBe(Number.POSITIVE_INFINITY); }
     expect(budgetBytes('loom', 5)).toBe(5 * 1024 * 1024);
+    expect(budgetBytes('loom', 100)).toBe(100 * 1024 * 1024);
+    // --max-mb can lower the artifact budget, never raise it above 14 MB.
+    expect(budgetBytes('artifact', 5)).toBe(5 * 1024 * 1024);
+    expect(budgetBytes('artifact', 100)).toBe(ARTIFACT_MAX_BYTES);
   });
 
   test('rendition: 1080p when it fits, else 720p, else 720p with a warning that recommends Loom', async () => {
@@ -145,6 +157,8 @@ describe('rules', () => {
     expect(slack).not.toContain('createLoomObjectUpload');
     expect(loom).toContain('--shared');
     expect(joined('local')).toContain('Nothing is deleted');
+    expect(nextSteps('loom', '/x/dir', 1, 1, '/x/my out.mp4').join('\n')).toContain('explain receipt /x/dir --url <url> --to loom --out \'/x/my out.mp4\' --visibility');
+    expect(joined('loom')).not.toContain('--out');
     const spaced = nextSteps('artifact', '/x/my dir', 1, 1).join('\n');
     expect(spaced).toContain('explain receipt \'/x/my dir\'');
     expect(spaced).toContain('\'/x/my dir/delivery/index.html\'');
@@ -268,17 +282,19 @@ describe('receipt', () => {
   const NOW = () => new Date('2026-11-30T10:30:00Z');
   const VIDEO = 'the compressed video';
   /** A folder as deliver leaves it: scene.js, the MP4, delivery/video.mp4 and a draft delivery.json that matches state(). */
-  async function delivered(over: Partial<Receipt> = {}): Promise<{ dir: string, mp4: string, inspect: () => Promise<DeliveryState> }> {
+  async function delivered(over: Partial<Receipt> = {}, videoText = VIDEO): Promise<{ dir: string, mp4: string, seen: string[], inspect: (dir: string, mp4: string) => Promise<DeliveryState> }> {
     const dir = temp();
     writeFileSync(join(dir, 'scene.js'), 'x');
     await Bun.sleep(30);
     const mp4 = join(dir, 'entrega.mp4');
     writeFileSync(mp4, 'exported');
+    writeReview(dir, mp4);
     mkdirSync(join(dir, 'delivery'), { recursive: true });
-    writeFileSync(join(dir, 'delivery', 'video.mp4'), VIDEO);
-    const video = { file: 'delivery/video.mp4', bytes: VIDEO.length, sha256: createHash('sha256').update(VIDEO).digest('hex'), seconds: 4, height: 1080, compressor: 'ffmpeg' as const };
-    writeFileSync(join(dir, 'delivery.json'), JSON.stringify(receipt({ video, ...over })));
-    return { dir, mp4, inspect: async () => state() };
+    writeFileSync(join(dir, 'delivery', 'video.mp4'), videoText);
+    const video = { file: 'delivery/video.mp4', bytes: videoText.length, sha256: createHash('sha256').update(videoText).digest('hex'), seconds: 4, height: 1080, compressor: 'ffmpeg' as const };
+    writeFileSync(join(dir, 'delivery.json'), JSON.stringify(receipt({ video, ...provenance(dir, mp4), ...over })));
+    const seen: string[] = [];
+    return { dir, mp4, seen, inspect: async (_d, m) => { seen.push(m); return state(); } };
   }
   const refused = async (p: Promise<unknown>) => {
     try { await p; return ''; }
@@ -367,6 +383,68 @@ describe('receipt', () => {
     expect((JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8')) as Receipt).url).toBeNull();
   });
 
+  test('deliver and receipt hand the MP4 that is delivered, --out included, to the deliverability check', async () => {
+    const other = join(temp(), 'other.mp4');
+    const seenByDeliver: string[] = [];
+    const message = await refused(deliverDemo(temp(), { mp4: other, inspect: async (_d, m) => { seenByDeliver.push(m); return state({ ok: false, problems: ['x'] }); } }));
+    expect(message).toContain('not deliverable');
+    expect(seenByDeliver).toEqual([other]);
+    const { dir, mp4, seen, inspect } = await delivered();
+    await applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', shared: true, mp4, inspect });
+    expect(seen).toEqual([mp4]);
+  });
+
+  test('a receipt refuses when the exported MP4 is not the one that was delivered', async () => {
+    const { dir, mp4, inspect } = await delivered();
+    writeFileSync(mp4, 'exported again');
+    const message = await refused(applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', shared: true, mp4, inspect }));
+    expect(message).toContain('source: the exported MP4 is not the one that was delivered');
+    expect(message).not.toContain('review:');
+    expect((JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8')) as Receipt).url).toBeNull();
+  });
+
+  test('a receipt refuses when review/ was made again since deliver', async () => {
+    const { dir, mp4, inspect } = await delivered();
+    writeReview(dir, mp4, 'f'.repeat(64));
+    const message = await refused(applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', shared: true, mp4, inspect }));
+    expect(message).toContain('review: review/ was made again since deliver');
+    expect(message).not.toContain('source:');
+  });
+
+  test('a receipt refuses when the clips were recorded again since deliver', async () => {
+    const { dir, mp4 } = await delivered();
+    const again = async () => state({ recordedAt: { from: '2026-11-30T12:00:00Z', to: '2026-11-30T12:03:00Z' } });
+    const message = await refused(applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', shared: true, mp4, inspect: again }));
+    expect(message).toContain('recordedAt: the clips were recorded again since deliver');
+    expect(message).not.toContain('source:');
+  });
+
+  test('re-record, demo, export and review without a new deliver: the receipt for the old video is refused for all three reasons', async () => {
+    const { dir, mp4 } = await delivered();
+    writeFileSync(mp4, 'a new export');
+    writeReview(dir, mp4);
+    const again = async () => state({ recordedAt: { from: '2026-11-30T12:00:00Z', to: '2026-11-30T12:03:00Z' } });
+    const message = await refused(applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', shared: true, mp4, inspect: again }));
+    for (const tag of ['source:', 'review:', 'recordedAt:']) { expect(message).toContain(tag); }
+    expect((JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8')) as Receipt).url).toBeNull();
+  });
+
+  test('a criterion text edited in demo.json after deliver is refused', async () => {
+    const { dir, mp4 } = await delivered();
+    const edited = async () => state({ criteria: [{ ...state().criteria[0], text: 'another text' }, state().criteria[1]] });
+    expect(await refused(applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', shared: true, mp4, inspect: edited }))).toContain('criteria:');
+  });
+
+  test('a video delivered over the artifact budget (for example with --to loom) cannot get an artifact URL; Loom takes it', async () => {
+    const big = 'x'.repeat(14 * 1024 * 1024 + 1);
+    const { dir, mp4, inspect } = await delivered({}, big);
+    const message = await refused(applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', shared: true, mp4, inspect }));
+    expect(message).toContain('14 MB an artifact takes');
+    expect(message).toContain('--to artifact again');
+    expect((JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8')) as Receipt).url).toBeNull();
+    expect((await applyReceipt(dir, { to: 'loom', url: 'https://loom.com/share/1', mp4, inspect })).destination).toBe('loom');
+  });
+
   test('receiptCommand: flags, exit codes and the printed path', async () => {
     const { dir, mp4, inspect } = await delivered();
     const out = spyOn(console, 'log').mockImplementation(() => {});
@@ -407,6 +485,7 @@ async function folder(real: boolean): Promise<{ dir: string, mp4: string }> {
     expect(await p.exited).toBe(0);
   }
   else { writeFileSync(mp4, 'not a real video'); }
+  writeReview(dir, mp4);
   return { dir, mp4 };
 }
 
@@ -462,7 +541,10 @@ const maybePage = ffmpeg && fullChrome ? test : test.skip;
 describe('deliver with ffmpeg', () => {
   maybeFfmpeg('writes video, page, receipt and block; the receipt is a draft (url null, local, not shared)', async () => {
     const { dir, mp4 } = await folder(true);
-    const r = await deliverDemo(dir, { mp4, to: 'artifact', inspect: async () => state(), ffmpeg: ffmpeg! });
+    const r = await deliverDemo(dir, { mp4, to: 'artifact', out: mp4, inspect: async () => state(), ffmpeg: ffmpeg! });
+    expect(r.receipt.source).toEqual({ file: 'entrega.mp4', sha256: createHash('sha256').update(readFileSync(mp4)).digest('hex'), bytes: statSync(mp4).size });
+    expect(r.receipt.review).toEqual({ manifestSha256: createHash('sha256').update(readFileSync(join(dir, 'review', 'review.json'))).digest('hex'), mp4Sha256: r.receipt.source.sha256 });
+    expect(r.steps.join('\n')).toContain(`--out ${shq(mp4)}`);
     expect(r.dir).toBe(join(dir, 'delivery'));
     for (const f of ['video.mp4', 'index.html']) { expect(existsSync(join(dir, 'delivery', f))).toBe(true); }
     const json = JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8')) as Receipt;

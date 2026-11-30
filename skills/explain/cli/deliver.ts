@@ -6,7 +6,7 @@ import type { Deliverable } from './demo.ts';
 // `receipt <dir> --url ...` fills the receipt in. Nothing is ever deleted.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { exportVideo } from './export.ts';
 import { inspectPage } from './headless.ts';
 
@@ -69,6 +69,10 @@ export interface Receipt {
   recordedAt: { from: string, to: string } | null
   deliveredAt: string | null
   video: { file: string, bytes: number, sha256: string, seconds: number | null, height: number, compressor: 'ffmpeg' | 'webcodecs' }
+  /** The exported MP4 that was compressed (basename and sha256 of the file before compression). */
+  source: { file: string, sha256: string, bytes: number }
+  /** The review it was delivered against: the sha256 of review/review.json and of the MP4 that review recorded. */
+  review: { manifestSha256: string, mp4Sha256: string | null }
   criteria: DeliveryCriterion[]
   state: TotalState
   gate: Gate
@@ -96,10 +100,10 @@ export function receiptIsCurrent(receipt: Pick<Receipt, 'commit'>, headSha: stri
   return /^[0-9a-f]{7,40}$/.test(a) && /^[0-9a-f]{7,40}$/.test(b) && (a.startsWith(b) || b.startsWith(a));
 }
 
-/** The most bytes a destination takes; Infinity for the ones without a limit. */
+/** The most bytes a destination takes; Infinity for the ones without a limit. --max-mb can lower the budget, never raise an artifact above its 14 MB. */
 export function budgetBytes(to: Destination, maxMb?: number): number {
-  if (maxMb !== undefined) { return Math.round(maxMb * MB); }
-  return to === 'artifact' ? ARTIFACT_MAX_BYTES : Number.POSITIVE_INFINITY;
+  const cap = to === 'artifact' ? ARTIFACT_MAX_BYTES : Number.POSITIVE_INFINITY;
+  return maxMb === undefined ? cap : Math.min(cap, Math.round(maxMb * MB));
 }
 
 /** The message for a video over its budget; the budget is shown with the decimals a small --max-mb needs. */
@@ -183,8 +187,8 @@ export function parseReceipt(text: string): Receipt {
   if (typeof r !== 'object' || r === null || r.kind !== 'explain-release-demo') { throw new DeliverError('delivery.json is not an explain release-demo receipt (kind)'); }
   if (r.version !== 1) { throw new DeliverError(`delivery.json has version ${String(r.version)}; this build reads version 1`); }
   if (!DESTINATIONS.includes(r.destination as Destination)) { throw new DeliverError('delivery.json has an unknown destination'); }
-  if (typeof r.shared !== 'boolean' || !Array.isArray(r.criteria) || typeof r.video !== 'object' || r.video === null || (r.url !== null && typeof r.url !== 'string')) {
-    throw new DeliverError('delivery.json is malformed (url, shared, criteria or video); run deliver again');
+  if (typeof r.shared !== 'boolean' || !Array.isArray(r.criteria) || typeof r.video !== 'object' || r.video === null || typeof r.source !== 'object' || r.source === null || typeof r.review !== 'object' || r.review === null || (r.url !== null && typeof r.url !== 'string')) {
+    throw new DeliverError('delivery.json is malformed (url, shared, criteria, video, source or review: a receipt from an older build has no source hash); run deliver again');
   }
   return r as Receipt;
 }
@@ -314,7 +318,9 @@ export interface DeliverOptions {
   maxMb?: number
   /** The exported MP4. */
   mp4: string
-  inspect?: (dir: string) => Promise<DeliveryState>
+  /** The --out the person gave deliver, so the printed receipt command carries it. */
+  out?: string
+  inspect?: (dir: string, mp4: string) => Promise<DeliveryState>
   /** Command flags handed to the deliverability check (--allow-hand-scene, --allow-app-errors). */
   flags?: Record<string, string | true>
   now?: () => Date
@@ -340,9 +346,23 @@ export function toDeliveryState(r: Deliverable): DeliveryState {
   };
 }
 
-async function defaultInspect(dir: string, flags: Record<string, string | true> = {}): Promise<DeliveryState> {
+async function defaultInspect(dir: string, mp4: string, flags: Record<string, string | true> = {}): Promise<DeliveryState> {
   const { deliverable } = await import('./demo.ts');
-  return toDeliveryState(await deliverable(dir, { allowHandScene: flags['allow-hand-scene'] === true, allowAppErrors: flags['allow-app-errors'] === true, flags }));
+  return toDeliveryState(await deliverable(dir, { allowHandScene: flags['allow-hand-scene'] === true, allowAppErrors: flags['allow-app-errors'] === true, mp4, flags }));
+}
+
+const sha256Of = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+/** The exported MP4 deliver compresses and the review it is delivered against: what the receipt must still match. */
+export function provenance(dir: string, mp4: string): Pick<Receipt, 'source' | 'review'> {
+  const review = join(dir, 'review', 'review.json');
+  let reviewed: string | null = null;
+  try { reviewed = ((JSON.parse(readFileSync(review, 'utf8')) as { mp4?: { sha256?: unknown } | null }).mp4?.sha256 as string | undefined) ?? null; }
+  catch { reviewed = null; }
+  return {
+    source: { file: basename(mp4), sha256: sha256Of(mp4), bytes: statSync(mp4).size },
+    review: { manifestSha256: existsSync(review) ? sha256Of(review) : '', mp4Sha256: reviewed },
+  };
 }
 
 /** Problems with the MP4: missing, or older than scene.js or any clip (so it shows an older recording). */
@@ -367,9 +387,9 @@ function dirBytes(dir: string): number {
 }
 
 /** What to do next, per destination. */
-export function nextSteps(to: Destination, dir: string, bytes: number, diskBytes: number): string[] {
+export function nextSteps(to: Destination, dir: string, bytes: number, diskBytes: number, out?: string): string[] {
   const d = join(dir, 'delivery');
-  const receipt = (extra: string) => `then record it: explain receipt ${shq(dir)} --url <url> --to ${to}${extra}`;
+  const receipt = (extra: string) => `then record it: explain receipt ${shq(dir)} --url <url> --to ${to}${out === undefined ? '' : ` --out ${shq(out)}`}${extra}`;
   const shared = ' (add --shared only when the person confirms the reviewers can open the link: until then the PR block leaves the URL out)';
   switch (to) {
     case 'artifact':
@@ -400,7 +420,7 @@ export function nextSteps(to: Destination, dir: string, bytes: number, diskBytes
 export async function deliverDemo(dirArg: string, opts: DeliverOptions): Promise<DeliverResult> {
   const dir = resolve(dirArg);
   const to = opts.to ?? 'artifact';
-  const state = await (opts.inspect ?? (async x => defaultInspect(x, opts.flags)))(dir);
+  const state = await (opts.inspect ?? (async (x, m) => defaultInspect(x, m, opts.flags)))(dir, opts.mp4);
   if (!state.ok) { throw new DeliverError(`the folder is not deliverable:\n${state.problems.map(p => `  - ${p}`).join('\n')}`); }
   const problems = mp4Problems(dir, opts.mp4);
   if (problems.length > 0) { throw new DeliverError(problems.join('\n')); }
@@ -454,13 +474,14 @@ export async function deliverDemo(dirArg: string, opts: DeliverOptions): Promise
     recordedAt: state.recordedAt,
     deliveredAt: null,
     video: { file: 'delivery/video.mp4', bytes, sha256: createHash('sha256').update(readFileSync(out)).digest('hex'), seconds, height, compressor },
+    ...provenance(dir, opts.mp4),
     criteria: state.criteria,
     state: totalState(state.criteria, gate),
     gate,
     warnings,
   };
   writeReceipt(dir, receipt);
-  return { dir: outDir, receipt, steps: nextSteps(to, dir, bytes, dirBytes(join(dir, 'footage')) + bytes) };
+  return { dir: outDir, receipt, steps: nextSteps(to, dir, bytes, dirBytes(join(dir, 'footage')) + bytes, opts.out) };
 }
 
 /** Write delivery.json, delivery.md and the page from a receipt. Overwrites; deletes nothing. */
@@ -485,12 +506,12 @@ export interface ReceiptOptions {
   mp4?: string
   /** --out of export, to find the MP4. */
   out?: string | true
-  inspect?: (dir: string) => Promise<DeliveryState>
+  inspect?: (dir: string, mp4: string) => Promise<DeliveryState>
   flags?: Record<string, string | true>
 }
 
 /** What a receipt says that the folder no longer says: its state, gate, commit, criteria or video. Empty when it still matches. */
-export function receiptMismatches(receipt: Receipt, fresh: DeliveryState, videoFile: string): string[] {
+export function receiptMismatches(receipt: Receipt, fresh: DeliveryState, videoFile: string, current: Pick<Receipt, 'source' | 'review'>): string[] {
   const out: string[] = [];
   const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const now = totalState(fresh.criteria, fresh.gate);
@@ -500,6 +521,9 @@ export function receiptMismatches(receipt: Receipt, fresh: DeliveryState, videoF
     out.push(`commit: the receipt says ${receipt.commit?.sha ?? 'none'}, demo.json says ${fresh.commit?.sha ?? 'none'}`);
   }
   if (!sameJson(receipt.criteria, fresh.criteria)) { out.push('criteria: the states or minutes of the receipt differ from the current clips'); }
+  if (receipt.source.sha256 !== current.source.sha256) { out.push('source: the exported MP4 is not the one that was delivered (export again, review, and deliver again)'); }
+  if (receipt.review.manifestSha256 !== current.review.manifestSha256 || receipt.review.mp4Sha256 !== current.review.mp4Sha256) { out.push('review: review/ was made again since deliver (the verdicts judged another video)'); }
+  if (!sameJson(receipt.recordedAt, fresh.recordedAt)) { out.push('recordedAt: the clips were recorded again since deliver'); }
   if (receipt.title !== fresh.title) { out.push('title: the receipt has another title than demo.json'); }
   if (!existsSync(videoFile)) { out.push(`video: ${videoFile} is missing`); }
   else {
@@ -524,10 +548,11 @@ export async function applyReceipt(dirArg: string, opts: ReceiptOptions): Promis
   if (opts.to !== 'local' && opts.url === undefined) { throw new DeliverUsageError(`receipt needs --url for ${opts.to}`); }
   if (opts.url !== undefined && !/^https:\/\/[^\s<>]+$/i.test(opts.url)) { throw new DeliverUsageError('--url must start with https:// and hold no space, < or >'); }
   const receipt = parseReceipt(readFileSync(receiptFile(dir), 'utf8'));
-  const fresh = await (opts.inspect ?? (async x => defaultInspect(x, opts.flags)))(dir);
-  if (!fresh.ok) { throw new DeliverError(`the folder is not deliverable any more:\n${fresh.problems.map(p => `  - ${p}`).join('\n')}`); }
+  if (opts.to === 'artifact' && receipt.video.bytes > ARTIFACT_MAX_BYTES) { throw new DeliverError(`the delivered video is ${(receipt.video.bytes / MB).toFixed(1)} MB, over the ${ARTIFACT_MAX_BYTES / MB} MB an artifact takes: run: explain deliver ${shq(dir)} --to artifact again, or publish it with Loom`); }
   const mp4 = opts.mp4 ?? await sourceMp4(dir, opts.out);
-  const problems = [...mp4Problems(dir, mp4), ...receiptMismatches(receipt, fresh, join(dir, 'delivery', 'video.mp4'))];
+  const fresh = await (opts.inspect ?? (async (x, m) => defaultInspect(x, m, opts.flags)))(dir, mp4);
+  if (!fresh.ok) { throw new DeliverError(`the folder is not deliverable any more:\n${fresh.problems.map(p => `  - ${p}`).join('\n')}`); }
+  const problems = [...mp4Problems(dir, mp4), ...(existsSync(mp4) ? receiptMismatches(receipt, fresh, join(dir, 'delivery', 'video.mp4'), provenance(dir, mp4)) : [])];
   if (problems.length > 0) { throw new DeliverError(`the receipt does not match the folder, so no URL was recorded:\n${problems.map(p => `  - ${p}`).join('\n')}\nrun: explain deliver ${shq(dir)} again`); }
   const next: Receipt = {
     ...receipt,
@@ -581,7 +606,7 @@ export async function deliverCommand(positional: string[], flags: Record<string,
     }
     const { resolveOut, resolveTarget } = await import('./index.ts');
     const mp4 = resolveOut(flags.out, resolveTarget(dir));
-    const r = await deliverDemo(dir, { to, maxMb, mp4, flags });
+    const r = await deliverDemo(dir, { to, maxMb, mp4, flags, ...(typeof flags.out === 'string' ? { out: flags.out } : {}) });
     for (const w of r.receipt.warnings) { console.error(`explain: warning: ${w}`); }
     console.error(`${r.receipt.video.compressor}: ${(r.receipt.video.bytes / MB).toFixed(1)} MB at ${r.receipt.video.height}p; state ${r.receipt.state}`);
     for (const s of r.steps) { console.error(`- ${s}`); }
@@ -592,7 +617,7 @@ export async function deliverCommand(positional: string[], flags: Record<string,
 }
 
 /** explain receipt <dir> --url <url> --to <dest> [--shared] [--visibility <text>]: prints the receipt path. */
-export async function receiptCommand(positional: string[], flags: Record<string, string | true>, deps: { inspect?: (dir: string) => Promise<DeliveryState>, mp4?: string } = {}): Promise<number> {
+export async function receiptCommand(positional: string[], flags: Record<string, string | true>, deps: { inspect?: (dir: string, mp4: string) => Promise<DeliveryState>, mp4?: string } = {}): Promise<number> {
   try {
     const dirArg = positional[0];
     if (!dirArg) { throw new DeliverUsageError('receipt needs the explainer folder'); }
