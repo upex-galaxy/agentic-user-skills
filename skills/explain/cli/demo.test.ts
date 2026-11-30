@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { checkCoverage, checkFreshness, demoCommand, DemoError, evidenceText, expectedRecordingHash, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, loadClips, loadDemo, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, sceneStaleness, validateDemo } from './demo.ts';
+import { checkCoverage, checkFreshness, deliverable, demoCommand, DemoError, evidenceText, expectedRecordingHash, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, guardScene, loadClips, loadDemo, mergedFlow, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, sceneStaleness, validateDemo } from './demo.ts';
 import { inspectPage } from './headless.ts';
 import { ensureBuilt, footageDir, resolveTarget } from './index.ts';
 import { loadFlow, recordCommand, recordingHash } from './record.ts';
@@ -326,12 +326,14 @@ describe('generateScene', () => {
         expect(box.at).toBeCloseTo(8.15, 5);
         // The verdict card comes once the box has been held 1.6 s and the camera's last reset (here 1.6 s) is over; the page dims without blur.
         const dim = calls.filter(c => c[0] === 'backstage').at(-1)![1] as { at: number, until: number, blur: number, dim: number };
-        expect(dim.at).toBeCloseTo(8.15 + 1.6 + 0.3, 5);
+        expect(dim.at).toBeCloseTo(8.15 + 1.7 + 0.3, 5);
         expect(dim).toMatchObject({ blur: 0, until: dim.at + 2.2 });
         expect(dim.dim).toBeCloseTo(0.55, 5);
         // The box has faded out (0.35 s) before the stamp lands, and was held at least 1.6 s.
-        expect(box.until).toBeCloseTo(dim.at - 0.25, 5);
-        expect(box.until - box.at).toBeGreaterThanOrEqual(1.6);
+        expect(box.until).toBeCloseTo(dim.at - 0.4, 5);
+        expect(box.until - box.at).toBeGreaterThanOrEqual(1.6 - 1e-9);
+        // The box is completely gone (until + its 0.35 s fade) before the stamp lands: no overlap frame with the card.
+        expect(box.until + 0.35).toBeLessThanOrEqual((calls.find(c => c[0] === 'stamp')![1] as { at: number }).at);
         const card = calls.find(c => c[0] === 'stamp')![1] as { text: string, at: number };
         expect(card.text).toBe('Cumple');
         // The card is in at once: the panel is opaque within a frame and the dim ramp is 0.2 s.
@@ -517,6 +519,97 @@ describe('release demo end to end (real Chrome)', () => {
     }
     finally { out.mockRestore(); err.mockRestore(); }
   }, 180_000);
+});
+
+describe('deliverable: one answer for deliver and receipt (real Chrome, after the end-to-end run above)', () => {
+  const dir = exampleDir();
+  const demo = loadDemo(dir);
+  const verdict = (verifier: string, pass: boolean, findings: unknown[] = []) => {
+    mkdirSync(join(dir, 'review', 'verdicts'), { recursive: true });
+    writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, pass, findings }));
+  };
+
+  test('blocks without review/ or verdicts, passes with them, and reports states, minutes, commit and the gate', async () => {
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await recordCommand([dir], {})).toBe(0);
+      expect(await demoCommand([dir], {})).toBe(0);
+      expect(await demoCommand([dir], { evidence: true })).toBe(0);
+      const blocked = await deliverable(dir);
+      expect(blocked.ok).toBe(false);
+      expect(blocked.problems.some(p => p.startsWith('no review/'))).toBe(true);
+      expect(blocked.problems.some(p => p.includes('the gate has no verdict from coverage, craft, comprehension, truth'))).toBe(true);
+      expect(blocked.criteria.map(r => r.minute)).toEqual([null, null, null]);
+
+      mkdirSync(join(dir, 'review'), { recursive: true });
+      writeFileSync(join(dir, 'review', 'review.json'), '{}');
+      for (const v of ['coverage', 'comprehension', 'truth']) { verdict(v, true); }
+      verdict('craft', true, [{ severity: 'minor', issue: 'the stamp is a little big' }]);
+      const ok = await deliverable(dir);
+      expect(ok.problems).toEqual([]);
+      expect(ok.ok).toBe(true);
+      expect(ok.state).toBe('Cumple');
+      expect(ok.gate).toMatchObject({ present: true, passed: true, missing: [], rounds: 1, open: ['minor: the stamp is a little big'] });
+      expect(ok.commit).toBeNull();
+      expect(ok.warnings).toContain('demo.json has no "commit": this video cannot serve as PR evidence');
+      expect(ok.title).toBe(demo.title);
+      expect(ok.preview).toBe('file:///release-demo/app');
+      expect(ok.recordedAt!.from <= ok.recordedAt!.to).toBe(true);
+      // The minutes are the ones evidence.md has.
+      const md = readFileSync(join(dir, 'evidence.md'), 'utf8');
+      expect(ok.criteria.map(r => r.id)).toEqual(['ac1', 'ac2', 'ac3']);
+      for (const r of ok.criteria) {
+        expect(r.state).toBe('Cumple');
+        expect(r.text).toBe(demo.criteria.find(c => c.id === r.id)!.text);
+        expect(md).toContain(`| ${r.id} | ${r.text} | ${r.minute} | Cumple |`);
+        expect(r.t).toBeGreaterThan(0);
+      }
+
+      // A gate that did not pass does not block delivery: the total says so.
+      verdict('craft', false, [{ severity: 'major', issue: 'the cursor misses the button' }]);
+      const failed = await deliverable(dir);
+      expect(failed.ok).toBe(true);
+      expect(failed.state).toBe('No aprobado por la puerta');
+      expect(failed.gate).toMatchObject({ passed: false, open: ['major: the cursor misses the button'] });
+
+      // A hand-made scene is refused, or allowed and then every verdict says Revisar.
+      verdict('craft', true);
+      const scene = readFileSync(join(dir, 'scene.js'), 'utf8');
+      writeFileSync(join(dir, 'scene.js'), scene.replace(/^export const generatedFrom = .*$/m, ''));
+      const refused = await deliverable(dir);
+      expect(refused.ok).toBe(false);
+      expect(refused.problems[0]).toContain('scene.js has no generatedFrom');
+      const hand = await deliverable(dir, { allowHandScene: true });
+      expect(hand.ok).toBe(true);
+      expect(hand.handScene).toBe(true);
+      expect(hand.state).toBe('Revisar');
+      expect(hand.criteria.every(r => r.state === 'Revisar')).toBe(true);
+      writeFileSync(join(dir, 'scene.js'), scene);
+
+      // A clip recorded again after the scene: the scene is older than it.
+      const file = join(dir, 'footage', 'ac2', 'clip.json');
+      const clip = JSON.parse(readFileSync(file, 'utf8')) as ClipMeta;
+      writeFileSync(file, JSON.stringify({ ...clip, recordedAt: '2099-01-01T00:00:00.000Z' }));
+      expect((await deliverable(dir)).problems).toEqual([expect.stringContaining('scene.js is older than the clips of ac2')]);
+      writeFileSync(file, JSON.stringify(clip));
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  }, 240_000);
+
+  test('a clip of another commit blocks delivery; the verdict of an allowed app error says Revisar', async () => {
+    const raw = JSON.parse(readFileSync(join(dir, 'demo.json'), 'utf8')) as Record<string, unknown>;
+    raw.commit = 'abcdef1234567';
+    raw.repo = 'o/n';
+    writeFileSync(join(dir, 'demo.json'), JSON.stringify(raw));
+    const d = await deliverable(dir);
+    expect(d.ok).toBe(false);
+    expect(d.problems.filter(p => p.includes('recorded for commit none but demo.json says abcdef1234567')).map(p => p.split(':')[0])).toEqual(['ac1', 'ac2', 'ac3']);
+    expect(d.commit).toEqual({ repo: 'o/n', sha: 'abcdef1234567' });
+    delete raw.commit;
+    delete raw.repo;
+    writeFileSync(join(dir, 'demo.json'), JSON.stringify(raw));
+  });
 });
 
 describe('narration anchors', () => {
@@ -982,21 +1075,128 @@ describe('a scene.js older than its clips is refused', () => {
     finally { out.mockRestore(); err.mockRestore(); }
   });
 
-  test('a hand-made scene.js, a folder without demo.json, and a scene older-format without the identity', async () => {
+  test('P1: with a demo.json, a scene without generatedFrom is refused whatever its first line says; --allow-hand-scene marks it hand-made', async () => {
     const { dir, out, err } = await written();
     try {
       const scene = readFileSync(join(dir, 'scene.js'), 'utf8');
-      // Without the generatedFrom line (an older generator) every clip counts as newer than the scene.
+      // The generated header is only a comment: dropping the constant (or faking the header) must not get the scene through.
       writeFileSync(join(dir, 'scene.js'), scene.replace(/^export const generatedFrom = .*$/m, ''));
-      expect(sceneStaleness(dir)).toContain('scene.js is older than the clips of ac1, ac2, ac3');
-      // Written by hand: nobody promised it follows the clips.
+      expect(guardScene(dir)).toMatchObject({ ok: false, handMade: true });
+      expect(sceneStaleness(dir)).toContain('scene.js has no generatedFrom');
       writeFileSync(join(dir, 'scene.js'), '// mine\n');
-      expect(sceneStaleness(dir)).toBeUndefined();
-      // No demo.json: not a release demo.
+      expect(guardScene(dir).ok).toBe(false);
+      expect(guardScene(dir, { allowHandScene: true })).toEqual({ ok: true, handMade: true });
+      expect(sceneStaleness(dir, { allowHandScene: true })).toBeUndefined();
+      // No demo.json: not a release demo, nothing to check.
       rmSync(join(dir, 'demo.json'));
-      expect(sceneStaleness(dir)).toBeUndefined();
+      expect(guardScene(dir)).toEqual({ ok: true, handMade: false });
     }
     finally { out.mockRestore(); err.mockRestore(); }
+  });
+
+  test('P1 and P2: check, export, stills, sheet, build, preview, review and --evidence refuse a hand-made scene; the flag lets build through', async () => {
+    const { dir, out, err } = await written();
+    try {
+      writeFileSync(join(dir, 'scene.js'), 'export default ({ scene }) => ({ title: \'x\', scenes: [scene({ name: \'a\', dur: 3, build(s) { s.heading({ text: \'x\' }); } })] });\n');
+      const { main } = await import('./index.ts');
+      for (const cmd of ['check', 'export', 'stills', 'sheet', 'build', 'preview']) {
+        expect(await main([cmd, dir])).toBe(1);
+        expect(String(err.mock.calls.at(-1)?.[0])).toContain('scene.js has no generatedFrom');
+      }
+      const { reviewDemo } = await import('./review.ts');
+      expect(await reviewDemo(dir).then(() => '', (e: Error) => e.message)).toContain('scene.js has no generatedFrom');
+      expect(await demoCommand([dir], { evidence: true })).toBe(1);
+      expect(String(err.mock.calls.at(-1)?.[0])).toContain('scene.js has no generatedFrom');
+      // Explicitly allowed, a build goes through.
+      expect(await main(['build', dir, '--allow-hand-scene'])).toBe(0);
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  });
+});
+
+describe('commit: the video belongs to the deployed commit demo.json names', () => {
+  const SHA = '0123456789abcdef0123456789abcdef01234567';
+
+  test('commit is 7 to 40 hex characters and repo is owner/name; both are optional', () => {
+    expect(validateDemo(base()).commit).toBeUndefined();
+    const demo = validateDemo(base({ commit: SHA.toUpperCase(), repo: 'upex-galaxy/dojoteca' }), EXAMPLE);
+    expect(demo.commit).toBe(SHA);
+    expect(demo.repo).toBe('upex-galaxy/dojoteca');
+    expect(validateDemo(base({ commit: '0123abc' }), EXAMPLE).commit).toBe('0123abc');
+    for (const bad of ['abc123', 'g'.repeat(10), `${SHA}0`, 12345678, '']) { expect(message(() => validateDemo(base({ commit: bad })))).toContain('"commit" must be a hex commit SHA of 7 to 40 characters'); }
+    for (const bad of ['dojoteca', 'a/b/c', '/x', 3]) { expect(message(() => validateDemo(base({ repo: bad })))).toContain('"repo" must be owner/name'); }
+  });
+
+  test('freshness refuses a clip of another commit (or with none) when demo.json names one; an abbreviation of the same commit passes', () => {
+    const { dir, clips } = freshFolder();
+    const demo = loadDemo(dir);
+    expect(checkFreshness(dir, demo, clips)).toEqual([]);
+    const named = { ...demo, commit: SHA };
+    expect(checkFreshness(dir, named, clips).map(e => e.split(':')[0])).toEqual(['ac1', 'ac2', 'ac3']);
+    expect(checkFreshness(dir, named, clips)[0]).toContain(`the clip was recorded for commit none but demo.json says ${SHA}`);
+    const same = Object.fromEntries(Object.entries(clips).map(([id, c]) => [id, { ...c, commit: SHA.slice(0, 9) }]));
+    expect(checkFreshness(dir, named, same)).toEqual([]);
+    const other = { ...same, ac2: { ...same.ac2, commit: 'fedcba9876' } };
+    expect(checkFreshness(dir, named, other)).toEqual([expect.stringContaining(`ac2: the clip was recorded for commit fedcba9876 but demo.json says ${SHA}`)]);
+    // Too short to name a commit: refused.
+    expect(checkFreshness(dir, named, { ...same, ac1: { ...same.ac1, commit: '0123' } }).map(e => e.split(':')[0])).toEqual(['ac1']);
+  });
+
+  test('evidence.md shows the commit (and repo), or says the video cannot serve as PR evidence', () => {
+    const { demo, clips } = freshFolder();
+    const scenes = [{ name: 'ac1', start: 6.5 }, { name: 'ac2', start: 20 }, { name: 'ac3', start: 80 }];
+    expect(evidenceText(demo, clips, scenes, [])).toContain('Commit: ninguno. Este video no sirve como evidencia de un PR.');
+    expect(evidenceText({ ...demo, commit: SHA, repo: 'o/n' }, clips, scenes, [])).toContain(`Commit: ${SHA} (o/n)`);
+    expect(evidenceText({ ...demo, lang: 'en' }, clips, scenes, [])).toContain('Commit: none. This video cannot serve as PR evidence.');
+  });
+
+  test('demo warns once, without a commit, that the video cannot serve as PR evidence; with one it does not', async () => {
+    const { dir } = freshFolder();
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await demoCommand([dir], {})).toBe(0);
+      const warns = err.mock.calls.map(c => String(c[0])).filter(m => m.includes('cannot serve as PR evidence'));
+      expect(warns).toHaveLength(1);
+      expect(warns[0]).toContain('demo.json has no "commit"');
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  });
+
+  test('recordDemo passes the commit and repo to the recorder, so clip.json carries them (real Chrome)', async () => {
+    const dir = exampleDir();
+    const raw = JSON.parse(readFileSync(join(dir, 'demo.json'), 'utf8')) as Record<string, unknown>;
+    raw.commit = SHA;
+    raw.repo = 'o/n';
+    writeFileSync(join(dir, 'demo.json'), JSON.stringify(raw));
+    const demo = loadDemo(dir);
+    await recordDemo(dir, demo, { only: 'ac3' });
+    const meta = JSON.parse(readFileSync(join(dir, 'footage', 'ac3', 'clip.json'), 'utf8')) as ClipMeta;
+    expect(meta.commit).toBe(SHA);
+    expect(meta.repo).toBe('o/n');
+    expect(checkFreshness(dir, demo, { ac3: meta }).filter(e => e.includes('commit'))).toEqual([]);
+  }, 60_000);
+});
+
+describe('P7: moving the explainer folder does not make a clip stale', () => {
+  test('a demo-level storage reaches the hash as a path relative to the flow, not an absolute one', () => {
+    const { dir, clips } = freshFolder();
+    writeFileSync(join(dir, 'flows', 'start.storage.json'), '{"cookies":[],"origins":[]}');
+    const raw = JSON.parse(readFileSync(join(dir, 'demo.json'), 'utf8')) as Record<string, unknown>;
+    raw.auth = { storage: 'flows/start.storage.json' };
+    writeFileSync(join(dir, 'demo.json'), JSON.stringify(raw));
+    const demo = loadDemo(dir);
+    // What the recorder hashes for ac1: its flow with the storage as the flow's folder sees it.
+    const merged = mergedFlow(dir, demo, demo.criteria[0]);
+    expect(merged.flow.storage).toBe('start.storage.json');
+    const at = { ...clips, ac1: { ...clips.ac1, flowHash: expectedRecordingHash(dir, demo, demo.criteria[0]) } };
+    expect(checkFreshness(dir, demo, at).filter(e => e.startsWith('ac1:') && e.includes('flowHash'))).toEqual([]);
+    // The whole folder moves: the same clip is still fresh.
+    const moved = temp();
+    cpSync(dir, moved, { recursive: true });
+    const demo2 = loadDemo(moved);
+    expect(expectedRecordingHash(moved, demo2, demo2.criteria[0])).toBe(at.ac1.flowHash);
+    expect(checkFreshness(moved, demo2, at).filter(e => e.startsWith('ac1:') && e.includes('flowHash'))).toEqual([]);
   });
 });
 

@@ -173,7 +173,7 @@ async function sheetFromMp4Scene(mp4: string, out: string, scene: { start: numbe
 export interface ReviewResult { dir: string, frames: number, sheets: number, seconds: number }
 
 /** Write <dir>/review/ (replacing an older one). `mp4`: cut every frame and sheet from that file with ffmpeg instead of rendering it in the page. */
-export async function reviewDemo(dir: string, opts: { mp4?: string } = {}): Promise<ReviewResult> {
+export async function reviewDemo(dir: string, opts: { mp4?: string, allowHandScene?: boolean } = {}): Promise<ReviewResult> {
   const started = performance.now();
   const demo = loadDemo(dir);
   const clips = loadClips(dir, demo);
@@ -182,7 +182,7 @@ export async function reviewDemo(dir: string, opts: { mp4?: string } = {}): Prom
   const stale = checkFreshness(dir, demo, clips);
   if (stale.length > 0) { throw new DemoError(`the footage cannot be reviewed:\n${stale.map(e => `  - ${e}`).join('\n')}`); }
   // Then the scene: generated from older clips, it would show their verdict over the new footage.
-  const outdated = sceneStaleness(dir);
+  const outdated = sceneStaleness(dir, { allowHandScene: opts.allowHandScene === true });
   if (outdated !== undefined) { throw new DemoError(outdated); }
   if (!existsSync(join(dir, 'scene.js'))) { throw new DemoError(`no scene.js in ${dir}; run: explain demo <dir>`); }
   if (opts.mp4 !== undefined) {
@@ -252,7 +252,7 @@ export async function reviewCommand(positional: string[], flags: Record<string, 
       const target = resolveTarget(dir);
       mp4 = resolveOut(flags.out, target, await ensureBuilt(target, undefined));
     }
-    const r = await reviewDemo(dir, { mp4 });
+    const r = await reviewDemo(dir, { mp4, allowHandScene: flags['allow-hand-scene'] === true });
     console.error(`${r.sheets} sheets and ${r.frames} frames in ${r.seconds.toFixed(1)} s`);
     console.log(r.dir);
     return 0;
