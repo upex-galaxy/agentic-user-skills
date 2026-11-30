@@ -166,6 +166,7 @@ The numbers are stable because other files cite them.
 25. No periodic heartbeats: each one wakes the conductor to read the word "alive". A worker sends `worker_done`, `ask`, `escalation`, and nothing on a schedule (G34).
 26. The profile holds defaults. An explicit user instruction in the conductor session overrides them for that run; do not ask the user to confirm a default they never mentioned.
 27. In `jitso` mode only `jitso launch` starts a session. Never type `worker-start` or a harness command line there: the JITSO hook denies it, and an unlogged worker has no card.
+28. A fleet session, conductor or worker, does not grow past 300k tokens of context; an explicit user instruction sets another number for that run. At the limit it hands off to a fresh session or splits the remaining work: running one-shot subagents return (each has its own window), nothing new starts, and the handoff is written before any further verification or fix round (`references/conductor-cycle.md` section 8; workers: `references/worker-contract.md` rule 17). Split big work from the start so no session accumulates it: several workers with long missions, each using its own subagents, or a second conductor that runs its own fleet (nested depth limits it, G77). Whoever supervises a session reads its context size, where its screen footer shows it (G54), when handling its mail, and orders the handoff at the limit. A session that cannot see its own count (a conductor cannot, G54) bounds its scope up front and hands off when its supervisor or the owner says so.
 
 ---
 
@@ -243,7 +244,7 @@ Once per machine: `references/machine-setup.md` (binary and runtime, the per-age
 |---|---|
 | `references/conductor-cycle.md` | the conductor's cycle: scope files, launch order, readiness, mail, liveness, close, conductor-only operations, re-sync, harvest |
 | `references/providers/orca.md` · `providers/jitso.md` · `providers/README.md` | the commands per mode, and the interface a future provider answers |
-| `references/worker-contract.md` | the sixteen worker rules and their reasons |
+| `references/worker-contract.md` | the seventeen worker rules and their reasons |
 | `references/channel-discipline.md` | which verb carries what, reading a send result, pointer files |
 | `references/cross-session-messaging.md` | independent running sessions: native `SendMessage` first, Orca fallback bound first, inbound settings, trust rule |
 | `references/claims-protocol.md` | claims over shared data, arbitration, the no-runtime ledger |

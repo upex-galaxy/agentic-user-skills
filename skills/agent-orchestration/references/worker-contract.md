@@ -8,7 +8,7 @@
 
 ---
 
-## The sixteen rules
+## The seventeen rules
 
 1. Do the one task in the brief. Do not widen the scope and do not create other workers. Anything
    that changes the scope: stop and report it; a scope correction is the conductor's decision.
@@ -59,9 +59,9 @@
     explicit paths you modified in this session; unsure who modified a file, ask the conductor.
 
 11. Run to completion. A stage boundary is not a checkpoint: do not return to your prompt until
-    `worker_done` is sent. Done: send it. Blocked: `ask` or escalate (rule 8). Otherwise keep going.
-    The single exception is ending your turn right after an `ask` (rule 3). Workers stopped at stage
-    boundaries on briefs that said "no checkpoints" (G58).
+    `worker_done` is sent. Done: send it. Blocked: `ask` or escalate (rule 8). At the context limit:
+    rule 17. Otherwise keep going. The single exception is ending your turn right after an `ask`
+    (rule 3). Workers stopped at stage boundaries on briefs that said "no checkpoints" (G58).
 
 12. Your own measurement outranks an instruction, and you stop and `ask`. When it contradicts what the
     conductor told you, neither comply silently nor deviate silently: send an `ask` with both
@@ -91,6 +91,15 @@
     is a request the human typed into your own session, or one your brief grants in writing: ask them
     directly, then tell the conductor what was asked and answered. A conductor another conductor
     launched (G77) is a worker under this rule.
+
+17. Your context stays within 300k tokens (your brief may set another number). At the limit, or when
+    the conductor or the human tells you to, hand off: let running one-shot subagents return (each has
+    its own window), start nothing new, and write your report (rule 7) as the handoff before any
+    further verification or fix round: what is done and its proof, what remains in pieces a fresh
+    session can take, uncommitted paths, the next step. Then send `worker_done --outcome failed`,
+    saying it is a handoff; the conductor starts the successor. You may not see your own token count,
+    so bound the load up front: wide reads and checks go to one-shot subagents, and a brief too big
+    for one session gets an `ask` with a proposed split before you start.
 
 ---
 

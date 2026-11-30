@@ -146,6 +146,11 @@ A Run outlives its session. After lost context, a restart or a takeover, take th
 
 `kickoff.md` is the handoff pointer, written by the outgoing conductor and loadable as is: Run id, topology, rounds closed, what is in flight with ids, open claims, the next decision waiting for the owner, absolute paths of the scope files. One file, no archaeology. Sign messages with `ORCA_TERMINAL_HANDLE` plus the Run id.
 
+**At the context limit** (hard rule 28):
+
+- **Your own**: write `kickoff.md`, listing any close not yet run as pending. A fresh session takes the Run from it with the steps above, opened by the project's session-handoff flow, the owner, or a nested conductor's launcher.
+- **A worker's**: it sends `worker_done` as `failed`, with the handoff in its report (`references/worker-contract.md` rule 17). Launch the successor, or split the rest, with briefs that cite that report. Close the old worker, keeping its worktree for the successor with the reason in the roster (section 6, step 7).
+
 ---
 
 ## 9 Harvest

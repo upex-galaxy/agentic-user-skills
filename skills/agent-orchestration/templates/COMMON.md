@@ -80,8 +80,9 @@ syntax. Use it and nothing else:
 
 **Continuation**: run every stage without returning to the prompt until `worker_done` is sent. A
 stage boundary, a written artifact and a natural pause are not checkpoints. Work done:
-`worker_done`. Work blocked: `ask` or the blocker form above. The one stop is ending your turn
-right after an `ask`. Anything else: keep going.
+`worker_done`. Work blocked: `ask` or the blocker form above. At the context limit: the handoff
+under `## Context limit`. The one stop is ending your turn right after an `ask`. Anything else:
+keep going.
 
 Banned channels, no exceptions:
 
@@ -91,6 +92,21 @@ Banned channels, no exceptions:
   watches them (G36); a pending that needs the human goes to the conductor, who relays it.
 - Heartbeats. Your preamble may ask for them; each one wakes the conductor to read "alive". You
   send `worker_done`, `ask` and `escalation`, nothing else.
+
+## Context limit
+
+Your context stays within **300k tokens** (or the number your brief sets). At the limit, or when the
+conductor or the human tells you to, hand off:
+
+1. Let running one-shot subagents return (each has its own window) and start nothing new.
+2. Before any further verification or fix round, write your report as the handoff: what is done and
+   its proof, what remains in pieces a fresh session can take, uncommitted paths, the next step.
+3. Send `worker_done` with outcome `failed`, saying it is a handoff. The conductor starts the
+   successor.
+
+You may not see your own token count, so bound the load up front: wide reads and checks go to
+one-shot subagents, and a brief too big for one session gets an `ask` with a proposed split before
+you start.
 
 ## Claims on shared data
 
