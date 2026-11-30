@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
 import { buildHash, buildPage, insideSkillDir, readBuildHash, SKILL_DIR } from './build.ts';
 import { findChrome } from './chrome.ts';
-import { dateStamp, defaultAt, defaultStillTimes, diskSpaceProblem, ensureBuilt, explainerDir, exportNextStep, freeBytes, parseArgs, parseAt, parseBitrate, parsePreset, parseTimes, planStills, resolveOut, resolveTarget, sceneTemplate, sheetTimes, slugify, UsageError } from './index.ts';
+import { dateStamp, defaultAt, defaultStillTimes, diskSpaceProblem, ensureBuilt, explainerDir, exportNextStep, freeBytes, main, parseArgs, parseAt, parseBitrate, parsePreset, parseTimes, planStills, resolveOut, resolveTarget, sceneTemplate, sheetTimes, slugify, UsageError } from './index.ts';
 import { listPresets, newPreset } from './presets.ts';
 
 const temps: string[] = [];
@@ -342,5 +342,18 @@ describe('no video in a pull request', () => {
     for (const f of docs) {
       expect(readFileSync(f, 'utf8')).not.toMatch(/--attach|gh pr comment/);
     }
+  });
+});
+
+describe('deliver help', () => {
+  test('the help says an over-budget artifact is refused, never only warned', async () => {
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+    try { await main(['deliver', '--help']); }
+    finally { console.log = log; }
+    const help = lines.join('\n');
+    expect(help).toContain('refuses the artifact');
+    expect(help).not.toContain('then a warning');
   });
 });

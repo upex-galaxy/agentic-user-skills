@@ -46,6 +46,10 @@ Recommend them in this order. The person may pick another way.
 
 `<dir>/delivery.md` holds the same for a PR body, between `<!-- explain:release-demo v1 sha=<sha> -->` and `<!-- /explain:release-demo -->`. A PR flow replaces the whole block, never appends.
 
+## Limits
+
+`receipt` refuses a receipt whose video, review, clips or criteria changed after `deliver`, but `delivery.json` is a plain file: someone who edits its fields by hand, or replaces `delivery/video.mp4` and its recorded hash together, is not detected. Treat the receipt as a record kept by the agent, not as a signature.
+
 ## What a PR flow does with it (for the flow's own skill)
 
 1. Put the block at the top of the PR body, as one of its main checks. Without `shared`, leave the URL out and ask the person to share first.
