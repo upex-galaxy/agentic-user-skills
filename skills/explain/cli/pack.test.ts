@@ -121,7 +121,7 @@ describe('packDemo', () => {
     const md = read(r.dir, 'RENDER.md');
     expect(md).toContain('`VERCEL_BYPASS_TOKEN`');
     expect(md).toContain('`DEMO_USER_EMAIL`');
-    const order = ['explain record "$DIR"', 'explain demo "$DIR"', 'explain build "$DIR"', 'explain check "$DIR"', 'explain export "$DIR"', 'explain review "$DIR"', 'references/verifiers.md', '--evidence', 'gh pr comment'].map(s => md.indexOf(s));
+    const order = ['explain record "$DIR"', 'explain demo "$DIR"', 'explain build "$DIR"', 'explain check "$DIR"', 'explain export "$DIR"', 'explain review "$DIR"', 'references/verifiers.md', '--evidence', 'explain deliver "$DIR"', 'explain receipt "$DIR"'].map(s => md.indexOf(s));
     expect(order.every(i => i >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(md).toContain('never travels through git');

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
 import { buildHash, buildPage, insideSkillDir, readBuildHash, SKILL_DIR } from './build.ts';
 import { findChrome } from './chrome.ts';
-import { dateStamp, defaultAt, defaultStillTimes, diskSpaceProblem, ensureBuilt, explainerDir, freeBytes, parseArgs, parseAt, parseBitrate, parsePreset, parseTimes, planStills, resolveOut, resolveTarget, sceneTemplate, sheetTimes, slugify, UsageError } from './index.ts';
+import { dateStamp, defaultAt, defaultStillTimes, diskSpaceProblem, ensureBuilt, explainerDir, exportNextStep, freeBytes, parseArgs, parseAt, parseBitrate, parsePreset, parseTimes, planStills, resolveOut, resolveTarget, sceneTemplate, sheetTimes, slugify, UsageError } from './index.ts';
 import { listPresets, newPreset } from './presets.ts';
 
 const temps: string[] = [];
@@ -314,5 +314,23 @@ describe('entry point', () => {
     const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
     expect(src).not.toMatch(/^if \(import\.meta\.main\)[^\n]*\bawait\b/m);
     expect(src).toMatch(/^if \(import\.meta\.main\) \{ void main\(/m);
+  });
+});
+
+describe('export next step', () => {
+  test('a release demo is pointed at deliver, and no message offers an upload or suggests deleting', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'explain-next-'));
+    try {
+      const plain = exportNextStep(dir);
+      writeFileSync(join(dir, 'demo.json'), '{}');
+      const demo = exportNextStep(dir);
+      expect(demo).toContain('deliver');
+      expect(demo).toContain('never the file');
+      for (const m of [plain, demo]) {
+        expect(m).not.toMatch(/upload|attach|transient/i);
+      }
+      expect(plain).toContain('if you no longer need them');
+    }
+    finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
