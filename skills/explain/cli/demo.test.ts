@@ -1,4 +1,4 @@
-import type { ClipMeta, Criterion, Demo, VoiceLengths } from './demo.ts';
+import type { ClipMeta, Criterion, Demo, RawSeg, VoiceLengths } from './demo.ts';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1302,6 +1302,69 @@ describe('P7: moving the explainer folder does not make a clip stale', () => {
 });
 
 /* eslint-disable ts/no-explicit-any */
+describe('every click, fill and select gets its zoom (the real cursa clips and the plan the generator writes)', () => {
+  const CURSA = join(import.meta.dir, '..', 'engine', 'fixtures', 'cursa');
+  const AREA = { x: 80, y: 120, w: 1760, h: 870 };
+
+  /** Build a criterion's scene the way a generated scene.js does (explicit segments from the plan, follow at zoom 1.4) and return what follow did. */
+  async function follow(id: string, over?: (segments: RawSeg[], meta: ClipMeta) => RawSeg[]) {
+    const { createAssets } = await import('../engine/assets.js');
+    const { createEngine, kit } = await import('../engine/index.js');
+    const { installRoughStub, makeStubCtx } = await import('../engine/stub-ctx.ts');
+    const { hologram } = await import('../engine/test-presets.ts');
+    const meta = JSON.parse(readFileSync(join(CURSA, `${id}.clip.json`), 'utf8')) as ClipMeta;
+    const criterion = loadDemo(EXAMPLE).criteria.find(c => c.id === id)!;
+    const plan = planCriterion(criterion, meta);
+    const segments = over ? over(plan.segments, meta) : plan.segments;
+    const stub = makeStubCtx(0.55);
+    installRoughStub(stub.log);
+    const assets = createAssets({ clips: { [id]: meta } }, { fetch: async (u: string) => ({ ok: true, status: 200, blob: async () => u }), decode: async (u: string) => ({ u }) });
+    const made: any = {};
+    createEngine({ canvas: stub.canvas, style: hologram, spec: { title: 't', scenes: [kit.scene({ name: 'a', dur: plan.play + 8, build: (s: any) => {
+      made.f = s.footage({ id: 'cam', clip: id, frame: 'browser', segments, timeSkip: true, at: FOOTAGE_AT, area: AREA });
+      made.follow = s.follow({ footage: 'cam', zoom: 1.4 });
+    } })] }, assets } as any);
+    return { meta, f: made.f, follow: made.follow, plan };
+  }
+
+  const actions = (meta: ClipMeta) => meta.events.filter(e => e.type === 'step' && ['click', 'fill', 'select'].includes(e.do ?? ''));
+
+  for (const id of ['ac1', 'ac2', 'ac3']) {
+    test(`${id}: each click, fill and select that maps to a scene time has a follow focus`, async () => {
+      const { meta, f, follow: fol } = await follow(id);
+      let checked = 0;
+      for (const e of actions(meta)) {
+        if (f.sceneAt(e.t) === null) { continue; }
+        expect(fol.focuses.some((x: any) => x.event.type === 'step' && x.event.t === e.t)).toBe(true);
+        checked++;
+      }
+      expect(checked > 0 || id === 'ac3').toBe(true);
+    });
+  }
+
+  test('ac2: the confirm click before the backstage window has its focus, held and reset before the window starts', async () => {
+    const { meta, f, follow: fol, plan } = await follow('ac2');
+    const click = actions(meta).filter(e => e.do === 'click').at(-1)!;
+    const te = f.sceneAt(click.t) as number;
+    const focus = fol.focuses.find((x: any) => x.event.t === click.t);
+    expect(focus).toBeDefined();
+    const [win] = f.backstages as Array<{ at: number }>;
+    const reset = fol.resets.find((r: any) => r.at >= focus.at + focus.dur - 1e-9);
+    // The camera has arrived by the click, and is back at 1x before the window starts: nothing is cut short.
+    expect(focus.at + focus.dur).toBeLessThanOrEqual(te - 0.3);
+    expect(reset.at + reset.dur).toBeLessThanOrEqual(win.at + 1e-9);
+    expect(reset.at).toBeGreaterThanOrEqual(te + 0.2);
+    // The room came from a frozen frame right after the click (a hold in the plan), not from moving the click.
+    expect(plan.segments.some(s => s.hold !== undefined && s.backstage === undefined && s.from >= click.t - 1e-9 && s.from <= (click.end ?? click.t) + 0.06)).toBe(true);
+  });
+
+  test('the defect: on the plain auto segments (no generator holds) ac2 has clicks with no zoom', async () => {
+    const { meta, f, follow: fol } = await follow('ac2', (_segments, clipMeta) => footagePlan(clipMeta).segs.map(({ at: _at, end: _end, ...s }) => s));
+    const missing = actions(meta).filter(e => f.sceneAt(e.t) !== null && !fol.focuses.some((x: any) => x.event.type === 'step' && x.event.t === e.t));
+    expect(missing.length).toBeGreaterThan(0);
+  });
+});
+
 /** Run one scene of a generated scene.js against a recording builder; its calls as [name, options]. */
 async function buildCriterionCalls(source: string, name: string): Promise<Array<[string, Record<string, any>]>> {
   const file = join(temp(), 'scene.js');

@@ -600,6 +600,12 @@ function mergeHolds(list: RawSeg[]): RawSeg[] {
 
 /** A click, fill or select starts at least this long after the previous step ends, so the cursor can be seen travelling to it. */
 const TRAVEL_MIN = 0.7;
+/** s.follow's defaults: it arrives FOLLOW_LEAD before an event, holds FOLLOW_HOLD from the arrival and takes FOLLOW_MOVE to go back. */
+const FOLLOW_LEAD = 0.7;
+const FOLLOW_HOLD = 1.0;
+const FOLLOW_MOVE = 0.6;
+/** The shortest move s.follow keeps (its MIN): the camera needs this long to arrive on the next event. */
+const FOLLOW_ARRIVE = 0.25;
 /** The first action of a clip happens at least this long after the incoming transition ends. */
 const OPEN_AFTER = 1.2;
 
@@ -627,6 +633,43 @@ function padSegments(clip: ClipMeta, list: RawSeg[]): RawSeg[] {
     }
     if (need > 0.02) { segments = insertHold(segments, e.t, need, Math.min(HOLD_BEFORE, Math.max(0, e.t - prevEnd))); }
   });
+  // A page change between two zoomed events resets the camera first (s.follow): the next event needs the reset to finish and
+  // the camera to arrive again, or it loses its zoom. Give that time as a hold right after the first event.
+  const follows = [...steps.filter(s => ['click', 'fill', 'select'].includes(s.do ?? '')), ...clip.events.filter(e => e.type === 'proof')].sort((a, b) => a.t - b.t);
+  const navs = clip.events.filter(e => e.type === 'nav');
+  for (let i = 0; i + 1 < follows.length; i++) {
+    const a = follows[i];
+    const b = follows[i + 1];
+    if (a.type !== 'step' || !navs.some(n => n.t > a.t && n.t <= b.t)) { continue; }
+    const segs = footagePlan(clip, segments).segs;
+    const ta = planSceneAt(segs, a.t);
+    const tb = planSceneAt(segs, b.t);
+    if (ta === null || tb === null) { continue; }
+    const taEnd = planSceneAt(segs, a.end ?? a.t) ?? ta;
+    const gap = Math.max(FOLLOW_HOLD - FOLLOW_LEAD, taEnd - ta + 0.2) + FOLLOW_MOVE + FOLLOW_ARRIVE + FOLLOW_LEAD + 0.1;
+    const late = gap - (tb - ta);
+    if (late > 0.02) { segments = insertHold(segments, Math.max(a.t, Math.min(Math.max(a.end ?? a.t, a.t + 0.05), b.t - 0.02)), late, 0); }
+  }
+  // A click, fill or select just before a backstage window needs time after it: s.follow keeps the camera at 1x during the
+  // window and resets before it, so an event closer to the window than the camera needs never gets its zoom.
+  const backstages = clip.events.filter(e => e.type === 'backstage').sort((a, b) => a.t - b.t);
+  for (const e of steps.filter(s => ['click', 'fill', 'select'].includes(s.do ?? ''))) {
+    const b = backstages.find(x => x.t >= e.t - 1e-9);
+    if (b === undefined) { continue; }
+    const segs = footagePlan(clip, segments).segs;
+    const te = planSceneAt(segs, e.t);
+    const window = planSceneAt(segs, b.t);
+    if (te === null || window === null) { continue; }
+    const tEnd = planSceneAt(segs, e.end ?? e.t) ?? te;
+    // The camera holds FOLLOW_HOLD from its arrival (FOLLOW_LEAD before the event), or until the event ends plus 0.2 s, then moves back.
+    const need = Math.max(FOLLOW_HOLD - FOLLOW_LEAD, tEnd - te + 0.2) + FOLLOW_MOVE + 0.1;
+    const late = te + need - window;
+    if (late > 0.02) {
+      // Frozen frame right after the event (never past the window's own start in the clip).
+      const h = Math.max(e.t, Math.min(Math.max(e.end ?? e.t, e.t + 0.05), b.t - 0.02));
+      segments = insertHold(segments, h, late, 0);
+    }
+  }
   return mergeHolds(segments);
 }
 
