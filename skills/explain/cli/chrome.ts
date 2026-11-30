@@ -158,15 +158,18 @@ export function launchChrome(url: string, binary = findChrome(), options: Launch
           proc.kill('SIGKILL');
           await within(proc.exited, 2000);
         }
-        // Chrome helper processes can hold the profile briefly; retry, it is ours and disposable.
-        for (let i = 0; i < 10; i++) {
-          try {
-            rmSync(profile, { recursive: true, force: true });
-            return;
+        // Chrome's helper processes can outlive it for a moment and write into the profile again after a delete (seen on
+        // Linux): delete, then confirm it stays gone, for up to 1.5 s. The profile is ours and disposable.
+        const deadline = Date.now() + 1500;
+        for (;;) {
+          try { rmSync(profile, { recursive: true, force: true }); }
+          catch {}
+          await Bun.sleep(150);
+          if (!existsSync(profile)) {
+            await Bun.sleep(250);
+            if (!existsSync(profile)) { return; }
           }
-          catch {
-            await Bun.sleep(200);
-          }
+          if (Date.now() > deadline) { return; }
         }
       })();
       return killing;
