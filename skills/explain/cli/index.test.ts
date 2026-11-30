@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -332,5 +332,15 @@ describe('export next step', () => {
       expect(plain).toContain('if you no longer need them');
     }
     finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('no video in a pull request', () => {
+  test('neither SKILL.md nor any reference offers to attach a video to a pull request', () => {
+    const skill = join(import.meta.dir, '..');
+    const docs = [join(skill, 'SKILL.md'), ...readdirSync(join(skill, 'references')).map(f => join(skill, 'references', f))];
+    for (const f of docs) {
+      expect(readFileSync(f, 'utf8')).not.toMatch(/--attach|gh pr comment/);
+    }
   });
 });
