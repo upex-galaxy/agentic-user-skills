@@ -3,9 +3,10 @@
 // and a summary of the recorded clips. The plan (which frames, which times) is a pure function, tested without a browser.
 import type { ClipEvent, ClipMeta, Demo, RawSeg } from './demo.ts';
 import type { SceneInfo, VoiceBeat } from './headless.ts';
+import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { checkFreshness, DemoError, demoPlans, DemoUsageError, exportedMp4, FOOTAGE_AT, footagePlan, loadClips, loadDemo, mp4Staleness, planSceneAt, sceneGeneratedFrom, sceneStaleness, sha256File } from './demo.ts';
+import { checkFreshness, criteriaFingerprint, DemoError, demoPlans, DemoUsageError, exportedMp4, FOOTAGE_AT, footagePlan, loadClips, loadDemo, mp4Staleness, planSceneAt, sceneGeneratedFrom, sceneStaleness, sha256File } from './demo.ts';
 import { sheet, stillFile, stills, stillsFromMp4 } from './export.ts';
 import { inspectPage } from './headless.ts';
 
@@ -231,6 +232,10 @@ export async function reviewDemo(dir: string, opts: { mp4?: string, out?: string
     // deliverable refuses verdicts that are older than this file or made for another MP4.
     mp4: existsSync(exported) ? { file: exported, sha256: sha256File(exported), bytes: statSync(exported).size } : null,
     generatedFrom: sceneGeneratedFrom(dir),
+    // The criteria as this video shows them (id, text, title) and this review's identity: deliverable compares the first with
+    // demo.json, and a verdict stamped with another reviewId judged another video.
+    criteria: criteriaFingerprint(demo),
+    reviewId: randomUUID(),
     source: opts.mp4 === undefined ? 'page' : 'mp4',
     duration: info.duration,
     scenes: info.scenes.map(s => ({ name: s.name, start: r2(s.start), dur: r2(s.dur) })),

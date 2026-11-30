@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { checkCoverage, checkFreshness, deliverable, demoCommand, DemoError, evidenceText, expectedRecordingHash, exportedMp4, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, guardScene, loadClips, loadDemo, mergedFlow, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, sceneGeneratedFrom, sceneStaleness, sha256File, validateDemo } from './demo.ts';
+import { checkCoverage, checkFreshness, criteriaFingerprint, deliverable, demoCommand, DemoError, evidenceText, expectedRecordingHash, exportedMp4, FOOTAGE_AT, footagePlan, GENERATED_HEADER, generateScene, guardScene, loadClips, loadDemo, mergedFlow, minute, planCriterion, planSceneAt, proofTime, recordDemo, RecordDemoError, resolveSay, reviewCriteria, sceneGeneratedFrom, sceneStaleness, sha256File, validateDemo } from './demo.ts';
 import { inspectPage } from './headless.ts';
 import { ensureBuilt, footageDir, resolveTarget } from './index.ts';
 import { loadFlow, recordCommand, recordingHash } from './record.ts';
@@ -565,11 +565,16 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
   const dir = exampleDir();
   const demo = loadDemo(dir);
   const verdicts = new Map<string, { pass: boolean, findings: unknown[] }>();
+  let reviewId = '';
+  let noMp4 = false;
   /** review/review.json as review writes it (hash of the exported MP4 when there is one, the scene's generation), then the verdicts after it. */
   const freshReview = async (): Promise<void> => {
     const mp4 = await exportedMp4(dir);
     mkdirSync(join(dir, 'review', 'verdicts'), { recursive: true });
-    writeFileSync(join(dir, 'review', 'review.json'), JSON.stringify({ version: 1, mp4: existsSync(mp4) ? { file: mp4, sha256: sha256File(mp4) } : null, generatedFrom: sceneGeneratedFrom(dir) }));
+    // A review is of an exported video: make one when the test has none yet.
+    if (!existsSync(mp4) && !noMp4) { writeFileSync(mp4, 'first export'); }
+    reviewId = `review-${Date.now()}-${Math.random()}`;
+    writeFileSync(join(dir, 'review', 'review.json'), JSON.stringify({ version: 1, mp4: existsSync(mp4) ? { file: mp4, sha256: sha256File(mp4) } : null, generatedFrom: sceneGeneratedFrom(dir), criteria: criteriaFingerprint(loadDemo(dir)), reviewId }));
     for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
   };
   const setVerdict = (verifier: string, pass: boolean, findings: unknown[] = []) => { verdicts.set(verifier, { pass, findings }); };
@@ -676,11 +681,15 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       expect(d.state).toBe('No aprobado por la puerta');
       await freshReview();
 
-      // An MP4 appears (or changes) after the review: the review was about another video.
+      // A review made before any export has no MP4 hash: it did not review a video, so it clears none.
+      rmSync(mp4);
+      noMp4 = true;
+      await freshReview();
+      noMp4 = false;
       writeFileSync(mp4, 'first export');
       d = await deliverable(dir);
       expect(d.ok).toBe(false);
-      expect(d.problems.some(p => p.includes('review/ was made for another video (the MP4 it reviewed was none'))).toBe(true);
+      expect(d.problems.some(p => p.includes('review/ has no MP4 hash') && p.includes('export'))).toBe(true);
       await freshReview();
       expect((await deliverable(dir)).ok).toBe(true);
       writeFileSync(mp4, 'second export, different bytes');
@@ -691,10 +700,107 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       // The scene was generated again from other clips: the review names another generation.
       writeFileSync(mp4, 'first export');
       await freshReview();
-      writeFileSync(review, JSON.stringify({ version: 1, mp4: { sha256: sha256File(mp4) }, generatedFrom: { ac1: { flowHash: 'x', recordedAt: 'y' } } }));
+      writeFileSync(review, JSON.stringify({ version: 1, mp4: { sha256: sha256File(mp4) }, generatedFrom: { ac1: { flowHash: 'x', recordedAt: 'y' } }, criteria: criteriaFingerprint(loadDemo(dir)), reviewId }));
       for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
       expect((await deliverable(dir)).problems).toEqual([expect.stringContaining('review/ was made for another generation of scene.js')]);
       rmSync(mp4);
+      await freshReview();
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  }, 120_000);
+
+  test('a review with a null or missing MP4 hash is refused; deliverable checks the MP4 it is given, never the default one', async () => {
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const v of ['coverage', 'craft', 'comprehension', 'truth']) { setVerdict(v, true); }
+      const review = join(dir, 'review', 'review.json');
+      const mp4 = await exportedMp4(dir);
+      await freshReview();
+      const base = JSON.parse(readFileSync(review, 'utf8')) as Record<string, unknown>;
+      const rewrite = (over: Record<string, unknown>) => {
+        writeFileSync(review, JSON.stringify({ ...base, ...over }));
+        for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
+      };
+      // "mp4": null, "mp4" missing, an empty hash: none of them reviewed a video.
+      for (const over of [{ mp4: null }, { mp4: undefined }, { mp4: { sha256: '' } }, { mp4: { file: 'x' } }]) {
+        rewrite(over);
+        const d = await deliverable(dir);
+        expect(d.ok).toBe(false);
+        expect(d.problems.some(p => p.includes('review/ has no MP4 hash'))).toBe(true);
+      }
+      // A delivered MP4 outside the default path: the review made for exactly that file clears it; the default one does not.
+      const other = join(temp(), 'delivered.mp4');
+      writeFileSync(other, 'the video that is delivered');
+      rewrite({ mp4: { file: other, sha256: sha256File(other) } });
+      expect((await deliverable(dir, { mp4: other })).ok).toBe(true);
+      const viaDefault = await deliverable(dir);
+      expect(viaDefault.ok).toBe(false);
+      expect(viaDefault.problems.some(p => p.includes('review/ was made for another video'))).toBe(true);
+      // The other way round: reviewed the default file, delivering another one is refused (no fallback to the default).
+      rewrite({ mp4: { file: mp4, sha256: sha256File(mp4) } });
+      expect((await deliverable(dir)).ok).toBe(true);
+      const elsewhere = await deliverable(dir, { mp4: other });
+      expect(elsewhere.ok).toBe(false);
+      expect(elsewhere.problems.some(p => p.includes('review/ was made for another video') && p.includes(other))).toBe(true);
+      // A delivered MP4 that does not exist cannot match any review.
+      expect((await deliverable(dir, { mp4: join(dir, 'nope.mp4') })).problems.some(p => p.includes('another video') && p.includes('no MP4'))).toBe(true);
+      await freshReview();
+    }
+    finally { out.mockRestore(); err.mockRestore(); }
+  }, 120_000);
+
+  test('demo.json criteria edited after review (id, text or title) are not what the video shows: refused until demo, export and review run again', async () => {
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    const original = readFileSync(join(dir, 'demo.json'), 'utf8');
+    try {
+      for (const v of ['coverage', 'craft', 'comprehension', 'truth']) { setVerdict(v, true); }
+      await freshReview();
+      expect((await deliverable(dir)).ok).toBe(true);
+      const edit = (fn: (c: Record<string, unknown>) => void) => {
+        const raw = JSON.parse(original) as { criteria: Array<Record<string, unknown>> };
+        fn(raw.criteria[1]);
+        writeFileSync(join(dir, 'demo.json'), JSON.stringify(raw));
+      };
+      edit((c) => { c.text = 'Otro texto del criterio'; });
+      let d = await deliverable(dir);
+      expect(d.ok).toBe(false);
+      expect(d.problems.some(p => p.includes('demo.json\'s criteria no longer match what the video shows') && p.includes('run demo') && p.includes('export and review again'))).toBe(true);
+      edit((c) => { c.title = 'Otro titulo aqui'; });
+      expect((await deliverable(dir)).problems.some(p => p.includes('demo.json\'s criteria no longer match'))).toBe(true);
+      // A review from before the fingerprint existed does not match either.
+      writeFileSync(join(dir, 'demo.json'), original);
+      const review = join(dir, 'review', 'review.json');
+      const manifest = JSON.parse(readFileSync(review, 'utf8')) as Record<string, unknown>;
+      delete manifest.criteria;
+      writeFileSync(review, JSON.stringify(manifest));
+      for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
+      d = await deliverable(dir);
+      expect(d.problems.some(p => p.includes('demo.json\'s criteria no longer match'))).toBe(true);
+      await freshReview();
+      expect((await deliverable(dir)).ok).toBe(true);
+    }
+    finally { writeFileSync(join(dir, 'demo.json'), original); out.mockRestore(); err.mockRestore(); }
+  }, 120_000);
+
+  test('a verdict stamped with another review id (copied back from an older review) does not count; unstamped ones follow the mtime rule', async () => {
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const v of ['coverage', 'craft', 'comprehension', 'truth']) { setVerdict(v, true); }
+      await freshReview();
+      const verdictFile = (v: string) => join(dir, 'review', 'verdicts', `round-1-${v}.json`);
+      // The runner stamps the review id: the right one counts, another one is the verdict of an older review.
+      writeFileSync(verdictFile('craft'), JSON.stringify({ verifier: 'craft', pass: true, findings: [], reviewId }));
+      expect((await deliverable(dir)).gate).toMatchObject({ present: true, stale: [] });
+      writeFileSync(verdictFile('craft'), JSON.stringify({ verifier: 'craft', pass: true, findings: [], reviewId: 'an-older-review' }));
+      const d = await deliverable(dir);
+      expect(d.ok).toBe(false);
+      expect(d.gate).toMatchObject({ present: false, missing: ['craft'], stale: ['craft'] });
+      // Unstamped verdicts (the prompts' own schema) are accepted by mtime alone.
+      writeFileSync(verdictFile('craft'), JSON.stringify({ verifier: 'craft', pass: true, findings: [] }));
+      expect((await deliverable(dir)).gate.present).toBe(true);
       await freshReview();
     }
     finally { out.mockRestore(); err.mockRestore(); }
@@ -731,6 +837,9 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       const manifest = JSON.parse(readFileSync(join(dir, 'review', 'review.json'), 'utf8')) as { mp4: { sha256: string, bytes: number } | null, generatedFrom: unknown };
       expect(manifest.mp4).toMatchObject({ sha256: sha256File(mp4), bytes: 'export of the second video, again'.length });
       expect(manifest.generatedFrom).toEqual(sceneGeneratedFrom(dir));
+      // review also records the criteria as the video shows them and its own identity.
+      expect((manifest as unknown as { criteria: string, reviewId: string }).criteria).toBe(criteriaFingerprint(loadDemo(dir)));
+      expect((manifest as unknown as { reviewId: string }).reviewId).toMatch(/^[0-9a-f-]{36}$/);
       expect((await deliverable(dir)).problems.some(p => p.includes('the gate has no verdict'))).toBe(true);
       await freshReview();
       expect((await deliverable(dir)).ok).toBe(true);
