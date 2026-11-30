@@ -72,6 +72,22 @@ describe('RENDER.md details', () => {
     const r = await packDemo(dir, { env: {} });
     expect(r.skippedStorage).toContain('session.storage.json');
     expect(read(r.dir, 'RENDER.md')).not.toContain(outside);
+    expect(read(r.dir, 'demo.json')).not.toContain(outside);
+    expect((JSON.parse(read(r.dir, 'demo.json')) as { auth: { storage: string } }).auth.storage).toBe('session.storage.json');
+  });
+
+  test('a flow whose storage is outside the folder is packed with the basename, placed beside the flow', async () => {
+    const outside = temp();
+    writeFileSync(join(outside, 'who.storage.json'), '{"cookies":[{"name":"s","value":"x"}],"origins":[]}');
+    const dir = exampleDir();
+    const flow = JSON.parse(read(dir, 'flows', 'ac1.flow.json')) as Record<string, unknown>;
+    flow.storage = join(outside, 'who.storage.json');
+    writeFileSync(join(dir, 'flows', 'ac1.flow.json'), JSON.stringify(flow));
+    const r = await packDemo(dir, { env: {} });
+    expect((JSON.parse(read(r.dir, 'flows', 'ac1.flow.json')) as { storage: string }).storage).toBe('who.storage.json');
+    expect(r.skippedStorage).toContain('flows/who.storage.json');
+    expect(read(r.dir, 'RENDER.md')).toContain('flows/who.storage.json');
+    for (const f of r.files) { expect(read(r.dir, f)).not.toContain(outside); }
   });
 });
 

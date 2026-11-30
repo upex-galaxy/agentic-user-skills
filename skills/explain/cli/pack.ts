@@ -171,26 +171,50 @@ export async function packDemo(dir: string, opts: { env?: Record<string, string 
   const inside = (p: string) => { const r = relative(root, p); return r !== '' && !r.startsWith('..') && !isAbsolute(r); };
   const names = new Set<string>(Object.values(demo.auth?.headersEnv ?? {}));
   const flows: string[] = [];
+  const rewrites = new Map<string, string>(); // flow -> storage basename
+  const placements = new Set<string>(); // where the cloud environment must place an outside storage file
   const storage = new Map<string, string>(); // absolute path -> why it is needed
-  if (demo.auth?.storage !== undefined) { storage.set(isAbsolute(demo.auth.storage) ? demo.auth.storage : join(root, demo.auth.storage), 'demo.json'); }
+  let demoStorage: string | undefined;
+  if (demo.auth?.storage !== undefined && !inside(isAbsolute(demo.auth.storage) ? demo.auth.storage : join(root, demo.auth.storage))) {
+    demoStorage = basename(demo.auth.storage);
+    placements.add(demoStorage);
+  }
+  else if (demo.auth?.storage !== undefined) { storage.set(isAbsolute(demo.auth.storage) ? demo.auth.storage : join(root, demo.auth.storage), 'demo.json'); }
   for (const c of demo.criteria) {
     if (isAbsolute(c.flow) || !inside(resolve(root, c.flow))) { throw new DemoError(`criterion ${c.id}: the flow "${c.flow}" must be a path inside the explainer folder, so the pack can carry it`); }
     flows.push(c.flow);
     const raw = JSON.parse(readFileSync(join(root, c.flow), 'utf8')) as unknown;
     flowEnvNames(raw, names);
-    if (isObject(raw) && typeof raw.storage === 'string' && !storage.has(resolve(root, dirname(c.flow), raw.storage))) { storage.set(resolve(root, dirname(c.flow), raw.storage), c.flow); }
+    if (isObject(raw) && typeof raw.storage === 'string' && !inside(resolve(root, dirname(c.flow), raw.storage))) {
+      // Outside the folder: the cloud has no such path. The packed flow names the basename, placed beside the flow.
+      rewrites.set(c.flow, basename(raw.storage));
+      placements.add(join(dirname(c.flow), basename(raw.storage)));
+    }
+    else if (isObject(raw) && typeof raw.storage === 'string' && !storage.has(resolve(root, dirname(c.flow), raw.storage))) { storage.set(resolve(root, dirname(c.flow), raw.storage), c.flow); }
   }
 
   rmSync(pack, { recursive: true, force: true });
   mkdirSync(pack, { recursive: true });
   try {
     const put = (rel: string, from: string) => { mkdirSync(dirname(join(pack, rel)), { recursive: true }); copyFileSync(from, join(pack, rel)); };
-    put('demo.json', join(root, 'demo.json'));
-    for (const f of flows) { put(f, join(root, f)); }
-    const skippedStorage: string[] = [];
+    if (demoStorage === undefined) { put('demo.json', join(root, 'demo.json')); }
+    else {
+      const raw = JSON.parse(readFileSync(join(root, 'demo.json'), 'utf8')) as { auth: { storage: string } };
+      raw.auth.storage = demoStorage;
+      writeFileSync(join(pack, 'demo.json'), `${JSON.stringify(raw, null, 2)}\n`);
+    }
+    for (const f of flows) {
+      const to = rewrites.get(f);
+      if (to === undefined) { put(f, join(root, f)); continue; }
+      const raw = JSON.parse(readFileSync(join(root, f), 'utf8')) as { storage: string };
+      raw.storage = to;
+      mkdirSync(dirname(join(pack, f)), { recursive: true });
+      writeFileSync(join(pack, f), `${JSON.stringify(raw, null, 2)}\n`);
+    }
+    const skippedStorage: string[] = [...placements];
     for (const abs of storage.keys()) {
       const rel = relative(root, abs);
-      if (!inside(abs) || !existsSync(abs) || !statSync(abs).isFile() || storageHasValues(readFileSync(abs, 'utf8'))) { skippedStorage.push(inside(abs) ? rel : basename(abs)); }
+      if (!existsSync(abs) || !statSync(abs).isFile() || storageHasValues(readFileSync(abs, 'utf8'))) { skippedStorage.push(rel); }
       else { put(rel, abs); }
     }
     for (const f of ['scene.js', 'explain.json']) { if (existsSync(join(root, f))) { put(f, join(root, f)); } }
