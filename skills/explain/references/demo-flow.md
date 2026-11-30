@@ -15,6 +15,7 @@ Lives in the explainer folder (`~/explainers/<yyyy-mm-dd>-<slug>/demo.json`). Pa
 | `url` | the preview's base URL; a relative path becomes a `file://` URL (the bundled example uses this) |
 | `viewport` | optional `{ w, h, dpr }`; default 1440 x 900 at dpr 2, which keeps a 2x zoom sharp |
 | `preset` | optional; default `studio` |
+| `commit`, `repo` | the SHA deployed on the preview (7 to 40 hex) and `owner/name`. Every clip records them, `demo` refuses a clip of another commit, and the delivery receipt carries them. Without `commit` the video is not evidence for a pull request |
 | `auth` | optional `{ headersEnv: { "<header>": "<ENV_NAME>" }, storage: "<file>" }` |
 | `intro`, `outro` | optional `{ say }` |
 | `criteria` | 1 to 8 criteria, in the order the video shows them. More than 8: two videos |

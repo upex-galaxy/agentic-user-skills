@@ -37,6 +37,10 @@ Every verifier answers with one JSON object and nothing else:
 
 `severity` is `blocker` (the video cannot be shown), `major` (the owner would notice and doubt the evidence) or `minor` (polish). `pass` is false when there is any blocker or major finding.
 
+## Where the verdicts go
+
+Write each verifier's JSON verdict, as it answered, to `<review>/verdicts/<verifier>.json` (`coverage`, `craft`, `comprehension`, and `truth` when a criterion has a backstage). `deliver` reads them: without them a folder is not deliverable, and a failed one makes the receipt say "No aprobado por la puerta". When the conductor drops a finding, it says so in `<review>/verdicts.md` and leaves the JSON as the verifier wrote it.
+
 ## The loop
 
 1. Export, then `review <dir>`.

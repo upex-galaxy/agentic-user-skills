@@ -33,7 +33,7 @@ Set these once per project, in the environment the session uses:
 
 ## Delivery from the cloud
 
-The MP4 never comes back through git. The session delivers it from inside the VM: as a pull request attachment (`gh pr comment <n> --attach <mp4>`, gh 2.99 or newer; check GitHub's size limit for videos first), or through a connector (Loom, Drive) when the session has one. Only `evidence.md` and the verdicts come back as text.
+The MP4 never comes back through git and never goes into a pull request as a file. The session runs `deliver` and publishes from inside the VM as [delivery.md](delivery.md) says (Loom through its MCP when the session has the connector; a Claude artifact from a cloud session is untested), then `receipt`. What comes back is text: the receipt, `evidence.md` and the verdicts.
 
 ## With nobody at the keyboard
 
