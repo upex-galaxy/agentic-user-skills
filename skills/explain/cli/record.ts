@@ -573,7 +573,7 @@ export const stripUrlQueries = (text: string): string => text
   .replace(/\bdata:[^\s"]*/gi, m => /^data:[\w.+-]+\/[\w.+-]+/i.exec(m)?.[0] ?? 'data:')
   .replace(/\b(?:https?|wss?|ftps?|file|chrome-extension):\/\/[^\s"]*/gi, m => m.replace(/[?#][\s\S]*$/, ''))
   .replace(/(^|[\s"'(=[,])(\.{0,2}\/[\w.~%+@-]*(?:\/[\w.~%+@-]*)*)[?#][^\s"]*/g, '$1$2')
-  .replace(/(^|[\s"'(=[,])([\w.~%+@-]+(?:\/[\w.~%+@-]+)*)\?[^\s"]+/g, '$1$2');
+  .replace(/(^|[\s"'(=[,])([\w.~%+@-]+(?:\/[\w.~%+@-]+)*)\?[\w.~%+-]+=[^\s"]*/g, '$1$2');
 
 const visibleSecretMessage = (what: string) => `${what} would be typed into a field that is not type=password, so the value would be visible in the video. Type it into a password field, or set "visibleSecret": true on the step to accept that`;
 

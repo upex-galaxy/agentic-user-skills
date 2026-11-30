@@ -689,5 +689,8 @@ describe('review 3 fixes', () => {
     expect(stripUrlQueries('go /p;jsessionid=ABC123 now')).toBe('go /p now');
     // Ordinary text is left alone.
     expect(stripUrlQueries('what? c# and data: foo and ok?')).toBe('what? c# and data: foo and ok?');
+    // A "?" in prose is not a query: the relative form needs key=value after it.
+    expect(stripUrlQueries('Is this ok?yes and a = b?.c and x?y')).toBe('Is this ok?yes and a = b?.c and x?y');
+    expect(stripUrlQueries('open page.html?x=1 then dir/page?x=1')).toBe('open page.html then dir/page');
   });
 });
