@@ -1,0 +1,50 @@
+{
+  "steps": [
+    {
+      "do": "chapter",
+      "id": "ac1",
+      "label": "Inicio de sesión"
+    },
+    {
+      "do": "goto",
+      "url": "login.html"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "testid": "login-email"
+      },
+      "value": "lucia@correo.com"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "testid": "login-password"
+      },
+      "value": "clave-de-ejemplo"
+    },
+    {
+      "do": "click",
+      "target": {
+        "testid": "login-submit"
+      }
+    },
+    {
+      "do": "waitFor",
+      "target": {
+        "testid": "course-grid"
+      }
+    },
+    {
+      "do": "proof",
+      "target": {
+        "testid": "user-chip"
+      },
+      "label": "Sesión iniciada"
+    },
+    {
+      "do": "pause",
+      "ms": 600
+    }
+  ]
+}

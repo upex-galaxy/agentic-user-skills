@@ -40,7 +40,7 @@ const contains = (outer, inner, tol = 1) => inner.x >= outer.x - tol && inner.y 
 
 const area = r => r.w * r.h;
 /** HUD record that fades out as the zoom comes in. The heading counts even when the sample does not carry the flag. */
-const zoomFades = r => r.zoomFade === true || r.kind === 'heading';
+const zoomFades = r => Boolean(r.zoomFade) || r.kind === 'heading';
 /** The same string in the same box: an item reported twice draws over itself, which no viewer sees as a collision. */
 const sameText = (a, b) => a.text === b.text && ['x', 'y', 'w', 'h'].every(k => Math.abs(a.screen[k] - b.screen[k]) < 0.5);
 /** a was placed with `in:` into b (or into one of b's registered sub-rects such as `b.body`). */
@@ -117,6 +117,30 @@ export function probeDeterminism(engine, times, maxChanged = 8) {
   return { checked: times.length, failures };
 }
 
+/**
+ * The same probe for an engine whose frames load asynchronously (footage): every render is preceded by
+ * `await engine.prepare(t)` for the time it draws, so the three renders (t, the half-way time, t again) see their frames.
+ * Returns the { checked, failures } report runQA takes as `opts.probe`.
+ */
+export async function probeDeterminismAsync(engine, times, maxChanged = 8) {
+  const failures = [];
+  const draw = async (t) => {
+    await engine.prepare(t);
+    engine.render(t);
+  };
+  for (const t of times) {
+    await draw(t);
+    const a = pixels(engine);
+    await draw((t + engine.duration / 2) % engine.duration);
+    await draw(t);
+    if (countChanged(a, pixels(engine)) > maxChanged) { failures.push(t); }
+  }
+  return { checked: times.length, failures };
+}
+
+/** The times the determinism probe renders for these sample times: at most max(3, 2 x scenes), spread over the video. */
+export const determinismTimes = (engine, samples) => probeTimes(samples, Math.max(3, 2 * engine.scenes.length));
+
 /** `n` sample times spread evenly over the sorted samples, always including the first and the last. */
 export function probeTimes(samples, n) {
   const sorted = [...samples].sort((a, b) => a - b);
@@ -127,7 +151,7 @@ export function probeTimes(samples, n) {
 
 /**
  * Run the gate. opts: margin (24), minOverlapPx (4), overlapRatio (0.02), visible (0.05),
- * balanceHalf (0.12: least share of the content area a half may hold), balanceBox (0.28: least frame share of the content bounding box, HUD furniture excluded), balanceHeight (0.3: least frame-height share of the content), vcenterBand ([0.4, 0.64]: where the content's vertical center of mass must sit), settle (0.6: share of a scene after which it counts as settled), determinism (false skips the probe; when the canvas can be read, max(3, 2 x scenes) times spread evenly over the whole video, first and last sample included, are rendered twice).
+ * balanceHalf (0.12: least share of the content area a half may hold), balanceBox (0.28: least frame share of the content bounding box, HUD furniture excluded), balanceHeight (0.3: least frame-height share of the content), vcenterBand ([0.4, 0.64]: where the content's vertical center of mass must sit), settle (0.6: share of a scene after which it counts as settled), probe (the result of probeDeterminismAsync, used instead of running the sync probe: footage frames need an awaited prepare), determinism (false skips the probe; when the canvas can be read, max(3, 2 x scenes) times spread evenly over the whole video, first and last sample included, are rendered twice).
  */
 export function runQA(engine, times, opts = {}) {
   const { margin = 24, minOverlapPx = 4, overlapRatio = 0.02, visible = 0.05, balanceHalf = 0.12, balanceBox = 0.28, balanceHeight = 0.3, vcenterBand = [0.4, 0.64], settle = 0.6 } = opts;
@@ -294,7 +318,7 @@ export function runQA(engine, times, opts = {}) {
 
   let determinism = null;
   if (opts.determinism !== false && typeof engine.ctx.getImageData === 'function') {
-    determinism = probeDeterminism(engine, probeTimes(samples, Math.max(3, 2 * engine.scenes.length)));
+    determinism = opts.probe ?? probeDeterminism(engine, determinismTimes(engine, samples));
     for (const t of determinism.failures) { flag('nondeterministic', '-', 'render', t, 'the same frame rendered twice produced different pixels'); }
   }
 

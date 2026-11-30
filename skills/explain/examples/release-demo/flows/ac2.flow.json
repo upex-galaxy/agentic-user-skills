@@ -1,0 +1,71 @@
+{
+  "storage": "loggedin.storage.json",
+  "steps": [
+    {
+      "do": "chapter",
+      "id": "ac2",
+      "label": "Matrícula en un curso"
+    },
+    {
+      "do": "goto",
+      "url": "courses.html"
+    },
+    {
+      "do": "click",
+      "target": {
+        "testid": "course-card-pruebas-software"
+      }
+    },
+    {
+      "do": "waitFor",
+      "target": {
+        "testid": "enroll-button"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Matricularme"
+      }
+    },
+    {
+      "do": "waitFor",
+      "target": {
+        "testid": "enroll-modal"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "testid": "enroll-confirm"
+      }
+    },
+    {
+      "do": "backstage",
+      "id": "payment",
+      "what": "El pago se procesa y se guarda la matrícula"
+    },
+    {
+      "do": "waitFor",
+      "target": {
+        "testid": "enroll-success"
+      },
+      "timeout": 15000
+    },
+    {
+      "do": "backstage-end"
+    },
+    {
+      "do": "proof",
+      "target": {
+        "testid": "enroll-success"
+      },
+      "label": "Matrícula confirmada"
+    },
+    {
+      "do": "pause",
+      "ms": 600
+    }
+  ]
+}

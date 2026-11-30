@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -62,6 +62,18 @@ describe('chrome discovery order (fake directory tree)', () => {
 });
 
 describe('chrome process handling', () => {
+  test('kill() leaves no profile even when a helper process writes into it after Chrome exits', async () => {
+    const dir = temp('explain-late-writer-');
+    const bin = join(dir, 'late-writer');
+    // Like Chrome's helpers on Linux: exits on SIGTERM, but a child writes into the profile 0.3 s later.
+    writeFileSync(bin, '#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) P=$(printf %s "$a" | sed "s/^--user-data-dir=//");; esac; done\nmkdir -p "$P"\ntrap \'( sleep 0.3; mkdir -p "$P/late"; touch "$P/late/x" ) & exit 0\' TERM\nwhile :; do sleep 0.05; done\n');
+    chmodSync(bin, 0o755);
+    const chrome = launchChrome('http://127.0.0.1:1/', bin);
+    await Bun.sleep(ciLimit(300, 3));
+    await chrome.kill();
+    await Bun.sleep(600);
+    expect(existsSync(chrome.profile!)).toBe(false);
+  }, 15_000);
   test('kill() returns within seconds even when the process ignores SIGTERM', async () => {
     const dir = temp('explain-stubborn-');
     const bin = join(dir, 'stubborn');

@@ -122,7 +122,7 @@ export function heading(s, o) {
 
 const pad2 = n => String(n).padStart(2, '0');
 
-/** Section marker "02 / 09 Name" pinned top-left. opts: id, index, total, name (or text), at, x, y, px, color. */
+/** Section marker "02 / 09 Name" pinned top-left. opts: id, index, total, name (or text), at, x, y, px, color, zoomFade (true, or the zoom delta over which it fades out). */
 export function sectionTag(s, o) {
   const id = o.id ?? s.uid('section');
   const num = o.text ? '' : `${pad2(o.index ?? 1)} / ${pad2(o.total ?? 1)}`;

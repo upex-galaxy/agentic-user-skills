@@ -9,16 +9,19 @@ A preset is the look of a video: palette, fonts, stroke and fill renderers, text
 | `sketch` | warm paper, hand-drawn boiling strokes, Caveat, marker highlights | friendly and explanatory: teaching, walkthroughs, a concept for newcomers, managers, students or clients |
 | `hologram` | dark grid, glowing neon lines, scanlines, a tearing glitch, Inter | technical: architecture, code, pipelines, protocols, PR walkthroughs, engineers or QA |
 | `poster` | saturated violet field, flat shapes with hard shadows, thick round strokes, Fredoka | bold and broad: product explainers, pitches, a wide audience |
+| `studio` | near-white field, slate ink, indigo accent, flat shapes with a soft shadow, no overlay, Inter | real screen recordings: release demos and app walkthroughs, where the product is what the viewer looks at |
 | a user preset | your brand or a variation of one of the three | the user names a look the built-ins lack |
 
-In doubt: `hologram` for technical content, `sketch` for everything else. One video uses one preset. Run `preset list` to see built-in and user presets.
+In doubt: `hologram` for technical content, `studio` for footage of a real app, `sketch` for everything else. One video uses one preset. Run `preset list` to see built-in and user presets.
 
-| | `sketch` | `hologram` | `poster` |
-|---|---|---|---|
-| `bg` / `ink` / `accent` / `accent2` | `#faf6ec` / `#23201c` / `#e4572e` / `#2a6f97` | `#060a13` / `#e8f2ff` / `#4de1ff` / `#ff5cc8` | `#4a2bc2` / `#fff8ea` / `#ffd23f` / `#ff8fc7` |
-| Fonts | Caveat, JetBrains Mono | Inter, JetBrains Mono | Fredoka, JetBrains Mono |
-| `nodePx`, `labelPx`, `codePx`, `minPx` | 58, 60, 34, 30 | 34, 34, 28, 18 | 38, 40, 28, 20 |
-| `export.bitrate` | 4 Mbps | 2 Mbps | 2 Mbps |
+| | `sketch` | `hologram` | `poster` | `studio` |
+|---|---|---|---|---|
+| `bg` / `ink` / `accent` / `accent2` | `#faf6ec` / `#23201c` / `#e4572e` / `#2a6f97` | `#060a13` / `#e8f2ff` / `#4de1ff` / `#ff5cc8` | `#4a2bc2` / `#fff8ea` / `#ffd23f` / `#ff8fc7` | `#f8fafc` / `#1e293b` / `#4f46e5` / `#0d9488` |
+| Fonts | Caveat, JetBrains Mono | Inter, JetBrains Mono | Fredoka, JetBrains Mono | Inter, JetBrains Mono |
+| `nodePx`, `labelPx`, `codePx`, `minPx` | 58, 60, 34, 30 | 34, 34, 28, 18 | 38, 40, 28, 20 | 34, 34, 28, 18 |
+| `export.bitrate` | 4 Mbps | 2 Mbps | 2 Mbps | 10 Mbps |
+
+A page that carries footage exports at least 10 Mbps whatever the preset says, unless `--bitrate` is given: real screens hold small text that a low bitrate smears.
 
 Handwriting is large and wide: in `sketch` write shorter labels or give shapes more room.
 

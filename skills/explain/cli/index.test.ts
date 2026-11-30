@@ -308,3 +308,11 @@ describe('end to end', () => {
     expect(e.stdout).toContain('duration 4.0 s');
   }, 300_000);
 });
+
+describe('entry point', () => {
+  test('never awaits main at the top level (lazy imports of index.ts from review, demo and pack would deadlock)', () => {
+    const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/^if \(import\.meta\.main\)[^\n]*\bawait\b/m);
+    expect(src).toMatch(/^if \(import\.meta\.main\) \{ void main\(/m);
+  });
+});

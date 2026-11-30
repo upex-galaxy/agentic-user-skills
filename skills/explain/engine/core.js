@@ -16,7 +16,8 @@ export * from './math.js';
 const LAYOUTS = { row, stack, grid, radial, tree };
 // Pieces that lay out many items by themselves: without an explicit area they are scaled to fill the default area.
 const FILL_PIECES = new Set(['flow', 'stateMachine', 'architecture', 'timeline']);
-// HUD items flagged zoomFade (the heading) fade out between camera zoom 1 and 1 + ZOOM_FADE.
+// HUD items flagged zoomFade (the heading) fade out between camera zoom 1 and 1 + ZOOM_FADE; a number is the zoom delta
+// over which that item fades out completely (zoomFade: 0.02 is gone at zoom 1.02).
 const ZOOM_FADE = 0.15;
 
 export { TRANSITIONS };
@@ -26,7 +27,7 @@ export function scene(def) {
   return def;
 }
 
-function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice }) {
+function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice, assets }) {
   const reg = createRegistry();
   const items = [];
   const sfxList = [];
@@ -43,6 +44,8 @@ function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice }) {
     area,
     lang,
     title,
+    /** The page's footage assets (engine/assets.js), or null when the page has none. */
+    assets,
     sfxList,
     /** The scene's narration windows in scene-local seconds: [{ at, end, text, key? }] (estimated lengths when voice is off). */
     voice,
@@ -132,6 +135,11 @@ function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice }) {
       const item = items.includes(made) ? made : s.add(made);
       // Items built without piece() still carry their `at` and `sound` option for engine.events().
       if (item.at === undefined) { item.at = o.at ?? 0; }
+      // zoomFade (true, or the zoom delta that fades the HUD item out) reaches every piece, also those built without piece().
+      if (item.zoomFade === undefined && o.zoomFade !== undefined) {
+        if (o.zoomFade !== true && !(o.zoomFade > 0 && Number.isFinite(o.zoomFade))) { throw new Error(`${key} "${item.id}": zoomFade must be true or a zoom delta above 0 (got ${JSON.stringify(o.zoomFade)})`); }
+        item.zoomFade = o.zoomFade;
+      }
       if (item.sound === undefined && o.sound !== undefined) { item.sound = checkSound(o.sound, `${key} "${item.id}"`); }
       if (FILL_PIECES.has(key) && o.fill !== false && !o.area && !o.rect) { fillItems(first, known); }
       return item;
@@ -147,7 +155,7 @@ function createBuilder({ ctx, style, W, H, pieces, name, lang, title, voice }) {
  * at build time. `narration` is undefined (voice off) or { cues: [{ id, seconds }] } (voice on): a scene with `say` then
  * stretches to fit its clips (unless `fit: false`) and its builder reads the cue windows as `s.voice`.
  */
-export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: preset, spec, pieces = {}, narration }) {
+export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: preset, spec, pieces = {}, narration, assets = null }) {
   const style = definePreset(preset);
   const W = spec.width ?? 1920;
   const H = spec.height ?? 1080;
@@ -167,7 +175,7 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
     const layout = layoutCues(sayOf(def, name).map((c, n) => ({ ...c, id: cueId(i, n) })), { trIn, seconds: id => clipSeconds.get(id) });
     const trOutNominal = i < spec.scenes.length - 1 ? parseTransition(def.transition).dur : 0;
     const dur = narration && def.fit !== false ? fitDur(def.dur, layout, trOutNominal) : def.dur;
-    const s = createBuilder({ ctx, style, W, H, pieces, name, lang: spec.lang, title: spec.title, voice: layout.map(c => ({ at: c.at, end: c.end, text: c.text, ...(c.key !== undefined ? { key: c.key } : {}) })) });
+    const s = createBuilder({ ctx, style, W, H, pieces, name, lang: spec.lang, title: spec.title, assets, voice: layout.map(c => ({ at: c.at, end: c.end, text: c.text, ...(c.key !== undefined ? { key: c.key } : {}) })) });
     try { def.build(s); }
     catch (e) { throw new Error(`Scene "${name}": ${e instanceof Error ? e.message : e}`, { cause: e }); }
     const sorted = s.items.map((it, n) => ({ it, n })).sort((a, b) => (a.it.z ?? 0) - (b.it.z ?? 0) || a.n - b.n).map(x => x.it);
@@ -291,10 +299,11 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
     ctx.restore();
     // HUD furniture (section tag, heading, caption, footer, rail) is screen space: the camera never moves it.
     // zoomFade items (the heading) fade out while the camera zooms in, so they never sit over the magnified part.
-    const zoomOut = clamp((sc.camera.at(layer.lt).z - 1) / ZOOM_FADE);
+    const zoomIn = sc.camera.at(layer.lt).z - 1;
     for (const it of sc.hud) {
       ctx.save();
-      it.draw(it.zoomFade && zoomOut > 0 ? api.fade(1 - zoomOut) : api, layer.lt);
+      const zoomOut = it.zoomFade ? clamp(zoomIn / (it.zoomFade === true ? ZOOM_FADE : it.zoomFade)) : 0;
+      it.draw(zoomOut > 0 ? api.fade(1 - zoomOut) : api, layer.lt);
       ctx.restore();
     }
     ctx.restore();
@@ -329,6 +338,24 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
     style.overlay(makeApi(st.t, 1));
   }
 
+  /**
+   * Load what the frame(s) at global time t (or each time of a list) need: awaits the `prepare(sceneLocalT)` of every item
+   * of every scene visible then (footage frames). render(t) stays synchronous and draws what prepare loaded. Every frame
+   * producer awaits prepare(t) before render(t); a scene without such items resolves at once. Calls must not overlap:
+   * each one starts a new set of assets that stay cached until the frame is drawn.
+   */
+  async function prepare(t) {
+    assets?.beginHold?.();
+    const jobs = [];
+    for (const tt of Array.isArray(t) ? t : [t]) {
+      for (const layer of state(tt).layers) {
+        const sc = scenes[layer.index];
+        for (const it of [...sc.items, ...sc.hud]) { if (it.prepare) { jobs.push(it.prepare(layer.lt)); } }
+      }
+    }
+    await Promise.all(jobs);
+  }
+
   /** QA sample: per visible scene, the records of every element that reports bounds and text. */
   function sample(t) {
     const st = state(t);
@@ -338,7 +365,7 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
       const records = [];
       for (const it of [...sc.items, ...sc.hud]) {
         const rec = it.qa?.(api, layer.lt);
-        if (rec) { records.push({ id: it.id, kind: it.kind, hud: it.hud === true, zoomFade: it.zoomFade === true, ...rec, alpha: rec.alpha * layer.sa }); }
+        if (rec) { records.push({ id: it.id, kind: it.kind, hud: it.hud === true, zoomFade: Boolean(it.zoomFade), ...rec, alpha: rec.alpha * layer.sa }); }
       }
       const target = sc.camera.targetAt(layer.lt);
       const targetRect = target && sc.reg.has(target) ? sc.reg.get(target) : null;
@@ -401,6 +428,9 @@ export function createEngine({ canvas, ctx = canvas.getContext('2d'), style: pre
     ctx,
     canvas,
     render,
+    prepare,
+    /** True when some item loads data before it draws (footage): frame producers must await prepare(t). */
+    needsPrepare: scenes.some(sc => [...sc.items, ...sc.hud].some(it => it.prepare)),
     state,
     sample,
     texts,

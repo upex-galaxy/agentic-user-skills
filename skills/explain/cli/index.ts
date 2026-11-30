@@ -16,16 +16,22 @@
 import type { AudioConfig, PageAudio, Provider } from './audio.ts';
 import type { ExportAudio } from './export.ts';
 import type { PageInfo } from './headless.ts';
+import type { SessionServer } from './session.ts';
 import { existsSync, mkdirSync, readFileSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { AudioUsageError, DEFAULT_ELEVENLABS_MODEL, formatCover, pageAudio, resolveAudio, resolveProvider, resolveSound, resolveVoice } from './audio.ts';
 import { buildHash, buildPage, insideSkillDir, PAGE_WARN_BYTES, readBuildHash, scenePreset, SKILL_DIR } from './build.ts';
+import { demoCommand, sceneStaleness } from './demo.ts';
 import { exportVideo, readPageAudio, sheet, sheetFromMp4, stillName, stills, stillsFromMp4 } from './export.ts';
 import { inspectPage, pageScenes } from './headless.ts';
+import { packCommand } from './pack.ts';
 import { findPreset, listPresets, loadPreset, newPreset, presetNames, promotePreset } from './presets.ts';
 import { deleteFile, explainerDirsUnder, findMp4s, isExplainerDir } from './prune.ts';
 import { summarizeReport } from './qa.ts';
+import { recordCommand } from './record.ts';
+import { reviewCommand } from './review.ts';
+import { startServer } from './session.ts';
 import { formatPlan, ingest, planJson, planVoice, runKokoro, voiceDir, voiceDoctor } from './voice.ts';
 
 // ---------------------------------------------------------------------------
@@ -39,7 +45,7 @@ export interface ParsedArgs {
   flags: Record<string, string | true>
 }
 
-const VALUE_FLAGS = new Set(['style', 'preset', 'title', 'at', 'out', 'bitrate', 'from', 'scene', 'cols', 'rows', 'sound', 'voice', 'voice-id', 'voice-model', 'takes']);
+const VALUE_FLAGS = new Set(['style', 'preset', 'title', 'at', 'out', 'bitrate', 'from', 'scene', 'cols', 'rows', 'sound', 'voice', 'voice-id', 'voice-model', 'takes', 'flow', 'clip', 'url', 'width', 'height', 'dpr']);
 
 export function parseArgs(args: string[]): ParsedArgs {
   const positional: string[] = [];
@@ -102,6 +108,33 @@ export function parseBitrate(value: string | true | undefined): number | undefin
   const mbps = typeof value === 'string' ? Number(value) : Number.NaN;
   if (!(mbps >= 0.5 && mbps <= 50)) { throw new UsageError('--bitrate needs megabits per second between 0.5 and 50, for example --bitrate 2'); }
   return mbps * 1e6;
+}
+
+/** Bitrate floor of a page that carries footage: real screens need the bits for small text. */
+export const FOOTAGE_BITRATE = 10e6;
+
+/** True when the built page embeds recorded footage (cli/build.ts assetsBlock). */
+export const hasFootage = (html: string) => html.includes('<script type="application/json" id="explain-assets">');
+
+/** Export bitrate: --bitrate, else the preset's, raised to at least 10 Mbps when the page carries footage. */
+export function exportBitrate(flag: number | undefined, preset: number, html: string): number {
+  return flag ?? (hasFootage(html) ? Math.max(preset, FOOTAGE_BITRATE) : preset);
+}
+
+/** Open a file or URL in the default app. */
+function openDefault(target: string): void {
+  const cmd = process.platform === 'darwin' ? ['open', target] : process.platform === 'win32' ? ['cmd', '/c', 'start', '', target] : ['xdg-open', target];
+  Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+}
+
+/**
+ * Preview server of a page with footage: the page and /assets/ (the explainer's footage folder) on loopback, with the
+ * session's Host and token rules. `open` is injected in tests.
+ */
+export function startPreview(html: string, assetsDir: string, open: (url: string) => void = openDefault): SessionServer {
+  const srv = startServer({ html, query: {}, limits: {}, onPost: () => false, assetsDir });
+  open(srv.pageUrl);
+  return srv;
 }
 
 /** Parse --takes (1 to 4) for the credit estimate; undefined keeps the default (2). */
@@ -254,6 +287,9 @@ export function resolveOut(out: string | true | undefined, t: Target, b?: { dir:
   return join(dir, `${slugify(basename(t.dir).replace(/^\d{4}-\d{2}-\d{2}-/, '')) || 'video'}.mp4`);
 }
 
+/** The explainer folder's recorded footage (`explain record` writes it): served to every headless session under /assets/ and embedded in the page. */
+export const footageDir = (t: Target) => join(t.dir, 'footage');
+
 const configFile = (dir: string) => join(dir, 'explain.json');
 
 interface Config extends AudioConfig { preset?: string, style?: string, title?: string }
@@ -288,6 +324,12 @@ export async function configuredPreset(t: Target): Promise<string> {
 
 const log = (msg: string) => console.error(msg);
 
+/** A release demo's scene.js bakes in its clips: refuse a scene older than them (only for a folder with a demo.json). */
+function guardDemoScene(t: Target): void {
+  const stale = sceneStaleness(t.dir);
+  if (stale !== undefined) { throw new Error(stale); }
+}
+
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
@@ -309,8 +351,8 @@ export async function ensureBuilt(t: Target, preset: string | undefined, force =
   const settings = await audioSettings(t, flags);
   const { audio, hash: audioHash } = await pageAudio(settings, t.dir);
   const key = audio.sound || audio.narration ? audioHash : '';
-  if (!force && existsSync(index) && readBuildHash(index) === buildHash(t.scene, chosen, key)) { return { dir, scene: t.scene, preset: chosen, index }; }
-  const r = await buildPage({ scenePath: t.scene, preset: chosen, outDir: dir, audio, audioHash: key });
+  if (!force && existsSync(index) && readBuildHash(index) === buildHash(t.scene, chosen, key, footageDir(t))) { return { dir, scene: t.scene, preset: chosen, index }; }
+  const r = await buildPage({ scenePath: t.scene, preset: chosen, outDir: dir, audio, audioHash: key, footageDir: footageDir(t) });
   log(`built ${r.indexHtml} (${(r.bytes / 1024 / 1024).toFixed(1)} MB, preset ${chosen}${audioNote(audio)})`);
   if (r.bytes > PAGE_WARN_BYTES) { log(`warning: the page is ${(r.bytes / 1024 / 1024).toFixed(1)} MB; a claude.ai Artifact holds 16 MB at most (narration clips take about 64 KB per second)`); }
   return { dir, scene: t.scene, preset: chosen, index: r.indexHtml };
@@ -377,22 +419,25 @@ async function cmdBuild(p: ParsedArgs): Promise<number> {
 
 async function runCheck(t: Target, preset: string | undefined, flags: Record<string, string | true> = {}): Promise<{ info: PageInfo, build: Build }> {
   const build = await ensureBuilt(t, preset, false, flags);
-  const info = await inspectPage(readFileSync(build.index, 'utf8'));
+  const info = await inspectPage(readFileSync(build.index, 'utf8'), undefined, undefined, { assetsDir: footageDir(t) });
   log(summarizeReport(info.qa));
   return { info, build };
 }
 
 async function cmdCheck(p: ParsedArgs): Promise<number> {
-  const { info } = await runCheck(resolveTarget(p.positional[0]), parsePreset(p.flags), p.flags);
+  const target = resolveTarget(p.positional[0]);
+  guardDemoScene(target);
+  const { info } = await runCheck(target, parsePreset(p.flags), p.flags);
   console.log(JSON.stringify(info.qa, null, 2));
   return info.qa.errors.length > 0 || !info.qa.ok ? 1 : 0;
 }
 
 async function cmdStills(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
+  guardDemoScene(t);
   const b = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
   const html = readFileSync(b.index, 'utf8');
-  const { scenes } = await pageScenes(html);
+  const { scenes } = await pageScenes(html, footageDir(t));
   const only = typeof p.flags.scene === 'string' ? p.flags.scene : undefined;
   const entries = typeof p.flags.at === 'string' ? parseAt(p.flags.at).map(e => (only !== undefined && e.scene === undefined ? { ...e, scene: only } : e)) : defaultAt(scenes, only);
   const plan = planStills(entries, scenes);
@@ -403,7 +448,7 @@ async function cmdStills(p: ParsedArgs): Promise<number> {
     if (!existsSync(mp4)) { throw new UsageError(`no MP4 at ${mp4}: run export first (or pass its --out)`); }
     res = await stillsFromMp4({ mp4, outDir: join(b.dir, 'stills', 'mp4'), times });
   }
-  else { res = await stills({ html, outDir: join(b.dir, 'stills'), times, names: plan.map(x => x.name) }); }
+  else { res = await stills({ html, outDir: join(b.dir, 'stills'), times, names: plan.map(x => x.name), assetsDir: footageDir(t) }); }
   for (const f of res.files.sort()) { console.log(f); }
   log(`${res.files.length} stills in ${res.seconds.toFixed(1)} s`);
   return res.files.length === times.length ? 0 : 1;
@@ -470,6 +515,7 @@ export function diskSpaceProblem(dir: string, free: number, need = MIN_FREE_BYTE
 
 async function cmdExport(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
+  guardDemoScene(t);
   const space = diskSpaceProblem(t.dir, freeBytes(t.dir));
   if (space) {
     log(space);
@@ -477,7 +523,7 @@ async function cmdExport(p: ParsedArgs): Promise<number> {
   }
   const { info, build } = await runCheck(t, parsePreset(p.flags), p.flags);
   // Bitrate precedence: --bitrate, the preset's export.bitrate, the engine default (2 Mbps).
-  const bitrate = parseBitrate(p.flags.bitrate) ?? (await loadPreset(findPreset(build.preset))).export.bitrate;
+  const bitrate = exportBitrate(parseBitrate(p.flags.bitrate), (await loadPreset(findPreset(build.preset))).export.bitrate, readFileSync(build.index, 'utf8'));
   if ((info.qa.errors.length > 0 || !info.qa.ok) && p.flags.force !== true) {
     log('Refusing to export: QA has errors. Fix them or pass --force.');
     return 1;
@@ -489,7 +535,7 @@ async function cmdExport(p: ParsedArgs): Promise<number> {
   const out = resolveOut(p.flags.out, t, build);
   const html = readFileSync(build.index, 'utf8');
   const page = readPageAudio(html);
-  const res = await exportVideo({ html, out, duration: info.duration, fps: info.fps, bitrate });
+  const res = await exportVideo({ html, out, duration: info.duration, fps: info.fps, bitrate, assetsDir: footageDir(t) });
   console.log(res.file);
   console.log(`duration ${info.duration.toFixed(1)} s, size ${(res.bytes / 1024 / 1024).toFixed(2)} MB, took ${res.seconds.toFixed(1)} s`);
   console.log(audioLine(page, res.audio));
@@ -543,8 +589,20 @@ function cmdPrune(p: ParsedArgs): number {
 async function cmdPreview(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
   const { index } = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
-  const cmd = process.platform === 'darwin' ? ['open', index] : process.platform === 'win32' ? ['cmd', '/c', 'start', '', index] : ['xdg-open', index];
-  Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' });
+  const html = readFileSync(index, 'utf8');
+  if (hasFootage(html)) {
+    // A page with footage loads its frames from /assets/: serve it on loopback until Ctrl-C.
+    const srv = startPreview(html, footageDir(t));
+    console.log(srv.pageUrl);
+    log('serving the preview (frames load from the footage folder); press Ctrl-C to stop');
+    await new Promise<void>((done) => {
+      process.once('SIGINT', () => done());
+      process.once('SIGTERM', () => done());
+    });
+    await srv.stop();
+    return 0;
+  }
+  openDefault(index);
   console.log(index);
   return 0;
 }
@@ -572,16 +630,17 @@ async function writeSheet(t: Target, b: Build, p: ParsedArgs): Promise<string> {
   if (p.flags['from-mp4'] === true) {
     const mp4 = resolveOut(p.flags.out, t, b);
     if (!existsSync(mp4)) { throw new UsageError(`no MP4 at ${mp4}: run export first (or pass its --out)`); }
-    const { duration } = await pageScenes(html);
+    const { duration } = await pageScenes(html, footageDir(t));
     return (await sheetFromMp4({ mp4, out, duration, cols, rows })).file;
   }
-  const { scenes } = await pageScenes(html);
+  const { scenes } = await pageScenes(html, footageDir(t));
   const times = typeof p.flags.at === 'string' ? planStills(parseAt(p.flags.at), scenes).map(x => x.t) : sheetTimes(scenes, cols * rows);
-  return (await sheet({ html, out, times, cols, rows })).file;
+  return (await sheet({ html, out, times, cols, rows, assetsDir: footageDir(t) })).file;
 }
 
 async function cmdSheet(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
+  guardDemoScene(t);
   const b = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
   console.log(await writeSheet(t, b, p));
   return 0;
@@ -713,16 +772,20 @@ function cmdAudio(p: ParsedArgs): number {
 
 const HELP: Record<string, string> = {
   new: 'new <slug> [--preset <name>] [--title "..."]\n  Create ~/explainers/<yyyy-mm-dd>-<slug>/scene.js from a 2-scene template and explain.json with the preset; prints its path.',
+  demo: 'demo <dir> [--force] [--evidence] [--allow-app-errors]\n  Release demo: validate <dir>/demo.json (criteria, flows, env var names only), check that every criterion has a recorded clip with a chapter and a proof, and write <dir>/scene.js (one chapter per criterion) and explain.json (preset studio) when absent. A clip that is stale (its flow, base URL or a newer <id>.fail.png) or that logged exceptions, console errors or HTTP 5xx fails the command; --allow-app-errors marks those criteria Revisar instead of Cumple. --force rewrites a scene.js that lost its generated header. --evidence, after a build, writes <dir>/evidence.md with the minute of every proof.',
+  review: 'review <dir> [--from-mp4]\n  Release demo: write <dir>/review/ for the verifier gate (references/verifiers.md): a contact sheet per scene, frames before and after every click, cut, backstage and proof (named <scene>@<global t>-<why>.png), transcript.md, review.json, demo.json and clips.json. Frames render in the page; --from-mp4 cuts them from the exported MP4 with ffmpeg.',
+  pack: 'pack <dir>\n  Release demo: write <dir>/render-pack/ for a cloud session (references/render-remote.md): demo.json, flows, scene.js, explain.json, cached voice clips and RENDER.md with the setup and the exact commands. Env vars appear by NAME only; the pack is deleted if a set value of one shows up in it.',
+  record: 'record <dir> [--flow <file> --clip <name>] [--url <base>] [--width 1440] [--height 900] [--dpr 2]\n  With a demo.json in <dir> and no --flow, record every criterion (--clip <id> for one). Drive Chrome through a flow (JSON steps) and record the page as timestamped JPEG frames plus clip.json in <dir>/footage/<name>/, for s.footage in a release demo. Prints a one-line JSON summary. A failing step names the step and leaves <dir>/footage/<name>.fail.png.',
   build: 'build <dir|scene.js> [--preset <name>] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Build the self-contained index.html into the explainer folder (a scene file other than scene.js builds into ~/explainers/<date>-<name>/); prints its path. A --preset other than the configured one (explain.json, else the scene, else hologram) is a one-off build in <dir>/presets/<name>/; explain.json is never rewritten. --style is an alias of --preset.',
   check: 'check <dir|scene.js> [--preset <name>] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Build if needed, run the QA gate headless; QA JSON on stdout. Exit 1 on errors, 0 on warnings only.',
   stills: 'stills <dir|scene.js> [--preset <name>] [--at ci:3.5,git:5.2,12.4] [--scene <name>] [--from-mp4 [--out video.mp4]]\n  PNGs named NN-<scene>@<local seconds>.png to <dir>/stills/ (old ones replaced). --at takes <scene>:<seconds of that scene> or global seconds. Default: 2 per scene at 40 % and 85 % of it; --scene <name> gives 4 of that scene. --from-mp4 cuts them from the exported MP4 with ffmpeg into <dir>/stills/mp4/.',
   sheet: 'sheet <dir|scene.js> [--preset <name>] [--cols 3] [--rows 2] [--at ...] [--from-mp4]\n  One contact-sheet PNG (cols x rows frames at 960x540; 3x2 = 2880x1080) to <dir>/sheet.png, rendered in the page without ffmpeg; frames at the settled time of scenes spread over the video (after the last caption or typing finishes) unless --at names them. --from-mp4 cuts it from the exported MP4 with ffmpeg.',
-  export: 'export <dir|scene.js> [--out video.mp4] [--bitrate 2] [--force] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Run check (refuses on errors unless --force), export <dir>/<slug>.mp4 (a relative --out is inside <dir>), print path, duration, size, time; ffprobe verifies when available.',
+  export: 'export <dir|scene.js> [--out video.mp4] [--bitrate 2] [--force] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Run check (refuses on errors unless --force), export <dir>/<slug>.mp4 (a relative --out is inside <dir>), print path, duration, size, time; ffprobe verifies when available. A page that carries footage and gets no --bitrate exports at 10 Mbps at least.',
   prune: 'prune [<dir> | --all] [--yes]\n  Delete exported MP4s (they re-export from scene.js and the voice cache). <dir> must be an explainer folder (scene.js or explain.json); --all covers every explainer folder under ~/explainers (EXPLAIN_HOME). Only .mp4 files, at most 2 levels deep; symlinks and the voice cache are never touched. Dry run unless --yes.',
-  preview: 'preview <dir> [--preset <name>]\n  Open index.html in the default browser.',
+  preview: 'preview <dir> [--preset <name>]\n  Open index.html in the default browser. A page with footage is served on loopback (it loads its frames from <dir>/footage/): the URL is printed and served until Ctrl-C.',
   voice: 'voice doctor | voice plan <dir> [--json] [--takes 1-4] | voice kokoro <dir> | voice <dir>\n  Narration (scene `say`). doctor: Kokoro installed/running, the ElevenLabs route, the cache (~/.explain/voice, or EXPLAIN_VOICE_DIR). plan: the lines missing from the cache, with the exact text, voice, model, target MP3 path and estimated credits (--takes sets the takes per line, default 2; --json prints the plan as one JSON object), for an agent to generate with an ElevenLabs MCP (no API key is ever read). kokoro: start the installed Kokoro server, synthesize the missing lines, cache them and stop it (a server already running is used and left alone). voice <dir>: cached or missing per line. Builds never synthesize: they read the cache and name the command when a line is missing.',
   audio: 'audio use <dir> [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>] [--voice-model <model>]\n  Save the video\'s sound and voice in explain.json. Both are off by default. Precedence on every build: flag, explain.json, env (EXPLAIN_SOUND, EXPLAIN_VOICE, EXPLAIN_VOICE_ID, EXPLAIN_ELEVENLABS_MODEL), default (sound off, voice none). Kokoro voices: ef_dora (Spanish) and af_heart by default; ElevenLabs needs a voice id from the MCP and uses eleven_flash_v2_5 unless --voice-model says otherwise.',
-  preset: 'preset list | new <name> [--from sketch|hologram|poster] | check <name> | use <dir> <name> | promote <name>\n  Presets are the look of a video. list: built-in and user presets (~/.explain/presets, or EXPLAIN_PRESETS). new: copy one into the user folder with a README checklist. check: validate it, build the gallery scene in it, QA must pass. use: save it in the folder\'s explain.json. promote: copy a checked user preset into the skill (maintainers).',
+  preset: 'preset list | new <name> [--from sketch|hologram|poster|studio] | check <name> | use <dir> <name> | promote <name>\n  Presets are the look of a video. list: built-in and user presets (~/.explain/presets, or EXPLAIN_PRESETS). new: copy one into the user folder with a README checklist. check: validate it, build the gallery scene in it, QA must pass. use: save it in the folder\'s explain.json. promote: copy a checked user preset into the skill (maintainers).',
 };
 
 const USAGE = `explain: scene.js -> index.html -> MP4
@@ -752,6 +815,10 @@ export async function main(argv: string[]): Promise<number> {
       case 'sheet': return await cmdSheet(p);
       case 'voice': return await cmdVoice(p);
       case 'audio': return cmdAudio(p);
+      case 'record': return await recordCommand(p.positional, p.flags);
+      case 'demo': return await demoCommand(p.positional, p.flags);
+      case 'review': return await reviewCommand(p.positional, p.flags);
+      case 'pack': return await packCommand(p.positional, p.flags);
       default: return await cmdPreview(p);
     }
   }
@@ -765,4 +832,6 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (import.meta.main) { process.exit(await main(process.argv.slice(2))); }
+// No top-level await: review, demo and pack import this module lazily while it is the entry point, and a pending
+// top-level await would make that import wait forever.
+if (import.meta.main) { void main(process.argv.slice(2)).then(code => process.exit(code)); }

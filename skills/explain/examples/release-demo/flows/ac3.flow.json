@@ -1,0 +1,37 @@
+{
+  "storage": "enrolled.storage.json",
+  "steps": [
+    {
+      "do": "chapter",
+      "id": "ac3",
+      "label": "Mis cursos"
+    },
+    {
+      "do": "goto",
+      "url": "mis-cursos.html"
+    },
+    {
+      "do": "waitFor",
+      "target": {
+        "testid": "my-course-pruebas-software"
+      }
+    },
+    {
+      "do": "hover",
+      "target": {
+        "testid": "start-pruebas-software"
+      }
+    },
+    {
+      "do": "proof",
+      "target": {
+        "testid": "my-course-pruebas-software"
+      },
+      "label": "El curso aparece en Mis cursos"
+    },
+    {
+      "do": "pause",
+      "ms": 600
+    }
+  ]
+}

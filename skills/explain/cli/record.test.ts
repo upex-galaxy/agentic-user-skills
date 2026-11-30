@@ -1,0 +1,523 @@
+import type { CdpParams } from './cdp.ts';
+import type { Flow, RecordResult } from './record.ts';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { ciLimit } from '../engine/ci-limit.ts';
+import { describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, recordingHash, resolveUrl } from './record.ts';
+
+const EXAMPLE = join(import.meta.dir, '..', 'examples', 'release-demo');
+const APP = join(EXAMPLE, 'app');
+const FLOWS = join(EXAMPLE, 'flows');
+const SENTINEL = 'sentinel-secret-7f3a91c2';
+
+const temps: string[] = [];
+const temp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'explain-record-'));
+  temps.push(d);
+  return d;
+};
+afterAll(() => { for (const d of temps) { rmSync(d, { recursive: true, force: true }); } });
+
+const readClip = (dir: string, clip: string) => JSON.parse(readFileSync(join(dir, 'footage', clip, 'clip.json'), 'utf8'));
+const filesUnder = (dir: string) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => join(e.parentPath, e.name));
+const errorOf = async (p: Promise<unknown>) => p.then(() => '', (e: Error) => e.message);
+
+describe('flow validation', () => {
+  const step = (s: object) => () => parseFlow({ steps: [s] });
+
+  test('the example flows are valid and each starts with a chapter', () => {
+    for (const n of ['ac1', 'ac2', 'ac3']) {
+      const flow = loadFlow(join(FLOWS, `${n}.flow.json`));
+      expect(flow.steps[0].do).toBe('chapter');
+      expect(flow.steps[0].id).toBe(n);
+    }
+  });
+
+  test('unknown "do", missing target and missing fields name the step and the problem', () => {
+    expect(() => parseFlow({ steps: [{ do: 'goto', url: 'a.html' }, { do: 'clik', target: { testid: 'x' } }] })).toThrow(/step 2: unknown "do": "clik" \(known: goto, click/);
+    expect(step({ do: 'click' })).toThrow('step 1 (click): missing "target"');
+    expect(step({ do: 'click', target: {} })).toThrow('exactly one of');
+    expect(step({ do: 'click', target: { testid: 'a', css: 'b' } })).toThrow('testid + css');
+    expect(step({ do: 'goto' })).toThrow('missing "url"');
+    expect(step({ do: 'chapter', id: 'a' })).toThrow('needs "id" and "label"');
+    expect(step({ do: 'press', key: 'Enterr' })).toThrow('"key" must be');
+    expect(step({ do: 'waitFor' })).toThrow('exactly one of target, text, url, idle, ms (found 0)');
+    expect(step({ do: 'waitFor', text: 'a', ms: 5 })).toThrow('(found 2)');
+    expect(step({ do: 'scroll' })).toThrow('exactly one of "y" or "target"');
+    expect(() => parseFlow({ steps: [] })).toThrow('non-empty "steps"');
+    expect(() => parseFlow('{nope')).toThrow('not valid JSON');
+  });
+
+  test('value with valueEnv (and text with textEnv) together is an error, one of them is required', () => {
+    const t = { testid: 'pw' };
+    expect(step({ do: 'fill', target: t, value: 'a', valueEnv: 'PW' })).toThrow('"value" and "valueEnv" together');
+    expect(step({ do: 'fill', target: t })).toThrow('needs "value" or "valueEnv"');
+    expect(step({ do: 'type', text: 'a', textEnv: 'PW' })).toThrow('"text" and "textEnv" together');
+    expect(step({ do: 'fill', target: t, valueEnv: 'not a name' })).toThrow('environment variable name');
+    expect(parseFlow({ steps: [{ do: 'fill', target: t, valueEnv: 'PW' }] }).steps[0].valueEnv).toBe('PW');
+  });
+
+  test('backstage must close, and headersEnv is checked', () => {
+    expect(() => parseFlow({ steps: [{ do: 'backstage', id: 'a', what: 'b' }] })).toThrow('never closed');
+    expect(() => parseFlow({ steps: [{ do: 'backstage-end' }] })).toThrow('no open backstage');
+    expect(() => parseFlow({ steps: [{ do: 'pause', ms: 1 }], headersEnv: { 'x-a': 'lower name' } })).toThrow(FlowError);
+    expect(parseFlow({ steps: [{ do: 'pause', ms: 1 }], headersEnv: { 'x-a': 'TOKEN' } }).headersEnv).toEqual({ 'x-a': 'TOKEN' });
+  });
+
+  test('publicUrl keeps a file: URL to its last two parts and drops queries and fragments', () => {
+    expect(publicUrl('file:///home/someone/projects/demo/app/login.html')).toBe('file:///app/login.html');
+    expect(publicUrl('file:///C:/work/app/index.html?x=1')).toBe('file:///app/index.html');
+    expect(publicUrl('https://preview.example.com/cursos/1?token=abc#x')).toBe('https://preview.example.com/cursos/1');
+  });
+
+  test('helpers: target text, URL resolution, JPEG size', () => {
+    expect(describeTarget({ role: 'button', name: 'Entrar', nth: 1 })).toBe('role=button name="Entrar" #1');
+    expect(resolveUrl('a.html', 'file:///x/app/')).toBe('file:///x/app/a.html');
+    expect(resolveUrl('https://e.com/a', undefined)).toBe('https://e.com/a');
+    expect(() => resolveUrl('a.html', undefined)).toThrow('no base URL');
+    expect(normalizeBase(APP)).toBe(`file://${APP}/`);
+    expect(jpegSize(new Uint8Array([1, 2, 3, 4]))).toBeNull();
+    expect(jpegSize(new Uint8Array([0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0x02, 0x58, 0x03, 0xE8, 3, 0, 0, 0, 0, 0, 0, 0, 0]))).toEqual({ w: 1000, h: 600 });
+  });
+});
+
+describe('record the example app (real Chrome)', () => {
+  const base = normalizeBase(APP)!;
+
+  describe('ac2: enrollment', () => {
+    const dir = temp();
+    let result: RecordResult;
+    let clip: CdpParams;
+    let wall = 0;
+    beforeAll(async () => {
+      const t = performance.now();
+      const flow = loadFlow(join(FLOWS, 'ac2.flow.json'));
+      // Keep the payment wait as an event even when a loaded machine returns from it in under 0.15 s.
+      for (const s of flow.steps) { if (s.do === 'waitFor' && s.target?.testid === 'enroll-success') { s.keep = true; } }
+      result = await recordClip({ dir, clip: 'ac2', flow, flowDir: FLOWS, url: APP });
+      wall = performance.now() - t;
+      clip = readClip(dir, 'ac2');
+    }, 60_000);
+
+    test('clip.json has the documented shape', () => {
+      expect(clip.version).toBe(1);
+      expect(clip.clip).toBe('ac2');
+      expect(clip.url).toBe('file:///app/courses.html');
+      // The machine's folders never reach a clip: the repo is public and clips become fixtures.
+      const text = readFileSync(join(dir, 'footage', 'ac2', 'clip.json'), 'utf8');
+      expect(text).not.toContain(APP);
+      expect(text).not.toContain(homedir());
+      expect(clip.flowHash).toMatch(/^[0-9a-f]{16}$/);
+      expect(clip.baseUrl).toBe(publicUrl(normalizeBase(APP)!));
+      expect(new Date(clip.recordedAt).toISOString()).toBe(clip.recordedAt);
+      expect(clip.storage).toBe('loggedin.storage.json');
+      expect(clip.viewport).toEqual({ w: 1440, h: 900 });
+      expect(clip.dpr).toBe(2);
+      expect(clip.size).toEqual({ w: 2880, h: 1800 });
+      expect(clip.duration).toBeGreaterThan(4);
+      expect(clip.duration).toBeLessThan(ciLimit(15, 3));
+      expect(Array.isArray(clip.events)).toBe(true);
+      expect(result.frames).toBe(clip.frames.length);
+      expect(wall).toBeLessThan(ciLimit(20_000, 3));
+    });
+
+    test('frames exist, ascend, stay under 30 fps and are exactly width x dpr by height x dpr', () => {
+      const frames: { t: number, f: string }[] = clip.frames;
+      expect(frames.length).toBeGreaterThan(30);
+      expect(frames[0].t).toBe(0);
+      for (let i = 0; i < frames.length; i++) {
+        const path = join(dir, 'footage', 'ac2', 'frames', frames[i].f);
+        expect(existsSync(path)).toBe(true);
+        expect(frames[i].f).toBe(`${String(i + 1).padStart(6, '0')}.jpg`);
+        if (i > 0) { expect(frames[i].t - frames[i - 1].t).toBeGreaterThanOrEqual(1 / 30 - 1e-3); }
+        expect(jpegSize(readFileSync(path))).toEqual({ w: 2880, h: 1800 });
+      }
+      expect(frames.at(-1)!.t).toBeLessThanOrEqual(clip.duration);
+    });
+
+    test('events: chapter first, click with a rect, wait, proof and backstage windows, nothing before the clip starts', () => {
+      const ev: CdpParams[] = clip.events;
+      expect(ev[0]).toMatchObject({ type: 'chapter', id: 'ac2', label: 'Matrícula en un curso' });
+      for (let i = 1; i < ev.length; i++) { expect(ev[i].t).toBeGreaterThanOrEqual(ev[i - 1].t); }
+      const click = ev.find(e => e.type === 'step' && e.do === 'click' && e.label === 'Matricularme')!;
+      expect(click.rect.w).toBeGreaterThan(50);
+      expect(click.point.x).toBeCloseTo(click.rect.x + click.rect.w / 2, 0);
+      expect(click.end).toBeGreaterThan(click.t);
+      const confirm = ev.find(e => e.type === 'step' && e.do === 'click' && e.label === 'Confirmar matrícula')!;
+      const wait = ev.find(e => e.type === 'wait' && e.t >= confirm.t)!;
+      expect(wait.end).toBeGreaterThan(wait.t);
+      // The 3 s payment starts at the confirm click; under load the wait may begin late, so assert on the timeline.
+      expect(ev.find(e => e.type === 'proof')!.t - confirm.end).toBeGreaterThan(2.5);
+      expect(wait.keep).toBe(true);
+      const proof = ev.find(e => e.type === 'proof')!;
+      expect(proof).toMatchObject({ label: 'Matrícula confirmada' });
+      expect(proof.rect.w).toBeGreaterThan(100);
+      const stage = ev.find(e => e.type === 'backstage')!;
+      expect(stage).toMatchObject({ id: 'payment' });
+      expect(stage.t).toBeLessThanOrEqual(wait.t);
+      expect(stage.end).toBeGreaterThanOrEqual(wait.end);
+      expect(ev.some(e => e.type === 'nav' && e.url.endsWith('/course.html'))).toBe(true);
+      expect(ev.some(e => e.type === 'error')).toBe(false);
+    });
+
+    test('the temp folder is gone and only the clip is left', () => {
+      expect(readdirSync(join(dir, 'footage'))).toEqual(['ac2']);
+    });
+  });
+
+  test('a valueEnv secret and a headersEnv value never reach a file; the header does reach the server', async () => {
+    const seen: (string | null)[] = [];
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        seen.push(req.headers.get('x-demo-token'));
+        const name = new URL(req.url).pathname.slice(1);
+        const type = name.endsWith('.css') ? 'text/css' : name.endsWith('.js') ? 'text/javascript' : 'text/html';
+        const f = Bun.file(join(APP, name));
+        if (!existsSync(join(APP, name))) { return new Response('missing', { status: 404 }); }
+        return new Response(f, { headers: { 'content-type': type } });
+      },
+    });
+    const dir = temp();
+    try {
+      const flow: Flow = parseFlow({
+        headersEnv: { 'x-demo-token': 'DEMO_TOKEN' },
+        steps: [
+          { do: 'chapter', id: 's', label: 'Secretos' },
+          { do: 'goto', url: 'login.html' },
+          { do: 'fill', target: { label: 'Correo electrónico' }, value: 'lucia@correo.com' },
+          { do: 'fill', target: { placeholder: 'Tu contraseña' }, valueEnv: 'DEMO_PASSWORD' },
+          { do: 'type', textEnv: 'DEMO_PASSWORD' },
+          { do: 'press', key: 'Enter' },
+          { do: 'waitFor', url: 'courses.html' },
+          { do: 'waitFor', target: { testid: 'course-grid' } },
+        ],
+      });
+      await recordClip({ dir, clip: 's', flow, url: `http://127.0.0.1:${server.port}/`, env: { DEMO_TOKEN: SENTINEL, DEMO_PASSWORD: `${SENTINEL}-pw` } });
+    }
+    finally { void server.stop(true); }
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(h => h === SENTINEL)).toBe(true);
+    const files = filesUnder(dir);
+    expect(files.length).toBeGreaterThan(5);
+    for (const f of files) {
+      const bytes = readFileSync(f);
+      expect(bytes.includes(SENTINEL)).toBe(false);
+    }
+    const ev: CdpParams[] = readClip(dir, 's').events;
+    const fills = ev.filter(e => e.type === 'step' && (e.do === 'fill' || e.do === 'type'));
+    expect(fills.map(e => e.text)).toEqual(['lucia@correo.com', '••••••', '••••••']);
+    expect(ev.some(e => e.type === 'nav' && e.url.endsWith('/courses.html'))).toBe(true);
+  }, 60_000);
+
+  test('a missing environment variable fails by name before Chrome starts', async () => {
+    const dir = temp();
+    const flow = parseFlow({ headersEnv: { 'x-demo-token': 'NOT_SET_ANYWHERE' }, steps: [{ do: 'pause', ms: 1 }] });
+    const msg = await errorOf(recordClip({ dir, clip: 'x', flow, env: { OTHER: SENTINEL } }));
+    expect(msg).toContain('NOT_SET_ANYWHERE');
+    expect(msg).not.toContain(SENTINEL);
+    const flow2 = parseFlow({ steps: [{ do: 'type', textEnv: 'ALSO_NOT_SET' }] });
+    expect(await errorOf(recordClip({ dir, clip: 'x', flow: flow2, env: {} }))).toContain('ALSO_NOT_SET');
+    expect(existsSync(join(dir, 'footage', 'x'))).toBe(false);
+  });
+
+  test('a failing step names the step, saves a screenshot and leaves no clip folder', async () => {
+    const dir = temp();
+    const flow = parseFlow({
+      steps: [
+        { do: 'chapter', id: 'f', label: 'Falla' },
+        { do: 'goto', url: 'login.html' },
+        { do: 'click', target: { testid: 'login-submit' } },
+        { do: 'click', target: { testid: 'does-not-exist' }, timeout: 800 },
+      ],
+    });
+    const msg = await errorOf(recordClip({ dir, clip: 'fail', flow, url: base }));
+    expect(msg).toContain('step 4 (click testid=does-not-exist)');
+    expect(msg).toContain('timed out after 800 ms');
+    expect(readdirSync(join(dir, 'footage'))).toEqual(['fail.fail.png']);
+    expect(readFileSync(join(dir, 'footage', 'fail.fail.png')).subarray(1, 4).toString()).toBe('PNG');
+  }, 60_000);
+
+  test('ac3 loads the storage file, and a new clip replaces an older one of that name', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'footage', 'ac3'), { recursive: true });
+    writeFileSync(join(dir, 'footage', 'ac3', 'stale.txt'), 'old');
+    const flowPath = join(FLOWS, 'ac3.flow.json');
+    const exit = await silently(async () => recordCommand([dir], { flow: flowPath, clip: 'ac3', url: APP }));
+    expect(exit).toBe(0);
+    expect(existsSync(join(dir, 'footage', 'ac3', 'stale.txt'))).toBe(false);
+    const clip = readClip(dir, 'ac3');
+    expect(clip.flowHash).toBe(recordingHash({
+      flow: loadFlow(flowPath),
+      storage: readFileSync(join(FLOWS, 'enrolled.storage.json')),
+      viewport: { w: 1440, h: 900, dpr: 2 },
+    }));
+    expect(clip.storage).toBe('enrolled.storage.json');
+    expect(clip.events.find((e: CdpParams) => e.type === 'proof')).toMatchObject({ label: 'El curso aparece en Mis cursos' });
+    expect(clip.events.some((e: CdpParams) => e.type === 'step' && e.do === 'hover' && e.rect)).toBe(true);
+  }, 60_000);
+});
+
+describe('record command', () => {
+  test('demo mode prints one line per clip as it lands, so a failing criterion does not hide the ones that recorded (real Chrome)', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'flows'));
+    const ok = { steps: [{ do: 'chapter', id: 'c1', label: 'Uno' }, { do: 'goto', url: 'login.html' }, { do: 'proof', target: { testid: 'login-email' }, label: 'Formulario' }] };
+    const bad = { steps: [{ do: 'chapter', id: 'c2', label: 'Dos' }, { do: 'goto', url: 'login.html' }, { do: 'click', target: { testid: 'does-not-exist' }, timeout: 300 }] };
+    writeFileSync(join(dir, 'flows', 'c1.flow.json'), JSON.stringify(ok));
+    writeFileSync(join(dir, 'flows', 'c2.flow.json'), JSON.stringify(bad));
+    const criterion = (id: string, title: string) => ({ id, text: `Criterio ${id}`, title, flow: `flows/${id}.flow.json` });
+    writeFileSync(join(dir, 'demo.json'), JSON.stringify({ title: 'Prueba', lang: 'es', intent: 'Probar la salida.', sources: ['prueba'], url: APP, criteria: [criterion('c1', 'Criterio uno'), criterion('c2', 'Criterio dos')] }));
+    const lines: string[] = [];
+    const log = console.log;
+    const err = console.error;
+    console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+    console.error = () => {};
+    let code: number;
+    try { code = await recordCommand([dir], {}); }
+    finally {
+      console.log = log;
+      console.error = err;
+    }
+    expect(code).toBe(1);
+    expect(lines.some(l => l.includes('"clip":"c1"'))).toBe(true);
+    expect(lines.some(l => l.includes('"clip":"c2"'))).toBe(false);
+  }, ciLimit(60_000, 3));
+  test('usage problems exit 2, a bad flow file or a run failure exits 1', async () => {
+    expect(await silently(async () => recordCommand([], { flow: 'a', clip: 'b' }))).toBe(2);
+    expect(await silently(async () => recordCommand(['x'], { clip: 'b' }))).toBe(2);
+    expect(await silently(async () => recordCommand(['x'], { flow: 'a', clip: true }))).toBe(2);
+    expect(await silently(async () => recordCommand(['x'], { flow: 'a', clip: 'b', dpr: 'two' }))).toBe(2);
+    expect(await silently(async () => recordCommand([temp()], { flow: join(temp(), 'missing.json'), clip: 'b' }))).toBe(2);
+    const bad = join(temp(), 'bad.json');
+    writeFileSync(bad, '{"steps":[{"do":"nope"}]}');
+    expect(await silently(async () => recordCommand([temp()], { flow: bad, clip: 'b' }))).toBe(1);
+  });
+});
+
+async function silently(fn: () => Promise<number>): Promise<number> {
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try { return await fn(); }
+  finally {
+    console.log = log;
+    console.error = err;
+  }
+}
+
+const pageUrl = (html: string) => `data:text/html,${encodeURIComponent(html)}`;
+const run = async (steps: object[], env: Record<string, string> = {}, extra: object = {}) => {
+  const dir = temp();
+  const result = await recordClip({ dir, clip: 'r', flow: parseFlow({ steps, ...extra }), env });
+  return { dir, result, ev: readClip(dir, 'r').events as CdpParams[] };
+};
+
+describe('review fixes', () => {
+  test('B1: starting a recording removes the old clip and its fail.png, even when the run then fails', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'footage', 'old'), { recursive: true });
+    writeFileSync(join(dir, 'footage', 'old', 'clip.json'), '{}');
+    writeFileSync(join(dir, 'footage', 'old.fail.png'), 'x');
+    const flow = parseFlow({ steps: [{ do: 'type', textEnv: 'NOT_SET_ANYWHERE' }] });
+    const said: string[] = [];
+    const err = console.error;
+    console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
+    try { expect(await errorOf(recordClip({ dir, clip: 'old', flow, env: {} }))).toContain('NOT_SET_ANYWHERE'); }
+    finally { console.error = err; }
+    expect(readdirSync(join(dir, 'footage'))).toEqual([]);
+    expect(said).toContain('explain: removed the previous clip old');
+  });
+
+  test('S1: a proof is exact by default (whole text, case-sensitive); exact: false and other steps keep the substring match', async () => {
+    const page = pageUrl('<p>Estado: No inscrito</p><button>Pagar ahora</button>');
+    const proof = async (target: object) => run([{ do: 'goto', url: page }, { do: 'proof', label: 'x', timeout: 600, target }]);
+    // One run at a time: several Chromes at once make the frame clock slow for reasons this test does not cover.
+    const settle = async (p: Promise<unknown>) => (await Promise.allSettled([p]))[0];
+    const passes = await settle(run([
+      { do: 'goto', url: page },
+      { do: 'waitFor', timeout: 600, target: { text: 'INSCRITO' } },
+      { do: 'hover', target: { role: 'button', name: 'pagar' } },
+      { do: 'proof', label: 'whole text', timeout: 600, target: { text: 'Estado: No inscrito' } },
+      { do: 'proof', label: 'asked for a part', timeout: 600, target: { text: 'inscrito', exact: false } },
+    ]));
+    expect(passes.status === 'rejected' ? String(passes.reason) : 'fulfilled').toBe('fulfilled');
+    const partial = await settle(proof({ text: 'Inscrito' }));
+    const cased = await settle(proof({ text: 'estado: no inscrito' }));
+    const role = await settle(proof({ role: 'button', name: 'Pagar' }));
+    for (const r of [partial, cased, role]) {
+      expect(r.status).toBe('rejected');
+      expect(String((r as PromiseRejectedResult).reason)).toContain('timed out after 600 ms');
+    }
+  }, 60_000);
+
+  test('S2, S3, S5 and the short secret: storage values and a 3-character env value are masked, goto drops its query, 404 is an http error', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/page.html') { return new Response('missing', { status: 404 }); }
+        const html = `<!doctype html><input data-testid="plain"><img src="/missing.png"><script>console.error('ls=' + localStorage.getItem('tok') + ' ck=' + document.cookie + ' hdr=${req.headers.get('x-tiny')}');</script>`;
+        return new Response(html, { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    const flowDir = temp();
+    const dir = temp();
+    try {
+      writeFileSync(join(flowDir, 'state.json'), JSON.stringify({
+        cookies: [{ name: 'sid', value: `cookie-${SENTINEL}`, domain: '127.0.0.1', path: '/' }],
+        origins: [{ origin: `http://127.0.0.1:${server.port}`, localStorage: [{ name: 'tok', value: `ls-${SENTINEL}` }] }],
+      }));
+      const flow = parseFlow({ storage: 'state.json', headersEnv: { 'x-tiny': 'TINY' }, steps: [{ do: 'goto', url: `page.html?token=${SENTINEL}` }, { do: 'pause', ms: 300 }] });
+      await recordClip({ dir, clip: 's', flow, flowDir, url: `http://127.0.0.1:${server.port}/`, env: { TINY: 'k9z' } });
+    }
+    finally { void server.stop(true); }
+    const text = readFileSync(join(dir, 'footage', 's', 'clip.json'), 'utf8');
+    for (const leak of [SENTINEL, 'k9z', 'token=']) { expect(text).not.toContain(leak); }
+    const ev: CdpParams[] = JSON.parse(text).events;
+    const logged = ev.find(e => e.type === 'error' && e.kind === 'console' && String(e.text).startsWith('ls='))!;
+    expect(logged.text).toBe('ls=•••••• ck=sid=•••••• hdr=••••••');
+    expect(ev.find(e => e.type === 'step' && e.do === 'goto')!.label).toBe('page.html');
+    expect(ev.find(e => e.type === 'error' && e.kind === 'http')).toMatchObject({ status: 404 });
+  }, 60_000);
+
+  test('S6: valueEnv or textEnv into a field that is not a password fails the step unless visibleSecret is set', async () => {
+    const page = pageUrl('<input data-testid="plain"><input type="password" data-testid="pw">');
+    const env = { PW_VALUE: `${SENTINEL}-pw` };
+    const plain = { testid: 'plain' };
+    const fill = (await Promise.allSettled([run([{ do: 'goto', url: page }, { do: 'fill', target: plain, valueEnv: 'PW_VALUE' }], env)]))[0];
+    const typed = (await Promise.allSettled([run([{ do: 'goto', url: page }, { do: 'click', target: plain }, { do: 'type', textEnv: 'PW_VALUE' }], env)]))[0];
+    const allowed = (await Promise.allSettled([run([
+      { do: 'goto', url: page },
+      { do: 'fill', target: plain, valueEnv: 'PW_VALUE', visibleSecret: true },
+      { do: 'fill', target: { testid: 'pw' }, valueEnv: 'PW_VALUE' },
+    ], env)]))[0];
+    for (const r of [fill, typed]) {
+      expect(r.status).toBe('rejected');
+      const msg = String((r as PromiseRejectedResult).reason);
+      expect(msg).toContain('visibleSecret');
+      expect(msg).toContain('PW_VALUE');
+      expect(msg).not.toContain(SENTINEL);
+    }
+    expect(allowed.status === 'rejected' ? String(allowed.reason) : 'fulfilled').toBe('fulfilled');
+    const fills = (allowed as PromiseFulfilledResult<Awaited<ReturnType<typeof run>>>).value.ev.filter(e => e.do === 'fill');
+    expect(fills.map(e => e.text)).toEqual(['••••••', '••••••']);
+  }, 60_000);
+
+  test('S7: SIGTERM and SIGINT during a recording kill Chrome, remove the temp folder and the profile, and exit 143 and 130', async () => {
+    const script = join(temp(), 'child.ts');
+    writeFileSync(script, `import { recordCommand } from ${JSON.stringify(join(import.meta.dir, 'record.ts'))};
+process.exit(await recordCommand([process.argv[2]], { flow: process.argv[3], clip: 'sig', url: process.argv[4] }));`);
+    const flowFile = join(temp(), 'long.flow.json');
+    writeFileSync(flowFile, JSON.stringify({ steps: [{ do: 'goto', url: 'login.html' }, { do: 'pause', ms: 60_000 }] }));
+    const profiles = join(homedir(), '.explain', 'chrome-profile');
+    const one = async (signal: 'SIGTERM' | 'SIGINT', code: number) => {
+      const dir = temp();
+      const proc = Bun.spawn(['bun', script, dir, flowFile, APP], { stdout: 'ignore', stderr: 'ignore' });
+      const tmp = join(dir, 'footage', `.sig.tmp-${proc.pid}`);
+      const deadline = Date.now() + 20_000;
+      while (!existsSync(join(tmp, 'frames', '000001.jpg')) && Date.now() < deadline) { await Bun.sleep(100); }
+      expect(existsSync(join(tmp, 'frames', '000001.jpg'))).toBe(true);
+      proc.kill(signal);
+      const exited = await Promise.race([proc.exited, Bun.sleep(20_000).then(() => -1)]);
+      expect(exited).toBe(code);
+      expect(existsSync(tmp)).toBe(false);
+      expect(readdirSync(join(dir, 'footage'))).toEqual([]);
+      expect(readdirSync(profiles).filter(p => p.startsWith(`p-${proc.pid}-`))).toEqual([]);
+      // Chrome's helper processes follow the browser process out within a moment.
+      const alive = () => Bun.spawnSync(['pgrep', '-f', `chrome-profile/p-${proc.pid}-`]).exitCode === 0;
+      for (let i = 0; i < 50 && alive(); i++) { await Bun.sleep(100); }
+      expect(alive()).toBe(false);
+    };
+    await one('SIGTERM', 143);
+    await one('SIGINT', 130);
+  }, 90_000);
+});
+
+describe('second review fixes', () => {
+  test('recordingHash: stable under key order, sensitive to flow, storage bytes and viewport', () => {
+    const flow = parseFlow({ steps: [{ do: 'goto', url: 'a.html' }], headersEnv: { 'x-a': 'TOKEN' }, storage: 's.json' });
+    const reordered = { storage: 's.json', headersEnv: { 'x-a': 'TOKEN' }, steps: [{ url: 'a.html', do: 'goto' }] } as Flow;
+    const vp = { w: 1440, h: 900, dpr: 2 };
+    const base = recordingHash({ flow, storage: '{"a":1}', viewport: vp });
+    expect(base).toMatch(/^[0-9a-f]{16}$/);
+    expect(recordingHash({ flow: reordered, storage: Buffer.from('{"a":1}'), viewport: { dpr: 2, h: 900, w: 1440 } })).toBe(base);
+    expect(recordingHash({ flow, storage: '{}', viewport: vp })).not.toBe(base);
+    expect(recordingHash({ flow, storage: null, viewport: vp })).not.toBe(base);
+    expect(recordingHash({ flow, storage: '{"a":1}', viewport: { ...vp, w: 1280 } })).not.toBe(base);
+    expect(recordingHash({ flow, storage: '{"a":1}', viewport: { ...vp, dpr: 1 } })).not.toBe(base);
+    expect(recordingHash({ flow: { ...flow, headersEnv: { 'x-a': 'OTHER' } }, storage: '{"a":1}', viewport: vp })).not.toBe(base);
+    expect(recordingHash({ flow: { ...flow, storage: 't.json' }, storage: '{"a":1}', viewport: vp })).not.toBe(base);
+  });
+
+  test('record <dir> --url in demo mode is a usage error that points at demo.json', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, 'demo.json'), '{}');
+    const said: string[] = [];
+    const err = console.error;
+    console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
+    try { expect(await recordCommand([dir], { url: 'http://localhost:3000' })).toBe(2); }
+    finally { console.error = err; }
+    expect(said.join('\n')).toContain('set "url" in demo.json');
+  });
+
+  test('1: a missing resource is one http event with its status, not a console error; a refused connection stays a console error', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/page.html') { return new Response('missing', { status: 404 }); }
+        return new Response('<!doctype html><title>t</title><img src="/favicon.ico"><p>hola</p>', { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    const dir = temp();
+    try {
+      await recordClip({ dir, clip: 'n', flow: parseFlow({ steps: [{ do: 'goto', url: 'page.html' }, { do: 'pause', ms: 300 }] }), url: `http://127.0.0.1:${server.port}/` });
+    }
+    finally { void server.stop(true); }
+    const errors = (readClip(dir, 'n').events as CdpParams[]).filter(e => e.type === 'error');
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every(e => e.kind === 'http' && e.status === 404)).toBe(true);
+
+    const refused = temp();
+    await recordClip({ dir: refused, clip: 'n', flow: parseFlow({ steps: [{ do: 'goto', url: pageUrl('<img src="http://127.0.0.1:1/x.png"><p>hola</p>') }, { do: 'pause', ms: 300 }] }) });
+    const kinds = (readClip(refused, 'n').events as CdpParams[]).filter(e => e.type === 'error').map(e => e.kind);
+    expect(kinds).toContain('console');
+  }, 60_000);
+
+  test('4: JSON leaves of localStorage, the decoded cookie value and URL queries inside error text never reach clip.json', async () => {
+    const addr = { port: 0 };
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/page.html') { return new Response('missing', { status: 404 }); }
+        const html = `<!doctype html><title>t</title><script>
+          var prefs = JSON.parse(localStorage.getItem('prefs'));
+          console.error('mail=' + prefs.user.mail + ' cookie=' + decodeURIComponent(document.cookie.split('=')[1]));
+          console.error('back to http://127.0.0.1:${addr.port}/cb?code=${SENTINEL}#frag-${SENTINEL} now');
+          setTimeout(function () { throw new Error('redirect http://127.0.0.1:${addr.port}/cb?code=${SENTINEL}#frag'); }, 50);
+        </script>`;
+        return new Response(html, { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    addr.port = server.port!;
+    const flowDir = temp();
+    const dir = temp();
+    try {
+      writeFileSync(join(flowDir, 'state.json'), JSON.stringify({
+        cookies: [{ name: 'sid', value: encodeURIComponent(`a b-${SENTINEL}`), domain: '127.0.0.1', path: '/' }],
+        origins: [{ origin: `http://127.0.0.1:${server.port}`, localStorage: [{ name: 'prefs', value: JSON.stringify({ user: { mail: `leaf-${SENTINEL}@x.com` } }) }] }],
+      }));
+      const flow = parseFlow({ storage: 'state.json', steps: [{ do: 'goto', url: 'page.html' }, { do: 'pause', ms: 400 }] });
+      await recordClip({ dir, clip: 'l', flow, flowDir, url: `http://127.0.0.1:${server.port}/` });
+    }
+    finally { void server.stop(true); }
+    const text = readFileSync(join(dir, 'footage', 'l', 'clip.json'), 'utf8');
+    for (const leak of [SENTINEL, 'code=', 'frag']) { expect(text).not.toContain(leak); }
+    const ev: CdpParams[] = JSON.parse(text).events;
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('mail='))!.text).toBe('mail=•••••• cookie=••••••');
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('back to'))!.text).toBe(`back to http://127.0.0.1:${text.match(/127\.0\.0\.1:(\d+)\/cb/)![1]}/cb now`);
+    expect(ev.some(e => e.kind === 'exception' && String(e.text).includes('/cb'))).toBe(true);
+  }, 60_000);
+});

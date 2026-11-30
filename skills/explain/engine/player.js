@@ -1,3 +1,4 @@
+import { readPageAssets } from './assets.js';
 // Page runtime: waits for fonts, builds the engine from the scene, wires the preview UI
 // (play/pause, scrub, MP4 export button) and exposes the QA hooks.
 //
@@ -7,15 +8,15 @@
 //   ?export=1 / ?still=<t,t,...> / ?sheet=<t,...|all>   handed to engine/export.js (runExport) when that module is present
 //   ?info=1        build only and report the scene list (no QA run)
 // Page hooks:
-//   window.__explainQA(times?, opts?)  -> JSON report from engine/qa.js (see runQA for the options)
-//   window.__explainRender(t)          -> draw one frame
+//   window.__explainQA(times?, opts?)  -> JSON report from engine/qa.js (see runQA for the options); a Promise of it when the scene has footage
+//   window.__explainRender(t)          -> draw one frame (a Promise when the scene has footage: it awaits the frames first)
 //   window.__explainAudio              -> { offset(), playing(), enabled(), time() } preview sound state, for tests
 //   window.__ready                     -> true once fonts are loaded and the first frame is drawn
 import { createEngine, kit } from './index.js';
 import { narrationOf, pageMix, readPageAudio } from './page-audio.js';
 import { detectLang } from './pieces/titles.js';
 import { definePreset } from './preset.js';
-import { runQA } from './qa.js';
+import { defaultTimes, determinismTimes, probeDeterminismAsync, runQA } from './qa.js';
 
 const LABELS = {
   en: { play: 'Play', pause: 'Pause', soundOn: 'Sound on', soundOff: 'Sound off', export: 'Export MP4', exporting: 'Exporting...', failed: 'Export failed' },
@@ -56,7 +57,9 @@ export async function boot({ makeScene, preset, loadExport }) {
   const spec = makeScene(kit);
   // Sound and narration the build embedded (null for a silent page): narration sets the scene timing.
   const audio = readPageAudio(document);
-  const engine = createEngine({ canvas, style, spec, narration: narrationOf(audio) });
+  // Footage the build embedded (null for a page without any): frames load from assets/ on the page's own server.
+  const assets = readPageAssets(document);
+  const engine = createEngine({ canvas, style, spec, narration: narrationOf(audio), assets });
   window.__explainPageAudio = audio;
   const { duration, fps } = engine;
   document.title = spec.title ?? document.title;
@@ -66,11 +69,19 @@ export async function boot({ makeScene, preset, loadExport }) {
   document.documentElement.lang = lang;
 
   window.__explainEngine = engine;
-  window.__explainRender = t => engine.render(t);
+  // With footage the frames load first (engine.prepare); the sync paths below stay as they were for every other scene.
+  window.__explainRender = t => (engine.needsPrepare ? engine.prepare(t).then(() => engine.render(t)) : engine.render(t));
   // QA, the export and the preview read the page's audio (null for a silent page) through these hooks.
-  window.__explainQA = (times, opts) => runQA(engine, times, { audio, ...opts });
+  const runChecks = async (times, opts) => {
+    const samples = times ?? defaultTimes(engine);
+    const probe = opts?.determinism === false || typeof engine.ctx.getImageData !== 'function' ? undefined : await probeDeterminismAsync(engine, determinismTimes(engine, samples));
+    return runQA(engine, samples, { audio, ...opts, probe });
+  };
+  window.__explainQA = (times, opts) => (engine.needsPrepare ? runChecks(times, opts) : runQA(engine, times, { audio, ...opts }));
 
-  engine.render(Number(params.get('t')) || 0);
+  const first = Number(params.get('t')) || 0;
+  await engine.prepare(first);
+  engine.render(first);
 
   if (params.has('info')) {
     // ?info=1: the scene list only, for the CLI to resolve scene-local times (the QA report slot carries a stub).
@@ -88,7 +99,7 @@ export async function boot({ makeScene, preset, loadExport }) {
     document.body.classList.add('still');
     const pre = document.createElement('pre');
     pre.id = 'qa';
-    pre.textContent = JSON.stringify(runQA(engine, undefined, { audio }));
+    pre.textContent = JSON.stringify(await window.__explainQA(undefined, undefined));
     document.body.appendChild(pre);
     window.__ready = true;
     return engine;
@@ -102,7 +113,7 @@ export async function boot({ makeScene, preset, loadExport }) {
   if (params.has('export') || params.has('still') || params.has('sheet')) {
     const m = await loadExport();
     window.__ready = true;
-    await m.runExport?.({ canvas, render: engine.render, duration, fps, engine, audio });
+    await m.runExport?.({ canvas, render: engine.render, prepare: engine.prepare, duration, fps, engine, audio });
     return engine;
   }
 
@@ -133,6 +144,10 @@ export async function boot({ makeScene, preset, loadExport }) {
     scrub.value = String(t);
     time.textContent = `${mmss(t)} / ${mmss(duration)}`;
     engine.render(t);
+    // Footage: draw what is cached now, load the frame this time shows and the next ones, and redraw when it arrives.
+    if (engine.needsPrepare) {
+      engine.prepare([t, t + 0.1, t + 0.2]).then(() => { if (cur === t) { engine.render(t); } }, (err) => { time.textContent = `${L.failed}: ${err instanceof Error ? err.message : err}`; });
+    }
   };
   const audioTime = () => ctx.currentTime - startedAt + offset;
   const stopAudio = () => {
@@ -225,7 +240,7 @@ export async function boot({ makeScene, preset, loadExport }) {
     try {
       const m = await loadExport();
       const fn = m.exportMp4 ?? m.encodeMp4;
-      const data = await fn({ canvas, render: engine.render, duration, fps, engine, audio });
+      const data = await fn({ canvas, render: engine.render, prepare: engine.prepare, duration, fps, engine, audio });
       const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'video/mp4' }));
       const a = document.createElement('a');
       a.href = url;

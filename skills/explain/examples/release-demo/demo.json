@@ -1,0 +1,108 @@
+{
+  "title": "Cursa: acceso, matrícula y mis cursos",
+  "lang": "es",
+  "intent": "Demostramos que los tres criterios de aceptación de la versión se cumplen en la aplicación real.",
+  "sources": [
+    "Ejemplo ilustrativo: app Cursa",
+    "Criterios inventados para esta demo"
+  ],
+  "url": "app",
+  "viewport": {
+    "w": 1440,
+    "h": 900,
+    "dpr": 2
+  },
+  "criteria": [
+    {
+      "id": "ac1",
+      "text": "Una persona registrada inicia sesión con su correo y su clave",
+      "title": "Inicio de sesión",
+      "flow": "flows/ac1.flow.json",
+      "say": [
+        {
+          "on": "fill:1",
+          "text": "Ella escribe su correo y su clave, y entra."
+        },
+        {
+          "on": "proof",
+          "text": "La aplicación la saluda por su nombre. Con esto, el primer criterio se cumple."
+        }
+      ]
+    },
+    {
+      "id": "ac2",
+      "text": "Al confirmar el pago, la matrícula queda activa",
+      "title": "Matrícula en un curso",
+      "flow": "flows/ac2.flow.json",
+      "say": [
+        {
+          "on": "start",
+          "text": "Elige el curso."
+        },
+        {
+          "on": "click:2",
+          "text": "Confirma el pago."
+        },
+        {
+          "on": "backstage",
+          "text": "Mientras se simula el pago, la aplicación espera unos segundos y guarda la matrícula."
+        },
+        {
+          "on": "proof",
+          "text": "La matrícula queda confirmada. Con esto, el segundo criterio se cumple."
+        }
+      ],
+      "backstage": {
+        "what": "El pago se procesa y se guarda la matrícula",
+        "source": "Ejemplo ilustrativo: pago simulado",
+        "steps": [
+          "Pago en proceso",
+          "Pago simulado completado",
+          "Matrícula guardada"
+        ]
+      }
+    },
+    {
+      "id": "ac3",
+      "text": "El curso matriculado aparece en Mis cursos",
+      "title": "Mis cursos",
+      "flow": "flows/ac3.flow.json",
+      "say": [
+        {
+          "on": "start",
+          "text": "Último paso."
+        },
+        {
+          "on": "proof",
+          "text": "El curso aparece ahí, listo para empezar. Con esto, el tercer criterio se cumple."
+        }
+      ]
+    }
+  ],
+  "intro": {
+    "say": [
+      {
+        "text": "Esta es la versión nueva de Cursa. Vamos a comprobar tres cosas."
+      },
+      {
+        "text": "Primero, que puedes entrar con tu cuenta."
+      },
+      {
+        "text": "Segundo, que pagar un curso te matricula."
+      },
+      {
+        "text": "Y tercero, que el curso aparece en tus cursos."
+      }
+    ]
+  },
+  "outro": {
+    "say": [
+      {
+        "text": "Los tres criterios se cumplen."
+      },
+      {
+        "text": "Este video es la evidencia para aprobar la versión."
+      }
+    ]
+  }
+}

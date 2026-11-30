@@ -85,7 +85,7 @@ export function stillName(index: number, scene: string, lt: number): string {
   return `${String(index + 1).padStart(2, '0')}-${slug}@${Math.round(lt * 100) / 100}.png`;
 }
 
-export async function exportVideo(opts: { html: string, out: string, duration: number, fps?: number, bitrate?: number, timeoutMs?: number, launch?: (url: string) => ChromeHandle }): Promise<ExportResult> {
+export async function exportVideo(opts: { html: string, out: string, duration: number, fps?: number, bitrate?: number, timeoutMs?: number, assetsDir?: string, launch?: (url: string) => ChromeHandle }): Promise<ExportResult> {
   if (!opts.launch) {
     const binary = findChrome();
     if (binary && isHeadlessShell(binary)) {
@@ -103,6 +103,7 @@ export async function exportVideo(opts: { html: string, out: string, duration: n
     query,
     label: 'Export',
     timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    assetsDir: opts.assetsDir,
     limits: { __export: exportLimit(opts.duration, opts.bitrate, hasAudio), __audio: AUDIO_REPORT_LIMIT },
     launch: opts.launch,
     onPost: (name, _url, body) => {
@@ -124,7 +125,7 @@ export async function exportVideo(opts: { html: string, out: string, duration: n
  * Render PNG stills of the page at global `times` into outDir. `names` (parallel to times, built by stillName) names the
  * files; without it they are still-<t>.png.
  */
-export async function stills(opts: { html: string, outDir: string, times: number[], names?: string[], timeoutMs?: number, launch?: (url: string) => ChromeHandle }): Promise<{ files: string[], seconds: number, chrome: string }> {
+export async function stills(opts: { html: string, outDir: string, times: number[], names?: string[], timeoutMs?: number, assetsDir?: string, launch?: (url: string) => ChromeHandle }): Promise<{ files: string[], seconds: number, chrome: string }> {
   const start = performance.now();
   const files: string[] = [];
   mkdirSync(opts.outDir, { recursive: true });
@@ -134,6 +135,7 @@ export async function stills(opts: { html: string, outDir: string, times: number
     query: { still: opts.times.join(',') },
     label: 'Stills',
     timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    assetsDir: opts.assetsDir,
     limits: { __still: STILL_LIMIT, __done: 1024 },
     launch: opts.launch,
     onPost: (name, url, body) => {
@@ -173,7 +175,7 @@ export async function stillsFromMp4(opts: { mp4: string, outDir: string, times: 
  * Contact sheet rendered in the page (no ffmpeg): cols x rows frames at 960x540 into one PNG at `out`. `times` are
  * global seconds, or 'all' to spread them evenly over the video.
  */
-export async function sheet(opts: { html: string, out: string, times: number[] | 'all', cols?: number, rows?: number, timeoutMs?: number, launch?: (url: string) => ChromeHandle }): Promise<{ file: string, bytes: number, seconds: number }> {
+export async function sheet(opts: { html: string, out: string, times: number[] | 'all', cols?: number, rows?: number, timeoutMs?: number, assetsDir?: string, launch?: (url: string) => ChromeHandle }): Promise<{ file: string, bytes: number, seconds: number }> {
   const start = performance.now();
   let bytes = 0;
   const cols = opts.cols ?? 3;
@@ -183,6 +185,7 @@ export async function sheet(opts: { html: string, out: string, times: number[] |
     query: { sheet: opts.times === 'all' ? 'all' : opts.times.join(','), cols: String(cols), rows: String(rows) },
     label: 'Sheet',
     timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    assetsDir: opts.assetsDir,
     limits: { __sheet: STILL_LIMIT * 2 },
     launch: opts.launch,
     onPost: (name, _url, body) => {

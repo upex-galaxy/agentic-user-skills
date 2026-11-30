@@ -82,6 +82,8 @@ export interface ChromeHandle {
   binary: string
   /** Resolves with the exit code when Chrome exits on its own or is killed. */
   exited: Promise<number>
+  /** The throwaway user-data-dir; Chrome writes DevToolsActivePort in it once the debugging port is open. */
+  profile?: string
   /** The last lines Chrome wrote to stderr. */
   stderrTail: () => string
   /** SIGTERM, then SIGKILL after 3 s; returns within about 5 s whatever Chrome does. */
@@ -104,8 +106,13 @@ function sweepProfiles(root: string): void {
   }
 }
 
+export interface LaunchOptions {
+  /** Extra Chrome arguments, placed after the default ones and before the URL. */
+  args?: string[]
+}
+
 /** Spawn headless Chrome on `url` with a throwaway profile under ~/.explain/chrome-profile. */
-export function launchChrome(url: string, binary = findChrome()): ChromeHandle {
+export function launchChrome(url: string, binary = findChrome(), options: LaunchOptions = {}): ChromeHandle {
   if (!binary) { throw new Error('No Chrome/Chromium found. Install Google Chrome, run `bunx playwright install chromium`, or set EXPLAIN_CHROME to a binary path.'); }
   const root = join(homedir(), '.explain', 'chrome-profile');
   mkdirSync(root, { recursive: true });
@@ -120,6 +127,7 @@ export function launchChrome(url: string, binary = findChrome()): ChromeHandle {
     '--password-store=basic',
     '--autoplay-policy=no-user-gesture-required',
     `--user-data-dir=${profile}`,
+    ...(options.args ?? []),
     url,
   ];
   const proc = Bun.spawn([binary, ...args], { stdout: 'ignore', stderr: 'pipe' });
@@ -140,6 +148,7 @@ export function launchChrome(url: string, binary = findChrome()): ChromeHandle {
   let killing: Promise<void> | undefined;
   return {
     binary,
+    profile,
     exited: proc.exited,
     stderrTail: () => tail.trim().split('\n').slice(-12).join('\n'),
     async kill() {
@@ -149,15 +158,18 @@ export function launchChrome(url: string, binary = findChrome()): ChromeHandle {
           proc.kill('SIGKILL');
           await within(proc.exited, 2000);
         }
-        // Chrome helper processes can hold the profile briefly; retry, it is ours and disposable.
-        for (let i = 0; i < 10; i++) {
-          try {
-            rmSync(profile, { recursive: true, force: true });
-            return;
+        // Chrome's helper processes can outlive it for a moment and write into the profile again after a delete (seen on
+        // Linux): delete, then confirm it stays gone, for up to 1.5 s. The profile is ours and disposable.
+        const deadline = Date.now() + 1500;
+        for (;;) {
+          try { rmSync(profile, { recursive: true, force: true }); }
+          catch {}
+          await Bun.sleep(150);
+          if (!existsSync(profile)) {
+            await Bun.sleep(250);
+            if (!existsSync(profile)) { return; }
           }
-          catch {
-            await Bun.sleep(200);
-          }
+          if (Date.now() > deadline) { return; }
         }
       })();
       return killing;

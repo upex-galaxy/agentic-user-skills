@@ -1,0 +1,18 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "file://",
+      "localStorage": [
+        {
+          "name": "cursa.session",
+          "value": "{\"email\":\"lucia@correo.com\",\"name\":\"Lucia\"}"
+        },
+        {
+          "name": "cursa.enrolled",
+          "value": "[\"pruebas-software\"]"
+        }
+      ]
+    }
+  ]
+}
