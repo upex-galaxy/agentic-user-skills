@@ -14,7 +14,9 @@ When unsure, treat it as secret. The agent never reads a real `.env` to decide: 
 (`.env.example`) and from the person's answer.
 
 Default for secrets: **do not put them in the environment at all.** Prefer a claude.ai connector or a secret
-manager the session reaches by itself (`secret-management`). The secrets variant is for the case where the
+manager the session reaches by itself (`secret-management`). When a secret must be in the environment, the
+native «Secretos de red» / "Network secrets" section of the dialog is the preferred place: claude.ai
+recommends it for API tokens. The variables field below is the fallback. The secrets variant is for the case where the
 person decides the project needs them in the field and accepts that it is visible.
 
 ## The secrets variant
@@ -55,5 +57,6 @@ What it guarantees: values appear in no argument, log, file, stdout or snapshot,
 at exit. What it does not: the field itself shows the values to anyone with access, and a clipboard manager on
 the machine may keep a copy. Say both when you ask.
 
-Not verified live: the paste into claude.ai (`Meta+V` in headed Chrome) and the read-back of the focused
-field. If the paste fails the script exits 2 and the person pastes by hand.
+Verified live (2026-12-02): `pbcopy` plus `Meta+V` in the variables field pasted, and the value matched. Not
+verified live: the real path of `fill-env-secrets.sh` without `--dry-run` (with no terminal it exits 7). If the
+paste fails the script exits 2 and the person pastes by hand.
