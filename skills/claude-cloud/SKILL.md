@@ -282,8 +282,11 @@ mode of a cloud session, and the repo's `permissions.defaultMode` does not apply
 default (`CLAUDE_CLOUD_PERMISSION_MODE`). `--model` reaches the cloud: measured with two real sessions,
 `--model claude-haiku-5-5 --permission-mode auto --cloud "…"` ran as Haiku and the same command without
 `--model` ran as the account's default model. The session names its model family but refuses to write the
-exact model id into a repo file, so verify by family. `--effort` is not verified (a session does not know its
-effort level) and `--dangerously-skip-permissions` was not tested. Force the subagent model with
+exact model id into a repo file, so verify by family. `--effort` reaches the cloud too: the session page in
+claude.ai/code shows the level next to the model (`--effort low` "Bajo", `--effort high` "Alto", no flag
+"Medio"), so read it there, because a session does not know its own effort level.
+`--dangerously-skip-permissions` gives no bypass: a session launched with it and no `--permission-mode` showed
+"Aceptar ediciones" where the `--permission-mode auto` ones showed "Automático". Force the subagent model with
 `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` in the environment variables.
 
 `script` provides the TTY and leaves the output in `<log>`. The CLI prints `Created cloud session …` with
