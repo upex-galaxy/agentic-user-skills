@@ -20,9 +20,28 @@
 # terminal it exits 7 and the person runs the same command in their own terminal. Never point the device at a
 # file to answer for the person.
 #
-# Exit codes: 0 pasted and read back (names match), 1 bad usage or nothing to paste, 2 read-back mismatch or
-# paste failed, 6 no profile (CLAUDE_CLOUD_PLAYWRIGHT_PROFILE), 7 the person did not confirm (or no terminal),
-# 8 no clipboard tool.
+# The focus guard: after the yes and BEFORE the clipboard is touched, the script asks the page what has focus
+# (tag, role, whether it is inside a [role=dialog], accessible label; never a value). It pastes only into a
+# <textarea> inside a dialog labelled "Variables de entorno" or "Environment variables" (the UI follows the
+# account's language). CLAUDE_CLOUD_ENV_FIELD_LABEL adds one more accepted label (a case-insensitive substring).
+# Anything else (a message box, a page body) exits 9 with the clipboard untouched and nothing pasted.
+#
+# After a failed paste the script reads which element took it. If that element holds any of the names it
+# selects all and deletes, then checks that the page no longer contains `NAME=` for any name (it prints only
+# "clean" or "dirty" internally, never a value). Nothing is snapshotted or screenshotted.
+#
+# Exit codes:
+#   0  pasted and read back (names match)
+#   1  bad usage or nothing to paste
+#   2  paste failed or read-back mismatch; the pasted text is gone from the page (or never landed)
+#   6  no profile (CLAUDE_CLOUD_PLAYWRIGHT_PROFILE)
+#   7  the person did not confirm (or no terminal)
+#   8  no clipboard tool
+#   9  focus guard: the focused element is not the "Environment variables" textarea in a dialog; nothing pasted,
+#      clipboard untouched
+#  10  paste failed AND the page could not be shown clean: the person must check the page and clear any field
+#      that holds the pasted names before anything is sent. The clipboard is still cleared.
+# The clipboard is cleared on every exit after the script touched it.
 #
 # macOS: uses pbcopy. CLAUDE_CLOUD_CLIP_CMD overrides it (a command that reads stdin).
 # --dry-run builds and counts the payload, skips the gate, the clipboard and the browser, prints names only.
@@ -36,7 +55,7 @@ while [ $# -gt 0 ]; do
     --names) names="$names ${2:-}"; shift 2 ;;
     --session) session=${2:-}; shift 2 ;;
     --dry-run) dry=1; shift ;;
-    *) echo "Usage: fill-env-secrets.sh --env-file FILE --names A,B,C [--session NAME] [--dry-run]" >&2; exit 1 ;;
+    *) echo "Usage: fill-env-secrets.sh --env-file FILE --names A,B,C [--session NAME] [--dry-run]. Exit: 0 pasted, 1 usage, 2 paste failed (page clean), 6 no profile, 7 not confirmed, 8 no clipboard tool, 9 focus is not the Environment variables textarea (nothing pasted), 10 paste failed and page not shown clean (person must check)" >&2; exit 1 ;;
   esac
 done
 names=$(printf '%s' "$names" | tr ',' ' ' | tr -s '[:space:]' ' ' | sed -e 's/^ //' -e 's/ $//')
@@ -83,19 +102,61 @@ IFS= read -r ack < "${CLAUDE_CLOUD_ACK_DEVICE:-/dev/tty}" 2>/dev/null || { echo 
 [ "$ack" = yes ] || { echo "not confirmed: nothing copied" >&2; exit 7; }
 
 cd "$HOME/.claude-cloud" 2>/dev/null || { mkdir -p "$HOME/.claude-cloud" && cd "$HOME/.claude-cloud" || exit 1; }
+pw() { playwright-cli -s="$session" "$@"; }
+
+# Focus guard. Describes the focused element with no value, then decides in bash. Runs BEFORE the clipboard.
+desc=$(pw --raw eval "(()=>{/*focus-check*/const e=document.activeElement;if(!e)return 'none';let l=e.getAttribute('aria-label')||'';if(!l){l=(e.getAttribute('aria-labelledby')||'').split(' ').map(i=>(document.getElementById(i)||{}).textContent||'').join(' ')}if(!l.trim()&&e.labels&&e.labels[0]){l=e.labels[0].textContent||''}return [e.tagName,e.getAttribute('role')||'',e.closest('[role=dialog]')?'dialog':'nodialog',l.trim().replace(/\\s+/g,' ').replace(/[|\"]/g,'')].join('|')})()" 2>/dev/null | tr -d '"')
+IFS='|' read -r f_tag f_role f_dlg f_label <<EOF_DESC
+$desc
+EOF_DESC
+f_label_lc=$(printf '%s' "$f_label" | tr '[:upper:]' '[:lower:]')
+want_lc=$(printf '%s' "${CLAUDE_CLOUD_ENV_FIELD_LABEL:-}" | tr '[:upper:]' '[:lower:]')
+label_ok=0
+case "$f_label_lc" in *"variables de entorno"*|*"environment variables"*) label_ok=1 ;; esac
+[ -n "$want_lc" ] && case "$f_label_lc" in *"$want_lc"*) label_ok=1 ;; esac
+if [ "$f_tag" != TEXTAREA ] || [ "$f_dlg" != dialog ] || [ "$label_ok" != 1 ]; then
+  echo "focus guard: the focused element is not the Environment variables textarea in a dialog (tag=${f_tag:-?} role=${f_role:-none} ${f_dlg:-?} label='${f_label:-}'). Nothing was copied or pasted. Click inside the field and run again; set CLAUDE_CLOUD_ENV_FIELD_LABEL if the label differs." >&2
+  exit 9
+fi
+
 clear_clip() { printf '' | $clip >/dev/null 2>&1; }
 trap clear_clip EXIT
 printf '%s' "$payload" | $clip || { echo "clipboard write failed" >&2; exit 2; }
 payload=""
-playwright-cli -s="$session" press Meta+V >/dev/null 2>&1 || { echo "paste key failed (is session $session open and the field focused?)" >&2; exit 2; }
+
+# After a failed paste: find what took it, empty it if it holds a name, prove the page holds none.
+names_js="[$(for n in $found; do printf '"%s",' "$n"; done | sed 's/,$//')]"
+recover_failed_paste() {
+  local loc cleared verdict
+  loc=$(pw --raw eval "(()=>{/*locate*/const N=$names_js;const e=document.activeElement;if(!e)return 'none|0';const t=(e.value!==undefined?e.value:e.textContent)||'';return e.tagName+'|'+(N.some(n=>t.includes(n+'='))?1:0)})()" 2>/dev/null | tr -d '"')
+  case "$loc" in
+    *'|1')
+      echo "the paste landed in <${loc%%|*}>, not only in the field; emptying that element" >&2
+      pw press Meta+A >/dev/null 2>&1 && pw press Backspace >/dev/null 2>&1 || cleared=fail
+      ;;
+  esac
+  verdict=$(pw --raw eval "(()=>{/*verify*/const N=$names_js;let t=document.body?document.body.innerText:'';document.querySelectorAll('textarea,input,[contenteditable]').forEach(x=>{t+='\\n'+(x.value!==undefined&&x.value!==''?x.value:x.textContent)});return N.some(n=>t.includes(n+'='))?'dirty':'clean'})()" 2>/dev/null | tr -d '"')
+  if [ "${cleared:-}" = fail ] || [ "$verdict" != clean ]; then
+    echo "the pasted names may still be on the page. Do NOT send anything and take no snapshot: ask the person to check the page and clear any field that holds them." >&2
+    return 1
+  fi
+  return 0
+}
+
+fail_paste() {
+  echo "$1" >&2
+  recover_failed_paste || exit 10
+  exit 2
+}
+
+pw press Meta+V >/dev/null 2>&1 || fail_paste "paste key failed (is session $session open and the field focused?)"
 clear_clip
 
 # Read back NAMES only: the eval returns the names found in the focused field, never the values.
-got=$(playwright-cli -s="$session" --raw eval "(document.activeElement.value||'').split('\n').map(l=>l.split('=')[0].trim()).filter(Boolean).join(' ')" 2>/dev/null | tr -d '"')
+got=$(pw --raw eval "(()=>{/*read-back*/return (document.activeElement.value||'').split('\\n').map(l=>l.split('=')[0].trim()).filter(Boolean).join(' ')})()" 2>/dev/null | tr -d '"')
 missing=""
 for n in $found; do case " $got " in *" $n "*) ;; *) missing="$missing $n" ;; esac; done
 if [ -n "$missing" ]; then
-  echo "read-back: names missing from the field:$missing. Do not take a snapshot; ask the person to check the field." >&2
-  exit 2
+  fail_paste "read-back: names missing from the field:$missing. Do not take a snapshot; ask the person to check the field."
 fi
 echo "pasted $count variables, read back by name: $found"
