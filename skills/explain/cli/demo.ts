@@ -1330,8 +1330,8 @@ export function readGate(dir: string, demo: Demo, since?: number, reviewId?: str
       const mtime = statSync(file).mtimeMs;
       // A verdict written before the review it should judge is about an older video: it does not count.
       if (since !== undefined && mtime < since) { stale.add(v.verifier); continue; }
-      // A verdict stamped with another review's id (copied back from an older review) judged another video.
-      if (reviewId !== undefined && typeof v.reviewId === 'string' && v.reviewId !== reviewId) { stale.add(v.verifier); continue; }
+      // A verdict stamped with another review's id, or with none (copied back from an older review), judged another video.
+      if (reviewId !== undefined && v.reviewId !== reviewId) { stale.add(v.verifier); continue; }
       const prev = latest.get(v.verifier);
       if (prev === undefined || mtime >= prev.mtime) { latest.set(v.verifier, { pass: v.pass, findings: Array.isArray(v.findings) ? v.findings as Array<{ severity?: string, issue?: string }> : [], mtime }); }
     }
