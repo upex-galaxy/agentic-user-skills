@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, recordingHash, resolveUrl } from './record.ts';
+import { addJsonText, describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, recordingHash, resolveUrl, stripUrlQueries } from './record.ts';
 
 const EXAMPLE = join(import.meta.dir, '..', 'examples', 'release-demo');
 const APP = join(EXAMPLE, 'app');
@@ -113,6 +113,8 @@ describe('record the example app (real Chrome)', () => {
       expect(clip.baseUrl).toBe(publicUrl(normalizeBase(APP)!));
       expect(new Date(clip.recordedAt).toISOString()).toBe(clip.recordedAt);
       expect(clip.storage).toBe('loggedin.storage.json');
+      expect(clip.commit).toBeNull();
+      expect(clip.repo).toBeNull();
       expect(clip.viewport).toEqual({ w: 1440, h: 900 });
       expect(clip.dpr).toBe(2);
       expect(clip.size).toEqual({ w: 2880, h: 1800 });
@@ -520,4 +522,175 @@ describe('second review fixes', () => {
     expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('back to'))!.text).toBe(`back to http://127.0.0.1:${text.match(/127\.0\.0\.1:(\d+)\/cb/)![1]}/cb now`);
     expect(ev.some(e => e.kind === 'exception' && String(e.text).includes('/cb'))).toBe(true);
   }, 60_000);
+});
+
+describe('delivery fixes', () => {
+  test('P3: URL queries and fragments go from every form of URL in error text', () => {
+    expect(stripUrlQueries('open wss://h.example/socket?token=SECRET-1 now')).toBe('open wss://h.example/socket now');
+    expect(stripUrlQueries('WS://h/s?t=1 and HTTPS://H/CB?CODE=1#f and FILE:///a/b?x=1')).toBe('WS://h/s and HTTPS://H/CB and FILE:///a/b');
+    // The secret holds ) ' and [: the cut runs to the next whitespace or double quote.
+    expect(stripUrlQueries('see https://h/cb?code=a[b)c\'d tail')).toBe('see https://h/cb tail');
+    expect(stripUrlQueries('(https://h/cb?code=abc) after')).toBe('(https://h/cb after');
+    expect(stripUrlQueries('GET /callback?code=abc123 failed')).toBe('GET /callback failed');
+    expect(stripUrlQueries('at "./next/step?state=zz#frag" end')).toBe('at "./next/step" end');
+    expect(stripUrlQueries('#frag-only /callback#access_token=zz')).toBe('#frag-only /callback');
+    // Ordinary text is left alone.
+    expect(stripUrlQueries('what? c# and /plain/path and https://h/a/b.js:12:34')).toBe('what? c# and /plain/path and https://h/a/b.js:12:34');
+  });
+
+  test('P7: the storage folder is not part of the hash, its file name and bytes are', () => {
+    const vp = { w: 1440, h: 900, dpr: 2 };
+    const at = (storage: string) => recordingHash({ flow: parseFlow({ steps: [{ do: 'pause', ms: 1 }], storage }), storage: '{"a":1}', viewport: vp });
+    expect(at('/home/a/demo/auth.json')).toBe(at('/tmp/moved/elsewhere/auth.json'));
+    expect(at('C:\\work\\demo\\auth.json')).toBe(at('auth.json'));
+    expect(at('/home/a/demo/other.json')).not.toBe(at('/home/a/demo/auth.json'));
+  });
+
+  test('P4 and P5: nested, numeric and re-encoded storage leaves are masked in text; short ones stay in URLs, long ones do not; commit and repo are stored', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (!new URL(req.url).pathname.endsWith('/page.html')) { return new Response('missing', { status: 404 }); }
+        const html = `<!doctype html><title>t</title><script>
+          var p = JSON.parse(localStorage.getItem('prefs'));
+          console.error('n=' + p.n + ' id=' + p.deep.list[1].id + ' enc=' + encodeURIComponent(p.enc) + ' esc=' + JSON.stringify(p.enc) + ' in=' + JSON.parse(p.blob).inner);
+          console.error('seg=' + localStorage.getItem('seg'));
+        </script>`;
+        return new Response(html, { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    const addr = server.port;
+    const flowDir = temp();
+    const dir = temp();
+    const longId = 'longtoken-123456';
+    try {
+      writeFileSync(join(flowDir, 'state.json'), JSON.stringify({
+        cookies: [],
+        origins: [{
+          origin: `http://127.0.0.1:${addr}`,
+          localStorage: [
+            { name: 'prefs', value: JSON.stringify({ n: 98765, deep: { list: ['x', { id: 4242 }] }, enc: `say "hi" ${SENTINEL}`, blob: JSON.stringify({ inner: `nested-${SENTINEL}` }) }) },
+            { name: 'seg', value: 'app' },
+            { name: 'long', value: longId },
+          ],
+        }],
+      }));
+      const flow = parseFlow({ storage: 'state.json', steps: [{ do: 'goto', url: 'app/page.html' }, { do: 'goto', url: `${longId}/page.html` }, { do: 'pause', ms: 200 }] });
+      await recordClip({ dir, clip: 'p', flow, flowDir, url: `http://127.0.0.1:${addr}/`, commit: 'a'.repeat(40), repo: 'owner/name' });
+    }
+    finally { void server.stop(true); }
+    const text = readFileSync(join(dir, 'footage', 'p', 'clip.json'), 'utf8');
+    for (const leak of [SENTINEL, '98765', '4242', longId]) { expect(text).not.toContain(leak); }
+    const clip = JSON.parse(text);
+    expect(clip.commit).toBe('a'.repeat(40));
+    expect(clip.repo).toBe('owner/name');
+    const ev: CdpParams[] = clip.events;
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('n='))!.text).toBe('n=•••••• id=•••••• enc=•••••• esc="••••••" in=••••••');
+    // A short value ("app") is still masked in free text, but a URL keeps its path segment.
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('seg='))!.text).toBe('seg=••••••');
+    const navs = ev.filter(e => e.type === 'nav').map(e => e.url as string);
+    expect(navs[0]).toBe(`http://127.0.0.1:${addr}/app/page.html`);
+    expect(navs[1]).toBe(`http://127.0.0.1:${addr}/••••••/page.html`);
+  }, 60_000);
+
+  test('P6: a 500 from a worker and from a cross-site iframe becomes an http event', async () => {
+    const other = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === '/frame.html') { return new Response('<!doctype html><img src="/boom-frame.png"><p>frame</p>', { headers: { 'content-type': 'text/html' } }); }
+        return new Response('boom', { status: 500 });
+      },
+    });
+    const main = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === '/page.html') {
+          return new Response(`<!doctype html><title>t</title><iframe src="http://localhost:${other.port}/frame.html"></iframe><script>new Worker('/w.js');</script>`, { headers: { 'content-type': 'text/html' } });
+        }
+        if (path === '/w.js') { return new Response('fetch(\'/boom-worker\').catch(function () {});', { headers: { 'content-type': 'text/javascript' } }); }
+        return new Response('boom', { status: 500 });
+      },
+    });
+    const dir = temp();
+    try {
+      await recordClip({ dir, clip: 'w', flow: parseFlow({ steps: [{ do: 'goto', url: 'page.html' }, { do: 'pause', ms: 1500 }] }), url: `http://127.0.0.1:${main.port}/` });
+    }
+    finally {
+      void main.stop(true);
+      void other.stop(true);
+    }
+    const texts = (readClip(dir, 'w').events as CdpParams[]).filter(e => e.type === 'error' && e.kind === 'http' && e.status === 500).map(e => String(e.text));
+    expect(texts.some(x => x.includes('/boom-worker'))).toBe(true);
+    expect(texts.some(x => x.includes('/boom-frame.png'))).toBe(true);
+  }, 60_000);
+});
+
+describe('review 3 fixes', () => {
+  test('S7: addJsonText reads numbers from the text, so a big integer keeps its digits', () => {
+    const got = new Set<string>();
+    addJsonText('{"a":9007199254740993123,"b":-12345,"c":1234.5678,"d":12,"e":["x-str",{"f":"{\\"g\\":98765432109876543210}"}],"h":1e300}', s => got.add(s));
+    for (const want of ['9007199254740993123', '-12345', '12345', '1234.5678', 'x-str', '98765432109876543210', '1e300']) { expect(got.has(want)).toBe(true); }
+    expect(got.has('12')).toBe(false);
+    expect(got.has('9007199254740993000')).toBe(false);
+    const none = new Set<string>();
+    addJsonText('not json 123456', s => none.add(s));
+    expect(none.size).toBe(0);
+  });
+
+  test('S7: JSON in a cookie value (raw or URL-encoded) and a big integer in localStorage are masked', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/page.html') { return new Response('missing', { status: 404 }); }
+        const html = `<!doctype html><title>t</title><script>
+          var raw = decodeURIComponent(document.cookie.split('=')[1]);
+          console.error('mail=' + raw.match(/"mail":"([^"]+)"/)[1] + ' id=' + raw.match(/"id":(\\d+)/)[1]);
+          console.error('big=' + localStorage.getItem('prefs').match(/"big":(\\d+)/)[1]);
+          console.error('raw=' + document.cookie.match(/raw=\\{"k":"([^"]+)"/)[1]);
+        </script>`;
+        return new Response(html, { headers: { 'content-type': 'text/html' } });
+      },
+    });
+    const port = server.port;
+    const flowDir = temp();
+    const dir = temp();
+    try {
+      const cookieJson = `{"user":{"mail":"cookie-${SENTINEL}@x.com"},"id":12345678901234567890}`;
+      writeFileSync(join(flowDir, 'state.json'), JSON.stringify({
+        cookies: [
+          { name: 'sid', value: encodeURIComponent(cookieJson), domain: '127.0.0.1', path: '/' },
+          // A raw JSON value with a stray % cannot be URL-decoded: only the raw walk finds its leaf.
+          { name: 'raw', value: `{"k":"rawleaf-${SENTINEL}","p":"100%"}`, domain: '127.0.0.1', path: '/' },
+        ],
+        origins: [{ origin: `http://127.0.0.1:${port}`, localStorage: [{ name: 'prefs', value: '{"big":9007199254740993123}' }] }],
+      }));
+      const flow = parseFlow({ storage: 'state.json', steps: [{ do: 'goto', url: 'page.html' }, { do: 'pause', ms: 300 }] });
+      await recordClip({ dir, clip: 'c', flow, flowDir, url: `http://127.0.0.1:${port}/` });
+    }
+    finally { void server.stop(true); }
+    const text = readFileSync(join(dir, 'footage', 'c', 'clip.json'), 'utf8');
+    for (const leak of [SENTINEL, '12345678901234567890', '9007199254740993123']) { expect(text).not.toContain(leak); }
+    const ev: CdpParams[] = JSON.parse(text).events;
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('mail='))!.text).toBe('mail=•••••• id=••••••');
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('big='))!.text).toBe('big=••••••');
+    expect(ev.find(e => e.kind === 'console' && String(e.text).startsWith('raw='))!.text).toBe('raw=••••••');
+  }, 60_000);
+
+  test('nit: stripUrlQueries covers ftp, chrome-extension, data:, relative paths without a slash and path parameters', () => {
+    expect(stripUrlQueries('get ftp://h/f?x=1 and FTPS://h/g#y')).toBe('get ftp://h/f and FTPS://h/g');
+    expect(stripUrlQueries('at chrome-extension://abcdef/page.html?token=zz#a end')).toBe('at chrome-extension://abcdef/page.html end');
+    expect(stripUrlQueries('img data:image/png;base64,iVBORw0KGgo= done')).toBe('img data:image/png done');
+    expect(stripUrlQueries('x data:,secretvalue y')).toBe('x data: y');
+    expect(stripUrlQueries('GET page?code=1 and dir/sub/page?code=2 end')).toBe('GET page and dir/sub/page end');
+    expect(stripUrlQueries('"url":"next?state=zz"')).toBe('"url":"next"');
+    expect(stripUrlQueries('https://h/p;jsessionid=ABC123?x=1')).toBe('https://h/p');
+    expect(stripUrlQueries('go /p;jsessionid=ABC123 now')).toBe('go /p now');
+    // Ordinary text is left alone.
+    expect(stripUrlQueries('what? c# and data: foo and ok?')).toBe('what? c# and data: foo and ok?');
+    // A "?" in prose is not a query: the relative form needs key=value after it.
+    expect(stripUrlQueries('Is this ok?yes and a = b?.c and x?y')).toBe('Is this ok?yes and a = b?.c and x?y');
+    expect(stripUrlQueries('open page.html?x=1 then dir/page?x=1')).toBe('open page.html then dir/page');
+  });
 });

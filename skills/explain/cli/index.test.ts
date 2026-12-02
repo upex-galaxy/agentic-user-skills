@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
 import { buildHash, buildPage, insideSkillDir, readBuildHash, SKILL_DIR } from './build.ts';
 import { findChrome } from './chrome.ts';
-import { dateStamp, defaultAt, defaultStillTimes, diskSpaceProblem, ensureBuilt, explainerDir, freeBytes, parseArgs, parseAt, parseBitrate, parsePreset, parseTimes, planStills, resolveOut, resolveTarget, sceneTemplate, sheetTimes, slugify, UsageError } from './index.ts';
+import { dateStamp, defaultAt, defaultStillTimes, diskSpaceProblem, ensureBuilt, explainerDir, exportNextStep, freeBytes, main, parseArgs, parseAt, parseBitrate, parsePreset, parseTimes, planStills, resolveOut, resolveTarget, sceneTemplate, sheetTimes, slugify, UsageError } from './index.ts';
 import { listPresets, newPreset } from './presets.ts';
 
 const temps: string[] = [];
@@ -314,5 +314,46 @@ describe('entry point', () => {
     const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
     expect(src).not.toMatch(/^if \(import\.meta\.main\)[^\n]*\bawait\b/m);
     expect(src).toMatch(/^if \(import\.meta\.main\) \{ void main\(/m);
+  });
+});
+
+describe('export next step', () => {
+  test('a release demo is pointed at deliver, and no message offers an upload or suggests deleting', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'explain-next-'));
+    try {
+      const plain = exportNextStep(dir);
+      writeFileSync(join(dir, 'demo.json'), '{}');
+      const demo = exportNextStep(dir);
+      expect(demo).toContain('deliver');
+      expect(demo).toContain('never the file');
+      for (const m of [plain, demo]) {
+        expect(m).not.toMatch(/upload|attach|transient/i);
+      }
+      expect(plain).toContain('if you no longer need them');
+    }
+    finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('no video in a pull request', () => {
+  test('neither SKILL.md nor any reference offers to attach a video to a pull request', () => {
+    const skill = join(import.meta.dir, '..');
+    const docs = [join(skill, 'SKILL.md'), ...readdirSync(join(skill, 'references')).map(f => join(skill, 'references', f))];
+    for (const f of docs) {
+      expect(readFileSync(f, 'utf8')).not.toMatch(/--attach|gh pr comment/);
+    }
+  });
+});
+
+describe('deliver help', () => {
+  test('the help says an over-budget artifact is refused, never only warned', async () => {
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+    try { await main(['deliver', '--help']); }
+    finally { console.log = log; }
+    const help = lines.join('\n');
+    expect(help).toContain('refuses the artifact');
+    expect(help).not.toContain('then a warning');
   });
 });

@@ -22,6 +22,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { AudioUsageError, DEFAULT_ELEVENLABS_MODEL, formatCover, pageAudio, resolveAudio, resolveProvider, resolveSound, resolveVoice } from './audio.ts';
 import { buildHash, buildPage, insideSkillDir, PAGE_WARN_BYTES, readBuildHash, scenePreset, SKILL_DIR } from './build.ts';
+import { deliverCommand, receiptCommand } from './deliver.ts';
 import { demoCommand, sceneStaleness } from './demo.ts';
 import { exportVideo, readPageAudio, sheet, sheetFromMp4, stillName, stills, stillsFromMp4 } from './export.ts';
 import { inspectPage, pageScenes } from './headless.ts';
@@ -45,7 +46,7 @@ export interface ParsedArgs {
   flags: Record<string, string | true>
 }
 
-const VALUE_FLAGS = new Set(['style', 'preset', 'title', 'at', 'out', 'bitrate', 'from', 'scene', 'cols', 'rows', 'sound', 'voice', 'voice-id', 'voice-model', 'takes', 'flow', 'clip', 'url', 'width', 'height', 'dpr']);
+const VALUE_FLAGS = new Set(['style', 'preset', 'title', 'at', 'out', 'bitrate', 'from', 'scene', 'cols', 'rows', 'sound', 'voice', 'voice-id', 'voice-model', 'takes', 'flow', 'clip', 'url', 'width', 'height', 'dpr', 'to', 'max-mb', 'visibility']);
 
 export function parseArgs(args: string[]): ParsedArgs {
   const positional: string[] = [];
@@ -324,9 +325,12 @@ export async function configuredPreset(t: Target): Promise<string> {
 
 const log = (msg: string) => console.error(msg);
 
-/** A release demo's scene.js bakes in its clips: refuse a scene older than them (only for a folder with a demo.json). */
-function guardDemoScene(t: Target): void {
-  const stale = sceneStaleness(t.dir);
+/**
+ * A release demo's scene.js bakes in its clips: refuse a scene older than them, or one that no generatedFrom ties to them
+ * (only for a folder with a demo.json). --allow-hand-scene lets a hand-made scene through.
+ */
+function guardDemoScene(t: Target, flags: Record<string, string | true>): void {
+  const stale = sceneStaleness(t.dir, { allowHandScene: flags['allow-hand-scene'] === true });
   if (stale !== undefined) { throw new Error(stale); }
 }
 
@@ -412,6 +416,7 @@ function cmdNew(p: ParsedArgs): number {
 
 async function cmdBuild(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
+  guardDemoScene(t, p.flags);
   const b = await ensureBuilt(t, parsePreset(p.flags), true, p.flags);
   console.log(b.index);
   return 0;
@@ -426,7 +431,7 @@ async function runCheck(t: Target, preset: string | undefined, flags: Record<str
 
 async function cmdCheck(p: ParsedArgs): Promise<number> {
   const target = resolveTarget(p.positional[0]);
-  guardDemoScene(target);
+  guardDemoScene(target, p.flags);
   const { info } = await runCheck(target, parsePreset(p.flags), p.flags);
   console.log(JSON.stringify(info.qa, null, 2));
   return info.qa.errors.length > 0 || !info.qa.ok ? 1 : 0;
@@ -434,7 +439,7 @@ async function cmdCheck(p: ParsedArgs): Promise<number> {
 
 async function cmdStills(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
-  guardDemoScene(t);
+  guardDemoScene(t, p.flags);
   const b = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
   const html = readFileSync(b.index, 'utf8');
   const { scenes } = await pageScenes(html, footageDir(t));
@@ -515,7 +520,7 @@ export function diskSpaceProblem(dir: string, free: number, need = MIN_FREE_BYTE
 
 async function cmdExport(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
-  guardDemoScene(t);
+  guardDemoScene(t, p.flags);
   const space = diskSpaceProblem(t.dir, freeBytes(t.dir));
   if (space) {
     log(space);
@@ -542,8 +547,16 @@ async function cmdExport(p: ParsedArgs): Promise<number> {
   if (res.audio?.codec === 'opus') { log('warning: the audio track is Opus; QuickTime may not play Opus inside MP4. Google Chrome encodes AAC.'); }
   const v = await verifyVideo(res.file, page !== null);
   console.log(v.line);
-  log(`The MP4 is transient: upload it to Loom or a storage, then run \`prune ${t.dir} --yes\`.`);
+  log(exportNextStep(t.dir));
   return v.ok ? 0 : 1;
+}
+
+/** What to do with a fresh MP4: a release demo is delivered as a link; nothing suggests deleting it. */
+export function exportNextStep(dir: string): string {
+  if (existsSync(join(dir, 'demo.json'))) {
+    return `Release demo: deliver it with \`deliver ${dir} --to artifact|loom|local\` (references/delivery.md). A pull request gets the URL, never the file.`;
+  }
+  return `\`prune ${dir} --yes\` deletes exported MP4s if you no longer need them; they re-export from scene.js.`;
 }
 
 /** prune [<dir> | --all] [--yes]: list (dry run) or delete exported MP4s in explainer folders. */
@@ -588,6 +601,7 @@ function cmdPrune(p: ParsedArgs): number {
 
 async function cmdPreview(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
+  guardDemoScene(t, p.flags);
   const { index } = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
   const html = readFileSync(index, 'utf8');
   if (hasFootage(html)) {
@@ -640,7 +654,7 @@ async function writeSheet(t: Target, b: Build, p: ParsedArgs): Promise<string> {
 
 async function cmdSheet(p: ParsedArgs): Promise<number> {
   const t = resolveTarget(p.positional[0]);
-  guardDemoScene(t);
+  guardDemoScene(t, p.flags);
   const b = await ensureBuilt(t, parsePreset(p.flags), false, p.flags);
   console.log(await writeSheet(t, b, p));
   return 0;
@@ -774,6 +788,8 @@ const HELP: Record<string, string> = {
   new: 'new <slug> [--preset <name>] [--title "..."]\n  Create ~/explainers/<yyyy-mm-dd>-<slug>/scene.js from a 2-scene template and explain.json with the preset; prints its path.',
   demo: 'demo <dir> [--force] [--evidence] [--allow-app-errors]\n  Release demo: validate <dir>/demo.json (criteria, flows, env var names only), check that every criterion has a recorded clip with a chapter and a proof, and write <dir>/scene.js (one chapter per criterion) and explain.json (preset studio) when absent. A clip that is stale (its flow, base URL or a newer <id>.fail.png) or that logged exceptions, console errors or HTTP 5xx fails the command; --allow-app-errors marks those criteria Revisar instead of Cumple. --force rewrites a scene.js that lost its generated header. --evidence, after a build, writes <dir>/evidence.md with the minute of every proof.',
   review: 'review <dir> [--from-mp4]\n  Release demo: write <dir>/review/ for the verifier gate (references/verifiers.md): a contact sheet per scene, frames before and after every click, cut, backstage and proof (named <scene>@<global t>-<why>.png), transcript.md, review.json, demo.json and clips.json. Frames render in the page; --from-mp4 cuts them from the exported MP4 with ffmpeg.',
+  deliver: 'deliver <dir> [--to artifact|loom|slack|local|other] [--max-mb <n>] [--allow-hand-scene]\n  Release demo: check the folder is deliverable (fresh clips of demo.json\'s commit, a scene that follows them, an MP4 newer than both, the gate verdicts in review/), compress the MP4 into <dir>/delivery/video.mp4 (ffmpeg, else a WebCodecs re-export; 14 MB for an artifact: 1080p, then 720p, else it refuses the artifact and recommends Loom; --max-mb can only lower that), write delivery/index.html, delivery.json (the receipt) and delivery.md (the PR block), and print the next steps for the destination. A video never goes into a PR as a file.',
+  receipt: 'receipt <dir> --url <url> --to artifact|loom|slack|other [--shared] [--visibility <text>]\n  Complete delivery.json with the URL where the video was published and rewrite delivery.md. --shared only after the person shared it (an artifact is born private).',
   pack: 'pack <dir>\n  Release demo: write <dir>/render-pack/ for a cloud session (references/render-remote.md): demo.json, flows, scene.js, explain.json, cached voice clips and RENDER.md with the setup and the exact commands. Env vars appear by NAME only; the pack is deleted if a set value of one shows up in it.',
   record: 'record <dir> [--flow <file> --clip <name>] [--url <base>] [--width 1440] [--height 900] [--dpr 2]\n  With a demo.json in <dir> and no --flow, record every criterion (--clip <id> for one). Drive Chrome through a flow (JSON steps) and record the page as timestamped JPEG frames plus clip.json in <dir>/footage/<name>/, for s.footage in a release demo. Prints a one-line JSON summary. A failing step names the step and leaves <dir>/footage/<name>.fail.png.',
   build: 'build <dir|scene.js> [--preset <name>] [--sound on|off] [--voice none|kokoro|elevenlabs] [--voice-id <id>]\n  Build the self-contained index.html into the explainer folder (a scene file other than scene.js builds into ~/explainers/<date>-<name>/); prints its path. A --preset other than the configured one (explain.json, else the scene, else hologram) is a one-off build in <dir>/presets/<name>/; explain.json is never rewritten. --style is an alias of --preset.',
@@ -819,6 +835,8 @@ export async function main(argv: string[]): Promise<number> {
       case 'demo': return await demoCommand(p.positional, p.flags);
       case 'review': return await reviewCommand(p.positional, p.flags);
       case 'pack': return await packCommand(p.positional, p.flags);
+      case 'deliver': return await deliverCommand(p.positional, p.flags);
+      case 'receipt': return await receiptCommand(p.positional, p.flags);
       default: return await cmdPreview(p);
     }
   }

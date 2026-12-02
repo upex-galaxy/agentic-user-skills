@@ -3,8 +3,9 @@ import type { AudioConfig } from './audio.ts';
 // flow per criterion; `explain record <dir>` records them all, `explain demo <dir>` checks the footage covers every
 // criterion and writes scene.js. Validation, coverage and scene generation are pure functions (tested without a browser).
 import type { Flow, RecordResult } from './record.ts';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { footageEnd, planSegments, sceneAtSegments } from '../engine/pieces/demo.js';
 import { AudioUsageError, resolveProvider, resolveVoice } from './audio.ts';
 import { loadFlow, normalizeBase, publicUrl, recordClip, recordingHash, RecordUsageError } from './record.ts';
@@ -48,6 +49,10 @@ export interface Demo {
   url: string
   viewport?: { w: number, h: number, dpr?: number }
   preset?: string
+  /** The commit deployed on the preview this video shows (hex SHA, 7 to 40 characters). Without it the video cannot serve as PR evidence. */
+  commit?: string
+  /** owner/name of the repository the commit belongs to. */
+  repo?: string
   auth?: { headersEnv?: Record<string, string>, storage?: string }
   intro?: { say?: Say }
   outro?: { say?: Say }
@@ -151,7 +156,7 @@ export function validateDemo(input: unknown, dir?: string): Demo {
   }
   if (!isObject(raw)) { throw new DemoError('demo.json must be an object'); }
   scanCredentials(raw, '');
-  onlyKeys(raw, ['title', 'lang', 'intent', 'sources', 'url', 'viewport', 'preset', 'auth', 'intro', 'outro', 'criteria'], '');
+  onlyKeys(raw, ['title', 'lang', 'intent', 'sources', 'url', 'viewport', 'preset', 'commit', 'repo', 'auth', 'intro', 'outro', 'criteria'], '');
 
   const title = text(raw, 'title', '');
   const intent = text(raw, 'intent', '');
@@ -172,6 +177,14 @@ export function validateDemo(input: unknown, dir?: string): Demo {
     }
     if (typeof v.w !== 'number' || typeof v.h !== 'number') { throw new DemoError('demo.json: "viewport" needs "w" and "h"'); }
     demo.viewport = { w: v.w, h: v.h, ...(typeof v.dpr === 'number' ? { dpr: v.dpr } : {}) };
+  }
+  if (raw.commit !== undefined) {
+    if (typeof raw.commit !== 'string' || !/^[0-9a-f]{7,40}$/i.test(raw.commit)) { throw new DemoError('demo.json: "commit" must be a hex commit SHA of 7 to 40 characters'); }
+    demo.commit = raw.commit.toLowerCase();
+  }
+  if (raw.repo !== undefined) {
+    if (typeof raw.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(raw.repo)) { throw new DemoError('demo.json: "repo" must be owner/name'); }
+    demo.repo = raw.repo;
   }
   if (raw.preset !== undefined) {
     if (!isText(raw.preset)) { throw new DemoError('demo.json: "preset" must be a preset name'); }
@@ -274,7 +287,9 @@ export function mergedFlow(dir: string, demo: Demo, c: Criterion): { flow: Flow,
   const merged: Flow = {
     ...flow,
     ...(Object.keys(headersEnv).length > 0 ? { headersEnv } : {}),
-    ...(flow.storage === undefined && demo.auth?.storage !== undefined ? { storage: isAbsolute(demo.auth.storage) ? demo.auth.storage : join(dir, demo.auth.storage) } : {}),
+    // demo.json's storage, relative to demo.json, reaches the recorder (and the hash) as a path relative to the flow's folder:
+    // the hash then does not change when the whole explainer folder moves.
+    ...(flow.storage === undefined && demo.auth?.storage !== undefined ? { storage: isAbsolute(demo.auth.storage) ? demo.auth.storage : relative(dirname(flowPath), join(dir, demo.auth.storage)) } : {}),
   };
   const storagePath = merged.storage === undefined ? undefined : isAbsolute(merged.storage) ? merged.storage : join(dirname(flowPath), merged.storage);
   return { flow: merged, flowPath, storagePath };
@@ -284,6 +299,11 @@ export function mergedFlow(dir: string, demo: Demo, c: Criterion): { flow: Flow,
 export function expectedRecordingHash(dir: string, demo: Demo, c: Criterion): string {
   const { flow, storagePath } = mergedFlow(dir, demo, c);
   return recordingHash({ flow, storage: storagePath !== undefined && existsSync(storagePath) ? readFileSync(storagePath) : null, viewport: viewportOf(demo) });
+}
+
+/** The commit and repo of demo.json travel into clip.json, so a clip says which deployed commit it shows. */
+function withCommit<T extends object>(opts: T, demo: Demo): T & { commit?: string, repo?: string } {
+  return { ...opts, ...(demo.commit === undefined ? {} : { commit: demo.commit }), ...(demo.repo === undefined ? {} : { repo: demo.repo }) };
 }
 
 /**
@@ -300,7 +320,7 @@ export async function recordDemo(dir: string, demo: Demo, opts: RecordDemoOption
   for (const c of list) {
     try {
       const { flow: merged, flowPath } = mergedFlow(dir, demo, c);
-      const r = await recordClip({
+      const r = await recordClip(withCommit({
         dir,
         clip: c.id,
         flow: merged,
@@ -311,7 +331,7 @@ export async function recordDemo(dir: string, demo: Demo, opts: RecordDemoOption
         dpr: viewportOf(demo).dpr,
         chrome: opts.chrome,
         env: opts.env,
-      });
+      }, demo));
       results.push(r);
       opts.onResult?.(r);
     }
@@ -361,6 +381,9 @@ export interface ClipMeta {
   recordedAt?: string
   /** Basename of the storage file the flow started from, or null. */
   storage?: string | null
+  /** The commit demo.json named when the clip was recorded, and its repository. */
+  commit?: string | null
+  repo?: string | null
 }
 
 /** footage/<id>/clip.json for every criterion; undefined when the clip was not recorded. */
@@ -379,6 +402,9 @@ export function loadClips(dir: string, demo: Demo): Record<string, ClipMeta | un
 export function expectedBaseUrl(dir: string, demo: Demo): string {
   return publicUrl(normalizeBase(/^[a-z][a-z0-9+.-]*:\/\//i.test(demo.url) ? demo.url : resolve(dir, demo.url)) ?? demo.url);
 }
+
+/** Two SHAs name the same commit when one is the other's abbreviation (7 characters or more). */
+const sameCommit = (a: string | null | undefined, b: string): boolean => typeof a === 'string' && a.length >= 7 && (a.toLowerCase().startsWith(b.toLowerCase()) || b.toLowerCase().startsWith(a.toLowerCase()));
 
 const trimSlash = (s: string) => s.replace(/\/+$/, '');
 
@@ -403,6 +429,9 @@ export function checkFreshness(dir: string, demo: Demo, clips: Record<string, Cl
       if (expectedRecordingHash(dir, demo, c) !== clip.flowHash) {
         errors.push(`${c.id}: the flow, its storage file, demo.json's auth or viewport changed after the clip was recorded, or the clip was recorded outside the demo (flowHash differs); ${again}`);
       }
+    }
+    if (demo.commit !== undefined && !sameCommit(clip.commit, demo.commit)) {
+      errors.push(`${c.id}: the clip was recorded for commit ${clip.commit ?? 'none'} but demo.json says ${demo.commit}; ${again}`);
     }
     if (typeof clip.baseUrl !== 'string' || clip.baseUrl === '') {
       errors.push(`${c.id}: footage/${c.id}/clip.json has no baseUrl, so it cannot be tied to the app under test; ${again}`);
@@ -571,6 +600,12 @@ function mergeHolds(list: RawSeg[]): RawSeg[] {
 
 /** A click, fill or select starts at least this long after the previous step ends, so the cursor can be seen travelling to it. */
 const TRAVEL_MIN = 0.7;
+/** s.follow's defaults: it arrives FOLLOW_LEAD before an event, holds FOLLOW_HOLD from the arrival and takes FOLLOW_MOVE to go back. */
+const FOLLOW_LEAD = 0.7;
+const FOLLOW_HOLD = 1.0;
+const FOLLOW_MOVE = 0.6;
+/** The shortest move s.follow keeps (its MIN): the camera needs this long to arrive on the next event. */
+const FOLLOW_ARRIVE = 0.25;
 /** The first action of a clip happens at least this long after the incoming transition ends. */
 const OPEN_AFTER = 1.2;
 
@@ -598,6 +633,43 @@ function padSegments(clip: ClipMeta, list: RawSeg[]): RawSeg[] {
     }
     if (need > 0.02) { segments = insertHold(segments, e.t, need, Math.min(HOLD_BEFORE, Math.max(0, e.t - prevEnd))); }
   });
+  // A page change between two zoomed events resets the camera first (s.follow): the next event needs the reset to finish and
+  // the camera to arrive again, or it loses its zoom. Give that time as a hold right after the first event.
+  const follows = [...steps.filter(s => ['click', 'fill', 'select'].includes(s.do ?? '')), ...clip.events.filter(e => e.type === 'proof')].sort((a, b) => a.t - b.t);
+  const navs = clip.events.filter(e => e.type === 'nav');
+  for (let i = 0; i + 1 < follows.length; i++) {
+    const a = follows[i];
+    const b = follows[i + 1];
+    if (a.type !== 'step' || !navs.some(n => n.t > a.t && n.t <= b.t)) { continue; }
+    const segs = footagePlan(clip, segments).segs;
+    const ta = planSceneAt(segs, a.t);
+    const tb = planSceneAt(segs, b.t);
+    if (ta === null || tb === null) { continue; }
+    const taEnd = planSceneAt(segs, a.end ?? a.t) ?? ta;
+    const gap = Math.max(FOLLOW_HOLD - FOLLOW_LEAD, taEnd - ta + 0.2) + FOLLOW_MOVE + FOLLOW_ARRIVE + FOLLOW_LEAD + 0.1;
+    const late = gap - (tb - ta);
+    if (late > 0.02) { segments = insertHold(segments, Math.max(a.t, Math.min(Math.max(a.end ?? a.t, a.t + 0.05), b.t - 0.02)), late, 0); }
+  }
+  // A click, fill or select just before a backstage window needs time after it: s.follow keeps the camera at 1x during the
+  // window and resets before it, so an event closer to the window than the camera needs never gets its zoom.
+  const backstages = clip.events.filter(e => e.type === 'backstage').sort((a, b) => a.t - b.t);
+  for (const e of steps.filter(s => ['click', 'fill', 'select'].includes(s.do ?? ''))) {
+    const b = backstages.find(x => x.t >= e.t - 1e-9);
+    if (b === undefined) { continue; }
+    const segs = footagePlan(clip, segments).segs;
+    const te = planSceneAt(segs, e.t);
+    const window = planSceneAt(segs, b.t);
+    if (te === null || window === null) { continue; }
+    const tEnd = planSceneAt(segs, e.end ?? e.t) ?? te;
+    // The camera holds FOLLOW_HOLD from its arrival (FOLLOW_LEAD before the event), or until the event ends plus 0.2 s, then moves back.
+    const need = Math.max(FOLLOW_HOLD - FOLLOW_LEAD, tEnd - te + 0.2) + FOLLOW_MOVE + 0.1;
+    const late = te + need - window;
+    if (late > 0.02) {
+      // Frozen frame right after the event (never past the window's own start in the clip).
+      const h = Math.max(e.t, Math.min(Math.max(e.end ?? e.t, e.t + 0.05), b.t - 0.02));
+      segments = insertHold(segments, h, late, 0);
+    }
+  }
   return mergeHolds(segments);
 }
 
@@ -739,7 +811,8 @@ function buildCriterion(s, clamp, c, i) {
   // A criterion that began from a saved state says so, in its chapter (HUD: the camera never moves it).
   if (c.storage) { s.chip({ id: 'saved-state', text: T.saved, cx: s.W - 360, cy: 74, color: 'accent', at: 0.3, hud: true, zoomFade: 0.03 }); }
   const cam = s.footage({ id: 'cam', clip: c.id, frame: 'browser', segments: c.segments, timeSkip: true, at: c.at, area: { x: 80, y: 120, w: 1760, h: 870 } });
-  const follow = s.follow({ footage: 'cam', zoom: 1.4 });
+  // finalReset: false: the camera stays on the last proof until the verdict card covers the page (it goes back to 1x behind the card).
+  const follow = s.follow({ footage: 'cam', zoom: 1.4, finalReset: false });
   const page = s.reg.get('cam.page');
   // A clip time inside a cut moves to the nearest kept moment (dir 1 forward, -1 back).
   const near = (clipT, dir) => {
@@ -773,24 +846,33 @@ function buildCriterion(s, clamp, c, i) {
   const lastAt = ats.length ? Math.max(...ats) : 0.8;
   // The card waits for the camera: after the last reset (the one that ends the proof zoom) and after every move it made.
   const resetEnd = Math.max(0, ...(follow.resets ?? []).map(r => r.at + r.dur), ...(follow.focuses ?? []).map(f => f.at + f.dur));
-  const vAt = Math.max(lastAt + 1.6, resetEnd) + 0.3;
+  const vAt = Math.max(lastAt + 1.7, resetEnd) + 0.3;
   c.proofs.forEach((p, k) => {
     // The box (with its padding) stays inside the page, so a proof at the page edge is not drawn half outside the footage.
     const r = cam.toScene(p.rect);
     const [x0, y0] = [Math.max(r.x, page.x + 24), Math.max(r.y, page.y + 24)];
     const target = { x: x0, y: y0, w: Math.max(8, Math.min(r.x + r.w, page.x + page.w - 24) - x0), h: Math.max(8, Math.min(r.y + r.h, page.y + page.h - 24) - y0) };
-    s.scribble({ target, kind: 'box', color: tone, at: ats[k], dur: 0.6, until: vAt - 0.25 });
+    s.scribble({ target, kind: 'box', color: tone, at: ats[k], dur: 0.6, until: vAt - 0.4 });
   });
   const body = s.reg.get('cam.browser.body');
   const cx = body.x + body.w / 2;
   const cw = body.w * 0.76;
-  s.backstage({ footage: 'cam', at: vAt, until: vAt + 2.2, blur: 0, dim: 0.55, ramp: 0.2 });
+  s.backstage({ footage: 'cam', at: vAt, blur: 0, dim: 0.55, ramp: 0.2 });
   // One card: a panel with the stamp, the id and the literal wording (two lines at most) inside it.
-  s.node({ id: 'vc-card', text: '', rect: { x: cx - cw / 2, y: body.y + body.h * 0.2, w: cw, h: body.h * 0.58 }, at: vAt, dur: 0.03, color: tone, overlap: true });
-  s.stamp({ id: 'vc-stamp', text: c.review ? T.review : T.meets, color: tone, cx, cy: body.y + body.h * 0.34, at: vAt + 0.03 });
-  s.label({ id: 'vc-id', text: c.id, rect: { x: cx - cw * 0.4, y: body.y + body.h * 0.46, w: cw * 0.8, h: body.h * 0.09 }, at: vAt + 0.03, dur: 0.1 });
-  s.label({ id: 'vc-text', text: c.text, rect: { x: cx - cw * 0.45, y: body.y + body.h * 0.57, w: cw * 0.9, h: body.h * 0.17 }, at: vAt + 0.03, dur: 0.1, px: Math.round(s.style.defaults.nodePx * 1.3) });
-  s.exit({ targets: ['vc-card', 'vc-stamp', 'vc-id', 'vc-text'], at: vAt + 1.9, dur: 0.3 });
+  // The card is HUD: the camera is still zoomed on the proof, and the card must sit over the whole page, unscaled.
+  const hud = (it) => { if (it) { it.hud = true; } return it; };
+  hud(s.node({ id: 'vc-card', text: '', rect: { x: cx - cw / 2, y: body.y + body.h * 0.2, w: cw, h: body.h * 0.58 }, at: vAt, dur: 0.03, color: tone, overlap: true }));
+  hud(s.stamp({ id: 'vc-stamp', text: c.review ? T.review : T.meets, color: tone, cx, cy: body.y + body.h * 0.34, at: vAt + 0.03 }));
+  hud(s.label({ id: 'vc-id', text: c.id, rect: { x: cx - cw * 0.4, y: body.y + body.h * 0.46, w: cw * 0.8, h: body.h * 0.09 }, at: vAt + 0.03, dur: 0.1 }));
+  hud(s.label({ id: 'vc-text', text: c.text, rect: { x: cx - cw * 0.45, y: body.y + body.h * 0.57, w: cw * 0.9, h: body.h * 0.17 }, at: vAt + 0.03, dur: 0.1, px: Math.round(s.style.defaults.nodePx * 1.3) }));
+  // The card stays to the end of the scene (nothing exits, the dim stays): the camera never goes back to 1x after the proof.
+  // The camera holds the proof framing until the card is up (as a plain framing rather than a target: the card is meant to
+  // cover it), then goes back to 1x behind the card, so the scene ends on the whole page under the dim.
+  const held = follow.focuses ? follow.focuses[follow.focuses.length - 1] : undefined;
+  if (held && !(follow.resets ?? []).some(r => r.at >= held.at)) {
+    s.camera.focus(s.reg.get(held.id), vAt - 0.03, 0.02, { zoom: 1.4 });
+    s.camera.reset(vAt + 0.1, 0.6);
+  }
   s.sourceFooter({ text: c.source, at: 0.5, zoomFade: 0.03 });
 }
 `;
@@ -944,31 +1026,48 @@ export function generateScene(demo: Demo, clips: Record<string, ClipMeta | undef
   return lines.join('\n');
 }
 
+export interface SceneGuard {
+  /** True when the scene may be used. */
+  ok: boolean
+  /** The scene has no generatedFrom: it was written by hand (or by an older generator), not generated from the clips. */
+  handMade: boolean
+  /** Why the scene is refused. */
+  message?: string
+}
+
 /**
- * A scene.js that explain demo generated bakes in the clip times and rectangles it was generated from (and the verdict
- * each criterion gets). When a clip was recorded again since, the scene would stamp the old result over the new
- * footage. Returns the refusal message, or undefined when the scene follows its clips (or there is no demo, or the
- * scene was written by hand).
+ * Can this folder's scene.js be built, checked, exported or reviewed? A scene that explain demo generated bakes in the
+ * clip times and rectangles it was generated from (and the verdict each criterion gets), keyed by the generatedFrom
+ * constant: when a clip was recorded again since, it would stamp the old result over the new footage, so it is refused.
+ * With a demo.json in the folder a scene without generatedFrom is refused too (a hand-made scene follows nothing), unless
+ * allowHandScene: then it is used and the run is marked handMade, so the receipt says "Revisar". A folder without
+ * demo.json or without scene.js is not a release demo and always passes.
  */
-export function sceneStaleness(dir: string): string | undefined {
+export function guardScene(dir: string, opts: { allowHandScene?: boolean } = {}): SceneGuard {
   const scene = join(dir, 'scene.js');
-  if (!existsSync(join(dir, 'demo.json')) || !existsSync(scene)) { return undefined; }
+  if (!existsSync(join(dir, 'demo.json')) || !existsSync(scene)) { return { ok: true, handMade: false }; }
   const text = readFileSync(scene, 'utf8');
-  if (!text.startsWith(GENERATED_HEADER)) { return undefined; }
+  const m = /^export const generatedFrom = (.*);$/m.exec(text);
+  if (!m) {
+    if (opts.allowHandScene === true) { return { ok: true, handMade: true }; }
+    return { ok: false, handMade: true, message: `scene.js has no generatedFrom, so nothing ties it to the clips (written by hand, or by an older explain demo): run demo ${dir} --force to generate it, or pass --allow-hand-scene to use it as it is (the receipt then says Revisar)` };
+  }
+  let from: Record<string, { flowHash?: string | null, recordedAt?: string | null } | undefined> = {};
+  try { from = JSON.parse(m[1]) as typeof from; }
+  catch { from = {}; }
   const demo = loadDemo(dir);
   const clips = loadClips(dir, demo);
-  let from: Record<string, { flowHash?: string | null, recordedAt?: string | null } | undefined> = {};
-  const m = /^export const generatedFrom = (.*);$/m.exec(text);
-  if (m) {
-    try { from = JSON.parse(m[1]) as typeof from; }
-    catch { from = {}; }
-  }
   const stale = demo.criteria.filter((c) => {
     const clip = clips[c.id];
     const g = from[c.id];
     return clip !== undefined && (g === undefined || g.flowHash !== (clip.flowHash ?? null) || g.recordedAt !== (clip.recordedAt ?? null));
   }).map(c => c.id);
-  return stale.length > 0 ? `scene.js is older than the clips of ${stale.join(', ')}: run demo ${dir} again` : undefined;
+  return stale.length > 0 ? { ok: false, handMade: false, message: `scene.js is older than the clips of ${stale.join(', ')}: run demo ${dir} again` } : { ok: true, handMade: false };
+}
+
+/** The refusal message of guardScene, or undefined when the scene may be used. */
+export function sceneStaleness(dir: string, opts: { allowHandScene?: boolean } = {}): string | undefined {
+  return guardScene(dir, opts).message;
 }
 
 // ---------------------------------------------------------------------------
@@ -991,23 +1090,48 @@ export function proofTime(clip: ClipMeta, scene: SceneTiming, segments?: RawSeg[
   return local === null ? null : scene.start + local;
 }
 
+export interface CriterionRow {
+  id: string
+  /** The literal criterion text from demo.json. */
+  text: string
+  /** The verdict the video gives: Cumple/Meets, or Revisar/Review when an app error was recorded (or the scene is hand-made). */
+  state: string
+  review: boolean
+  /** mm:ss and seconds of the first proof in the final video; null when the scene list or the proof is missing. */
+  minute: string | null
+  t: number | null
+  storage: string | null
+}
+
+/** One row per criterion: what the evidence table and the delivery receipt both say. */
+export function criteriaRows(demo: Demo, clips: Record<string, ClipMeta | undefined>, scenes: SceneTiming[], plans: Record<string, CriterionPlan> = {}, opts: { handScene?: boolean } = {}): CriterionRow[] {
+  const w = WORDS[demo.lang];
+  const flagged = reviewCriteria(demo, clips);
+  return demo.criteria.map((c) => {
+    const clip = clips[c.id];
+    const scene = scenes.find(s => s.name === c.id);
+    const at = clip && scene ? proofTime(clip, scene, plans[c.id]?.segments) : null;
+    const review = flagged.has(c.id) || opts.handScene === true;
+    return { id: c.id, text: c.text, state: review ? w.review : w.meets, review, minute: at === null ? null : minute(at), t: at === null ? null : Math.round(at * 10) / 10, storage: clip?.storage ?? null };
+  });
+}
+
 const cell = (s: string) => s.replace(/\|/g, '/').replace(/\s+/g, ' ');
 
 /** evidence.md: title, intent, a table of criterion, literal text, proof minute and state, the recording warnings and the sources. */
-export function evidenceText(demo: Demo, clips: Record<string, ClipMeta | undefined>, scenes: SceneTiming[], warnings: string[], plans: Record<string, CriterionPlan> = {}): string {
+export function evidenceText(demo: Demo, clips: Record<string, ClipMeta | undefined>, scenes: SceneTiming[], warnings: string[], plans: Record<string, CriterionPlan> = {}, opts: { handScene?: boolean } = {}): string {
   const es = demo.lang === 'es';
   const w = WORDS[demo.lang];
-  const rows = demo.criteria.map((c) => {
-    const clip = clips[c.id];
-    const scene = scenes.find(s => s.name === c.id);
-    const t = clip && scene ? proofTime(clip, scene, plans[c.id]?.segments) : null;
-    const state = reviewCriteria(demo, clips).has(c.id) ? w.review : w.meets;
-    return `| ${c.id} | ${cell(c.text)} | ${t === null ? '-' : minute(t)} | ${state} | ${clip?.storage ? cell(clip.storage) : '-'} |`;
-  });
+  const rows = criteriaRows(demo, clips, scenes, plans, opts).map(r => `| ${r.id} | ${cell(r.text)} | ${r.minute ?? '-'} | ${r.state} | ${r.storage ? cell(r.storage) : '-'} |`);
   return [
     `# ${demo.title}`,
     '',
     demo.intent,
+    '',
+    demo.commit === undefined
+      ? (es ? 'Commit: ninguno. Este video no sirve como evidencia de un PR.' : 'Commit: none. This video cannot serve as PR evidence.')
+      : `Commit: ${demo.commit}${demo.repo === undefined ? '' : ` (${demo.repo})`}`,
+    ...(opts.handScene === true ? ['', es ? 'scene.js está hecha a mano: no sale de los clips (Revisar).' : 'scene.js was written by hand: it is not generated from the clips (Review).'] : []),
     '',
     `| ${w.id} | ${w.criterionCol} | ${es ? 'Minuto' : 'Minute'} | ${w.state} | ${w.savedCol} |`,
     '| --- | --- | --- | --- | --- |',
@@ -1039,18 +1163,239 @@ export function evidenceText(demo: Demo, clips: Record<string, ClipMeta | undefi
 // Command
 // ---------------------------------------------------------------------------
 
-/** Build the demo (when needed), read the page's scene list and write <dir>/evidence.md. */
-async function evidence(dir: string, demo: Demo, clips: Record<string, ClipMeta | undefined>, warnings: string[], flags: Record<string, string | true>): Promise<number> {
+/** Build the demo (when needed) and read the page's scene list: where each scene starts in the final video. */
+async function sceneTimings(dir: string): Promise<SceneTiming[]> {
   if (!existsSync(join(dir, 'scene.js'))) { throw new DemoError(`no scene.js in ${dir}; run: explain demo <dir>`); }
   const { ensureBuilt, footageDir, resolveTarget } = await import('./index.ts');
   const { pageScenes } = await import('./headless.ts');
   const target = resolveTarget(dir);
   const build = await ensureBuilt(target, undefined);
-  const { scenes } = await pageScenes(readFileSync(build.index, 'utf8'), footageDir(target));
+  return (await pageScenes(readFileSync(build.index, 'utf8'), footageDir(target))).scenes;
+}
+
+/** Build the demo (when needed), read the page's scene list and write <dir>/evidence.md. */
+async function evidence(dir: string, demo: Demo, clips: Record<string, ClipMeta | undefined>, warnings: string[], flags: Record<string, string | true>, handScene: boolean): Promise<number> {
+  const scenes = await sceneTimings(dir);
   const file = join(dir, 'evidence.md');
-  writeFileSync(file, evidenceText(demo, clips, scenes, warnings, demoPlans(dir, demo, clips, flags)));
+  writeFileSync(file, evidenceText(demo, clips, scenes, warnings, demoPlans(dir, demo, clips, flags), { handScene }));
   console.log(file);
   return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Deliverable
+// ---------------------------------------------------------------------------
+
+/** The sha256 (hex) of a file's bytes: what review.json records of the MP4 it reviewed. */
+export const sha256File = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+/** Where export writes the MP4 of this explainer folder (or --out). Loads cli/index.ts when called, as sceneTimings does. */
+export async function exportedMp4(dir: string, out?: string | true): Promise<string> {
+  const { resolveOut, resolveTarget } = await import('./index.ts');
+  return resolveOut(out, resolveTarget(dir));
+}
+
+const mtime = (file: string): number => statSync(file).mtimeMs;
+
+/** The clips whose clip.json is newer than ms. */
+function clipsNewerThan(dir: string, demo: Demo, ms: number): string[] {
+  return demo.criteria.filter((c) => {
+    const f = join(dir, 'footage', c.id, 'clip.json');
+    return existsSync(f) && mtime(f) > ms;
+  }).map(c => c.id);
+}
+
+/**
+ * An exported MP4 only shows the scene and the clips it was made from. Returns why this one is older than them (export
+ * again), or undefined when it is current or there is no MP4.
+ */
+export function mp4Staleness(dir: string, demo: Demo, mp4: string): string | undefined {
+  if (!existsSync(mp4)) { return undefined; }
+  const scene = join(dir, 'scene.js');
+  const reasons: string[] = [];
+  if (existsSync(scene) && mtime(scene) > mtime(mp4)) { reasons.push('scene.js'); }
+  const newer = clipsNewerThan(dir, demo, mtime(mp4));
+  if (newer.length > 0) { reasons.push(`the clips of ${newer.join(', ')}`); }
+  return reasons.length > 0 ? `the MP4 ${mp4} is older than ${reasons.join(' and ')}: run export ${dir} first` : undefined;
+}
+
+/** The criteria as the video shows them (id, literal text, title): what review.json fingerprints and deliverable compares with demo.json. */
+export function criteriaFingerprint(demo: Demo): string {
+  return createHash('sha256').update(JSON.stringify(demo.criteria.map(c => [c.id, c.text, c.title]))).digest('hex').slice(0, 16);
+}
+
+/** review/review.json parsed, or null when it is missing or unreadable. */
+export function readReviewManifest(dir: string): Record<string, unknown> | null {
+  const file = join(dir, 'review', 'review.json');
+  if (!existsSync(file)) { return null; }
+  try { return JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>; }
+  catch { return null; }
+}
+
+/** The generatedFrom constant of the folder's scene.js (which recording of each clip it was generated from), or null. */
+export function sceneGeneratedFrom(dir: string): unknown {
+  const scene = join(dir, 'scene.js');
+  if (!existsSync(scene)) { return null; }
+  const m = /^export const generatedFrom = (.*);$/m.exec(readFileSync(scene, 'utf8'));
+  if (!m) { return null; }
+  try { return JSON.parse(m[1]) as unknown; }
+  catch { return null; }
+}
+
+/**
+ * Is review/ still about the video that would be delivered? review.json records the sha256 of the exported MP4 it reviewed
+ * and the scene's generatedFrom. A review older than scene.js or a clip, made for another MP4 or for another generation of
+ * the scene is a review of an older video: its verdicts do not count. Returns one message per problem.
+ */
+export function reviewProblems(dir: string, demo: Demo, mp4: string): string[] {
+  const file = join(dir, 'review', 'review.json');
+  if (!existsSync(file)) { return []; }
+  const again = `run review ${dir} and the verifier gate again (references/verifiers.md)`;
+  let manifest: Record<string, unknown> = {};
+  try { manifest = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>; }
+  catch { return [`review/review.json cannot be read: ${again}`]; }
+  const problems: string[] = [];
+  const at = mtime(file);
+  const scene = join(dir, 'scene.js');
+  if (existsSync(scene) && mtime(scene) > at) { problems.push(`review/ is older than scene.js: ${again}`); }
+  const newer = clipsNewerThan(dir, demo, at);
+  if (newer.length > 0) { problems.push(`review/ is older than the clips of ${newer.join(', ')}: ${again}`); }
+  const reviewed = isObject(manifest.mp4) && typeof manifest.mp4.sha256 === 'string' && manifest.mp4.sha256 !== '' ? manifest.mp4.sha256 : null;
+  const current = existsSync(mp4) ? sha256File(mp4) : null;
+  // A review with no MP4 hash judged no exported video, so it cannot clear one for delivery.
+  if (reviewed === null) { problems.push(`review/ has no MP4 hash: it was made before any export, so it did not review a video; export ${dir} first, then ${again}`); }
+  else if (current !== reviewed) { problems.push(`review/ was made for another video (the MP4 it reviewed differs from ${current === null ? 'no MP4' : mp4}): ${again}`); }
+  // The criteria the video shows are the ones review saw: an edit of demo.json's text, title or ids since is not in the video.
+  if (manifest.criteria !== criteriaFingerprint(demo)) { problems.push(`demo.json's criteria no longer match what the video shows (an id, text or title changed since review): run demo ${dir}, export and review again`); }
+  const from = sceneGeneratedFrom(dir);
+  if (from !== null && JSON.stringify(manifest.generatedFrom ?? null) !== JSON.stringify(from)) { problems.push(`review/ was made for another generation of scene.js: ${again}`); }
+  return problems;
+}
+
+export interface GateVerdicts {
+  /** Every required verifier has a verdict file in review/verdicts/. */
+  present: boolean
+  /** Required verifiers (coverage, craft, comprehension, and truth when a criterion has a backstage) with no verdict yet. */
+  missing: string[]
+  /** Every required verifier answered pass: true. */
+  passed: boolean
+  /** Required verifiers whose verdict file is older than review/review.json: made for an older video, so it does not count. */
+  stale: string[]
+  /** Highest round number found in the verdict file names (round-N), or null. */
+  rounds: number | null
+  /** Open findings as "severity: issue" (every finding of a failing verifier, the minor ones of a passing one). */
+  open: string[]
+}
+
+export interface Deliverable {
+  /** True when nothing blocks delivery. A gate that did not pass does not block: it sets state to "not approved". */
+  ok: boolean
+  /** What blocks delivery, each with what to run. */
+  problems: string[]
+  warnings: string[]
+  title: string
+  lang: 'es' | 'en'
+  /** The commit demo.json names (with its repo), or null: then the video cannot serve as PR evidence. */
+  commit: { repo: string | null, sha: string } | null
+  /** The preview the clips were recorded against (origin and path only). */
+  preview: string
+  /** First and last recordedAt among the clips, or null. */
+  recordedAt: { from: string, to: string } | null
+  /** scene.js was written by hand and --allow-hand-scene let it through: every verdict says Revisar. */
+  handScene: boolean
+  criteria: CriterionRow[]
+  /** The total: Cumple/Meets when every criterion meets, Revisar/Review when one does not (or the scene is hand-made), "No aprobado por la puerta"/"Not approved by the gate" when the gate did not pass. */
+  state: string
+  gate: GateVerdicts
+}
+
+const REQUIRED_VERIFIERS = ['coverage', 'craft', 'comprehension'];
+
+/** Read <dir>/review/verdicts/*.json (references/verifiers.md): one verdict object per file, the newest file per verifier counts. */
+export function readGate(dir: string, demo: Demo, since?: number, reviewId?: string): GateVerdicts {
+  const folder = join(dir, 'review', 'verdicts');
+  const required = [...REQUIRED_VERIFIERS, ...(demo.criteria.some(c => c.backstage) ? ['truth'] : [])];
+  const latest = new Map<string, { pass: boolean, findings: Array<{ severity?: string, issue?: string }>, mtime: number }>();
+  let rounds: number | null = null;
+  const stale = new Set<string>();
+  if (existsSync(folder)) {
+    for (const name of readdirSync(folder).filter(n => n.endsWith('.json')).sort()) {
+      const file = join(folder, name);
+      let v: unknown;
+      try { v = JSON.parse(readFileSync(file, 'utf8')); }
+      catch { continue; }
+      if (!isObject(v) || typeof v.verifier !== 'string' || typeof v.pass !== 'boolean') { continue; }
+      const round = /round-?(\d+)/i.exec(name);
+      if (round) { rounds = Math.max(rounds ?? 0, Number(round[1])); }
+      const mtime = statSync(file).mtimeMs;
+      // A verdict written before the review it should judge is about an older video: it does not count.
+      if (since !== undefined && mtime < since) { stale.add(v.verifier); continue; }
+      // A verdict stamped with another review's id (copied back from an older review) judged another video.
+      if (reviewId !== undefined && typeof v.reviewId === 'string' && v.reviewId !== reviewId) { stale.add(v.verifier); continue; }
+      const prev = latest.get(v.verifier);
+      if (prev === undefined || mtime >= prev.mtime) { latest.set(v.verifier, { pass: v.pass, findings: Array.isArray(v.findings) ? v.findings as Array<{ severity?: string, issue?: string }> : [], mtime }); }
+    }
+  }
+  const missing = required.filter(r => !latest.has(r));
+  const open: string[] = [];
+  for (const v of latest.values()) {
+    for (const f of v.findings) {
+      if (!v.pass || f.severity === 'minor') { open.push(`${f.severity ?? 'finding'}: ${f.issue ?? ''}`); }
+    }
+  }
+  return { present: missing.length === 0, missing, stale: [...stale].filter(v => !latest.has(v)).sort(), passed: missing.length === 0 && required.every(r => latest.get(r)?.pass === true), rounds, open };
+}
+
+/**
+ * Is this explainer folder deliverable? The one answer deliver and receipt use, so they do not re-implement it: the clips
+ * are fresh (flow, storage, auth, viewport, app, commit), the scene follows its clips (or is hand-made and allowed), the
+ * gate verdicts are in review/verdicts/, and the per-criterion states and proof minutes are the ones evidence.md gets.
+ * Throws a DemoError for a demo.json or a folder that cannot be read at all; everything else is in problems.
+ * It builds the page (headless Chrome) to read the scene times, and only when nothing else blocks.
+ */
+export async function deliverable(dir: string, opts: { allowHandScene?: boolean, allowAppErrors?: boolean, mp4?: string, flags?: Record<string, string | true> } = {}): Promise<Deliverable> {
+  const root = resolve(dir);
+  const demo = loadDemo(root);
+  const clips = loadClips(root, demo);
+  const w = WORDS[demo.lang];
+  const coverage = checkCoverage(demo, clips, { allowAppErrors: opts.allowAppErrors === true });
+  const problems = [...checkFreshness(root, demo, clips), ...coverage.errors];
+  const warnings = [...coverage.warnings];
+  const hasScene = existsSync(join(root, 'scene.js'));
+  const guard = guardScene(root, { allowHandScene: opts.allowHandScene === true });
+  if (!hasScene) { problems.push(`no scene.js in ${root}: run demo ${root}`); }
+  else if (!guard.ok) { problems.push(guard.message ?? 'scene.js cannot be used'); }
+  const handScene = hasScene && guard.ok && guard.handMade;
+  if (handScene) { warnings.push('scene.js was written by hand: it is not generated from the clips, so every verdict says review'); }
+  if (demo.commit === undefined) { warnings.push('demo.json has no "commit": this video cannot serve as PR evidence'); }
+  const reviewFile = join(root, 'review', 'review.json');
+  if (!existsSync(reviewFile)) { problems.push(`no review/ in ${root}: run review ${root}, then the verifier gate (references/verifiers.md)`); }
+  else { problems.push(...reviewProblems(root, demo, opts.mp4 ?? await exportedMp4(root))); }
+  // A verdict older than review/review.json judged an older video: it does not count.
+  const reviewId = readReviewManifest(root)?.reviewId;
+  const gate = readGate(root, demo, existsSync(reviewFile) ? mtime(reviewFile) : undefined, typeof reviewId === 'string' ? reviewId : undefined);
+  if (!gate.present) {
+    const old = gate.stale.length > 0 ? ` (the verdicts of ${gate.stale.join(', ')} are older than review/, so they judged an older video)` : '';
+    problems.push(`the gate has no verdict from ${gate.missing.join(', ')} in review/verdicts/${old}: run the verifier gate (references/verifiers.md)`);
+  }
+  const times = problems.length === 0 ? await sceneTimings(root) : [];
+  const criteria = criteriaRows(demo, clips, times, problems.length === 0 ? demoPlans(root, demo, clips, opts.flags ?? {}) : {}, { handScene });
+  const stamps = demo.criteria.map(c => clips[c.id]?.recordedAt).filter((s): s is string => typeof s === 'string').sort();
+  const notApproved = demo.lang === 'es' ? 'No aprobado por la puerta' : 'Not approved by the gate';
+  return {
+    ok: problems.length === 0,
+    problems,
+    warnings,
+    title: demo.title,
+    lang: demo.lang,
+    commit: demo.commit === undefined ? null : { repo: demo.repo ?? null, sha: demo.commit },
+    preview: expectedBaseUrl(root, demo),
+    recordedAt: stamps.length > 0 ? { from: stamps[0], to: stamps[stamps.length - 1] } : null,
+    handScene,
+    criteria,
+    state: !gate.passed ? notApproved : criteria.some(r => r.review) ? w.review : w.meets,
+    gate,
+  };
 }
 
 /** explain demo <dir> [--force] [--evidence]: validate, check coverage, write scene.js (and explain.json when there is none). Returns the exit code. */
@@ -1071,10 +1416,11 @@ export async function demoCommand(positional: string[], flags: Record<string, st
       return 1;
     }
     const scene = join(dir, 'scene.js');
+    if (demo.commit === undefined) { console.error('explain: warning: demo.json has no "commit": this video cannot serve as PR evidence (add the SHA deployed on the preview)'); }
     if (flags.evidence === true) {
-      const stale = sceneStaleness(dir);
-      if (stale !== undefined) { throw new DemoError(stale); }
-      return await evidence(dir, demo, clips, warnings, flags);
+      const guard = guardScene(dir, { allowHandScene: flags['allow-hand-scene'] === true });
+      if (!guard.ok) { throw new DemoError(guard.message ?? 'scene.js cannot be used'); }
+      return await evidence(dir, demo, clips, warnings, flags, guard.handMade);
     }
     if (existsSync(scene) && flags.force !== true && !readFileSync(scene, 'utf8').startsWith(GENERATED_HEADER)) {
       throw new DemoError(`${scene} was not generated by explain demo (no generated header); keep it, or pass --force to overwrite it`);
