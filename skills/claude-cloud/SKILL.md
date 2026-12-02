@@ -185,7 +185,8 @@ To set the subagent model too, add `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` and
 
 When the work needs variables or a setup script, do not ask the person to click through claude.ai. Load
 `references/configure-environment.md` and follow it: it covers access with the Playwright profile, the UI
-route, the fields, and the read-back of each one. The same folder holds the rest:
+route (labels follow the account's language), the fields, the read-back of each one and how to archive an
+environment (irreversible). The same folder holds the rest:
 
 | Need | File |
 |---|---|
