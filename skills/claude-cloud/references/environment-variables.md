@@ -35,7 +35,9 @@ Not the default path and never silent. Three conditions, in order.
 Steps, with the session from `configure-environment.md` already open:
 
 1. Open the environment's settings and click inside the empty "Environment variables" field. Take any snapshot
-   you need **now**, while the field holds nothing secret.
+   you need **now**, while the field holds nothing secret. Keep the dialog open only as long as this takes: do
+   not leave it open while you hand work to another agent or wait on the person, because focus can leave the
+   field and the next paste would land somewhere else.
 2. Add the non-secret lines yourself first.
 3. Run:
 
@@ -44,6 +46,11 @@ Steps, with the session from `configure-environment.md` already open:
    ```
 
    Run it with `--dry-run` first: it counts and lists names and touches neither the clipboard nor the browser.
+   **The focus must be in the field when you run it.** After the `yes`, and before it touches the clipboard, the
+   script asks the page what has focus (tag, role, dialog, label; never a value). It pastes only into the
+   `<textarea>` labelled "Variables de entorno" (Spanish account) or "Environment variables" inside a
+   `[role=dialog]`. Another label: set `CLAUDE_CLOUD_ENV_FIELD_LABEL`. Anything else exits 9 with nothing copied
+   or pasted; click the field and run again.
 4. The script asks `yes` on the terminal device. With no terminal (an agent's shell) it exits 7: give the
    person the exact command to run in their own terminal. **Never** point `CLAUDE_CLOUD_ACK_DEVICE` at a file or
    answer for them: the prompt is the person's yes.
@@ -53,10 +60,28 @@ Steps, with the session from `configure-environment.md` already open:
 6. Delete `~/.claude-cloud/.playwright-cli/` snapshots from the session, and tell the person which names were
    set and that the field shows them.
 
+Exit codes of `fill-env-secrets.sh`:
+
+| Code | Meaning | What you do |
+|---|---|---|
+| 0 | Pasted, names read back | Save the dialog, close the session |
+| 1 | Bad usage, or none of the names is set in the file | Fix the arguments |
+| 2 | Paste failed or read-back mismatch; the page holds none of the names | Click the field and retry, or the person pastes by hand |
+| 6 | No `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` | Ask the person to set it |
+| 7 | The person did not confirm, or no terminal | Give the person the command to run |
+| 8 | No clipboard tool | Set `CLAUDE_CLOUD_CLIP_CMD`, or paste by hand |
+| 9 | Focus is not the "Environment variables" textarea in a dialog | Nothing was pasted. Click the field, run again |
+| 10 | Paste failed and the page could not be shown clean | Stop. The person checks the page and clears any field holding the names. No snapshot, no screenshot |
+
+After a failed paste the script finds the element that took it. If it holds any of the names it selects all and
+deletes, then checks the page no longer contains them. The clipboard is cleared on every exit.
+
 What it guarantees: values appear in no argument, log, file, stdout or snapshot, and the clipboard is cleared
 at exit. What it does not: the field itself shows the values to anyone with access, and a clipboard manager on
 the machine may keep a copy. Say both when you ask.
 
 Verified live (2026-12-02): `pbcopy` plus `Meta+V` in the variables field pasted, and the value matched. Not
-verified live: the real path of `fill-env-secrets.sh` without `--dry-run` (with no terminal it exits 7). If the
-paste fails the script exits 2 and the person pastes by hand.
+verified live: the real path of `fill-env-secrets.sh` without `--dry-run` (with no terminal it exits 7), and
+the label the focus guard reads from the real textarea. Offline tests cover the guard and the cleanup with a fake
+`playwright-cli`. A live test with six names pasted into a message box instead of the field (the dialog had
+closed); the guard now stops that case with exit 9.

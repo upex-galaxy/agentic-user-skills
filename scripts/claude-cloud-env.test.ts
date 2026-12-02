@@ -19,8 +19,21 @@ function script(path: string, body: string) {
 }
 
 // Fake clipboard and fake playwright-cli: they record what they receive so the test can look for leaks.
-script(join(bin, 'fakeclip'), 'cat > "$ROOT/clip.txt"');
-script(join(bin, 'playwright-cli'), 'echo "$*" >> "$ROOT/pw-args.txt"\ncase "$*" in *eval*) echo \'"APP_URL API_KEY"\' ;; esac');
+script(join(bin, 'fakeclip'), 'echo called >> "$ROOT/clip-calls.txt"\ncat > "$ROOT/clip.txt"');
+// The fake page is driven by env vars. Each eval carries a marker comment the script sends:
+// focus-check, read-back, locate, verify. PW_PRESS_FAIL=Meta+A makes that key press fail.
+/* eslint-disable no-template-curly-in-string -- shell expansions, not JS templates */
+script(join(bin, 'playwright-cli'), [
+  'echo "$*" >> "$ROOT/pw-args.txt"',
+  'case "$*" in',
+  '  *focus-check*) echo "\\"${PW_FOCUS-TEXTAREA||dialog|Variables de entorno}\\"" ;;',
+  '  *read-back*) echo "\\"${PW_READBACK-APP_URL API_KEY}\\"" ;;',
+  '  *locate*) echo "\\"${PW_LOCATE-DIV|1}\\"" ;;',
+  '  *verify*) echo "\\"${PW_VERIFY-clean}\\"" ;;',
+  '  *"press ${PW_PRESS_FAIL:-no-such-key}"*) exit 1 ;;',
+  'esac',
+].join('\n'));
+/* eslint-enable no-template-curly-in-string */
 writeFileSync(join(root, 'ack-yes'), 'yes\n');
 writeFileSync(join(root, 'ack-no'), 'no\n');
 writeFileSync(join(root, 'fake.env'), 'APP_URL=https://example.test\nAPI_KEY="fake-secret-123"\nEMPTY=\nOTHER=ignored-value\n');
@@ -85,5 +98,65 @@ describe('fill-env-secrets.sh', () => {
     const pwArgs = readFileSync(join(root, 'pw-args.txt'), 'utf8');
     expect(pwArgs).toContain('press Meta+V');
     expect(pwArgs).not.toContain('fake-secret-123');
+  });
+
+  const env = (extra: Record<string, string> = {}) => ({ CLAUDE_CLOUD_PLAYWRIGHT_PROFILE: join(root, 'profile'), CLAUDE_CLOUD_CLIP_CMD: 'fakeclip', CLAUDE_CLOUD_ACK_DEVICE: join(root, 'ack-yes'), ...extra });
+  const reset = () => {
+    for (const f of ['clip-calls.txt', 'clip.txt', 'pw-args.txt']) {
+      writeFileSync(join(root, f), '');
+    }
+  };
+  const pwArgs = () => readFileSync(join(root, 'pw-args.txt'), 'utf8');
+  const clipCalls = () => readFileSync(join(root, 'clip-calls.txt'), 'utf8');
+
+  test('focus guard: the English label is accepted too', () => {
+    reset();
+    expect(sh('fill-env-secrets.sh', base, env({ PW_FOCUS: 'TEXTAREA||dialog|Environment variables' })).code).toBe(0);
+  });
+  test('focus guard: CLAUDE_CLOUD_ENV_FIELD_LABEL accepts another label', () => {
+    reset();
+    expect(sh('fill-env-secrets.sh', base, env({ PW_FOCUS: 'TEXTAREA||dialog|Variabili', CLAUDE_CLOUD_ENV_FIELD_LABEL: 'variabili' })).code).toBe(0);
+  });
+  test('focus guard: a contenteditable outside the dialog exits 9, never touches the clipboard, never pastes', () => {
+    reset();
+    const r = sh('fill-env-secrets.sh', base, env({ PW_FOCUS: 'DIV|textbox|nodialog|Mensaje' }));
+    expect(r.code).toBe(9);
+    expect(clipCalls()).toBe('');
+    expect(pwArgs()).not.toContain('press');
+    expect(r.err).toContain('focus guard');
+    expect(r.out + r.err).not.toContain('fake-secret-123');
+  });
+  test('focus guard: a textarea with the wrong label, or outside a dialog, exits 9', () => {
+    for (const focus of ['TEXTAREA||dialog|Nombre', 'TEXTAREA||nodialog|Variables de entorno', 'none']) {
+      reset();
+      expect(sh('fill-env-secrets.sh', base, env({ PW_FOCUS: focus })).code).toBe(9);
+      expect(clipCalls()).toBe('');
+    }
+  });
+  test('failed paste, clean recovery: empties the element, exits 2, clipboard cleared', () => {
+    reset();
+    const r = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|1' }));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('names missing');
+    expect(pwArgs()).toContain('press Meta+A');
+    expect(pwArgs()).toContain('press Backspace');
+    expect(readFileSync(join(root, 'clip.txt'), 'utf8')).toBe('');
+    expect(r.out + r.err).not.toContain('fake-secret-123');
+    expect(pwArgs()).not.toContain('fake-secret-123');
+  });
+  test('failed paste, nothing landed anywhere: no clearing keys, exits 2', () => {
+    reset();
+    const r = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|0' }));
+    expect(r.code).toBe(2);
+    expect(pwArgs()).not.toContain('Meta+A');
+  });
+  test('failed paste, cleanup impossible: exits 10 and tells the person to check, clipboard cleared', () => {
+    reset();
+    const r = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|1', PW_VERIFY: 'dirty' }));
+    expect(r.code).toBe(10);
+    expect(r.err).toContain('ask the person to check');
+    expect(readFileSync(join(root, 'clip.txt'), 'utf8')).toBe('');
+    const r2 = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|1', PW_PRESS_FAIL: 'Meta+A' }));
+    expect(r2.code).toBe(10);
   });
 });

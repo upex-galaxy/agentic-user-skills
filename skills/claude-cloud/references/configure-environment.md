@@ -29,7 +29,11 @@ English guess after a slash. Match by role and by what the control does, not by 
    ```
 
    One browser per profile: `wake.sh` takes `<profile>.lock`, so do not run it while this session is open.
-5. Work, then `playwright-cli -s="$S" close`. Snapshots land in `~/.claude-cloud/.playwright-cli/` and show
+5. A settings dialog that holds or will receive secrets stays open only while you work in it, never while you
+   wait on another agent or the person. Before `scripts/fill-env-secrets.sh`, the focus must be in the
+   "Environment variables" textarea: the script refuses (exit 9) to paste anywhere else. Its exit codes are in
+   `environment-variables.md`.
+6. Work, then `playwright-cli -s="$S" close`. Snapshots land in `~/.claude-cloud/.playwright-cli/` and show
    signed-in pages. Never commit them. Delete them when you finish.
 
 ## 2. Find the settings
