@@ -101,7 +101,7 @@ Save the result in the folder with `new --preset ...` and `audio use <dir> --sou
 - On-screen text never starts with the Spanish opening marks (the characters that open a question or an exclamation). Close with `?` or `!` only. `check` fails on them.
 - Colors are palette tokens (`ink`, `dim`, `accent`, `accent2`, `good`, `warn`, `bad`, `panel`, `onPanel`, `onAccent`, syntax tokens), never hex values, so one scene file works in every preset.
 - Never branch on the preset name. Size text from `s.style.defaults`, never a fixed small pixel count.
-- Text is written in the language of the user's request. Every scene that states a fact carries `s.sourceFooter` naming the document it came from; illustrative content says `(ejemplo ilustrativo)` in that footer.
+- Text is written in the language of the user's request. Every scene that states a fact carries `s.sourceFooter` naming the document it came from; illustrative content ends that footer with the marker in the language of the video (`(ejemplo ilustrativo)` in Spanish, `(illustrative example)` in English; [references/direction.md](references/direction.md)).
 - Spanish on screen is neutral and uses tú, never voseo ("Pruébalo", not "Probalo"); labels are infinitives or short noun phrases ("Leer el cambio", "Riesgos honestos").
 - Use `s.heading({ text })` and leave `area` out: pieces default to the content area `s.area` (1760x636), and layouts grow to fill it. HUD items (heading, tag, caption, footer, rail) are never moved by the camera.
 - A camera `focus` fits the target into the content area: do not zoom past it, and keep the target clear of the HUD.
