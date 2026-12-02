@@ -575,7 +575,7 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
     if (!existsSync(mp4) && !noMp4) { writeFileSync(mp4, 'first export'); }
     reviewId = `review-${Date.now()}-${Math.random()}`;
     writeFileSync(join(dir, 'review', 'review.json'), JSON.stringify({ version: 1, mp4: existsSync(mp4) ? { file: mp4, sha256: sha256File(mp4) } : null, generatedFrom: sceneGeneratedFrom(dir), criteria: criteriaFingerprint(loadDemo(dir)), reviewId }));
-    for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
+    for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v, reviewId })); }
   };
   const setVerdict = (verifier: string, pass: boolean, findings: unknown[] = []) => { verdicts.set(verifier, { pass, findings }); };
   const ago = (file: string, seconds: number) => {
@@ -701,7 +701,7 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       writeFileSync(mp4, 'first export');
       await freshReview();
       writeFileSync(review, JSON.stringify({ version: 1, mp4: { sha256: sha256File(mp4) }, generatedFrom: { ac1: { flowHash: 'x', recordedAt: 'y' } }, criteria: criteriaFingerprint(loadDemo(dir)), reviewId }));
-      for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
+      for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v, reviewId })); }
       expect((await deliverable(dir)).problems).toEqual([expect.stringContaining('review/ was made for another generation of scene.js')]);
       rmSync(mp4);
       await freshReview();
@@ -720,7 +720,7 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       const base = JSON.parse(readFileSync(review, 'utf8')) as Record<string, unknown>;
       const rewrite = (over: Record<string, unknown>) => {
         writeFileSync(review, JSON.stringify({ ...base, ...over }));
-        for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
+        for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v, reviewId })); }
       };
       // "mp4": null, "mp4" missing, an empty hash: none of them reviewed a video.
       for (const over of [{ mp4: null }, { mp4: undefined }, { mp4: { sha256: '' } }, { mp4: { file: 'x' } }]) {
@@ -775,7 +775,7 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       const manifest = JSON.parse(readFileSync(review, 'utf8')) as Record<string, unknown>;
       delete manifest.criteria;
       writeFileSync(review, JSON.stringify(manifest));
-      for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v })); }
+      for (const [verifier, v] of verdicts) { writeFileSync(join(dir, 'review', 'verdicts', `round-1-${verifier}.json`), JSON.stringify({ verifier, ...v, reviewId })); }
       d = await deliverable(dir);
       expect(d.problems.some(p => p.includes('demo.json\'s criteria no longer match'))).toBe(true);
       await freshReview();
@@ -784,7 +784,7 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
     finally { writeFileSync(join(dir, 'demo.json'), original); out.mockRestore(); err.mockRestore(); }
   }, 120_000);
 
-  test('a verdict stamped with another review id (copied back from an older review) does not count; unstamped ones follow the mtime rule', async () => {
+  test('a verdict stamped with another review id, or with none (copied back from an older review), does not count', async () => {
     const out = spyOn(console, 'log').mockImplementation(() => {});
     const err = spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -798,9 +798,11 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       const d = await deliverable(dir);
       expect(d.ok).toBe(false);
       expect(d.gate).toMatchObject({ present: false, missing: ['craft'], stale: ['craft'] });
-      // Unstamped verdicts (the prompts' own schema) are accepted by mtime alone.
+      // An unstamped verdict (a `cp -p` of an old one keeps a fresh-looking mtime) does not count either.
       writeFileSync(verdictFile('craft'), JSON.stringify({ verifier: 'craft', pass: true, findings: [] }));
-      expect((await deliverable(dir)).gate.present).toBe(true);
+      const u = await deliverable(dir);
+      expect(u.ok).toBe(false);
+      expect(u.gate).toMatchObject({ present: false, missing: ['craft'], stale: ['craft'] });
       await freshReview();
     }
     finally { out.mockRestore(); err.mockRestore(); }
@@ -1535,3 +1537,13 @@ async function buildCriterionCalls(source: string, name: string): Promise<Array<
   mod.default({ scene: (d: unknown) => d, clamp: (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)) }).scenes.find(x => x.name === name)!.build(s);
   return calls;
 }
+
+describe('verifiers.md asks every verdict to carry the reviewId', () => {
+  const doc = readFileSync(join(import.meta.dir, '..', 'references', 'verifiers.md'), 'utf8');
+  test('the verdict schema and each of the four prompts name reviewId', () => {
+    expect(doc).toContain('"reviewId"');
+    for (const v of ['coverage', 'craft', 'comprehension', 'truth']) {
+      expect(doc).toMatch(new RegExp(`verdict JSON \\(verifier "${v}", and "reviewId": "<reviewId>"\\)`));
+    }
+  });
+});
