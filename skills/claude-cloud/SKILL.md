@@ -1,6 +1,6 @@
 ---
 name: claude-cloud
-description: 'Run Claude Code cloud sessions (claude.ai/code) in parallel, one per unit of work: launch with `claude --cloud`, wake a session from the web UI so it gets the claude.ai connectors, queue, watch, harvest, and the measured traps. Scripts: launch.sh, wake.sh, queue.sh, watch.sh, assemble.sh, worktree.sh. Requires CLAUDE_CLOUD_PLAYWRIGHT_PROFILE. Use for: cloud, "claude --cloud", "in the cloud", "cloud sessions", claude.ai/code, "cloud fleet", "launch in parallel in the cloud", cloud environment, "/remote-env", setup script, "stuck session", "relaunch the session", "wake the session", "waiting for connector", "launch worktree". Not for: work that needs a specific person''s browser login, secrets missing from the environment, a local Orca fleet (`agent-orchestration`), or a subagent in the current turn. Spanish triggers: nube, "en la nube", "flota en la nube", "sesión trabada", "despierta la sesión", "el conector no aparece".'
+description: 'Run Claude Code cloud sessions (claude.ai/code) in parallel, one per unit of work: launch with `claude --cloud`, wake a session from the web UI so it gets the claude.ai connectors, queue, watch, harvest, and the measured traps. Scripts: launch.sh, wake.sh, queue.sh, watch.sh, assemble.sh, worktree.sh. Requires CLAUDE_CLOUD_PLAYWRIGHT_PROFILE. Use for: cloud, "claude --cloud", "in the cloud", "cloud sessions", claude.ai/code, "cloud fleet", "launch in parallel in the cloud", cloud environment, "configure the cloud environment", "set up the environment variables", "/remote-env", setup script, "stuck session", "relaunch the session", "wake the session", "waiting for connector", "launch worktree". Not for: work that needs a specific person''s browser login, putting secrets in the environment without the person's yes (references/environment-variables.md), a local Orca fleet (`agent-orchestration`), or a subagent in the current turn. Spanish triggers: nube, "en la nube", "flota en la nube", "sesión trabada", "despierta la sesión", "el conector no aparece".'
 license: MIT
 metadata:
   author: UPEX Galaxy
@@ -157,8 +157,8 @@ Before launching anything, split the work by what each piece consumes:
 
 Every session runs in an **environment**: network, variables and a setup script (doc). You create it at
 [claude.ai/code](https://claude.ai/code): environment selector above the message box, "Add cloud
-environment". A person creates it from the web UI. The agent cannot (`/remote-env` only selects; it does
-not create or edit, doc).
+environment". `/remote-env` only selects; it does not create or edit (doc). The agent does create and edit
+it through the web UI with the Playwright profile: see "Configure the environment yourself" below.
 
 | Field | What to set | Note |
 |---|---|---|
@@ -180,6 +180,23 @@ The image already has Python 3, Node 20/21/22, bun, gcc/clang/cmake, Docker, Pos
 
 To set the subagent model too, add `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` and
 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` to the environment variables (section 5, auto mode).
+
+### Configure the environment yourself
+
+When the work needs variables or a setup script, do not ask the person to click through claude.ai. Load
+`references/configure-environment.md` and follow it: it covers access with the Playwright profile, the UI
+route, the fields, and the read-back of each one. The same folder holds the rest:
+
+| Need | File |
+|---|---|
+| Which variables you may set, and the secrets variant (warn first, person's yes, never the default) | `references/environment-variables.md` |
+| The first-run test (one short session) and what to do when the setup fails | `references/verify-and-diagnose.md` |
+| The setup script, parameterized by a list of variable names | `scripts/render-setup.sh` fills `scripts/setup-template.sh` |
+
+You set the non-secret variables yourself. A secret goes in only through `scripts/fill-env-secrets.sh`, after
+the person is warned that the field is visible to everyone who can use the environment and says yes in this
+session, or the person types it. The setup script was written from a measured first run but has not been run
+on a real VM yet: run the first-run test before relying on it.
 
 ## 4. The method, in eight steps
 
@@ -375,6 +392,8 @@ ref of the repo you are in, checks the Playwright profile and resolves the state
 | `scripts/queue.sh <unit>…` | Keeps `CLAUDE_CLOUD_MAX_SESSIONS` running until the queue is empty; wakes each stuck session, and each session that writes "waiting for connector", from the web UI (once per reason, in `wakes.txt`); also sends a stuck session a CLI message and, with `CLAUDE_CLOUD_RELAUNCH=1`, relaunches it once. Never assembles deliveries | `CLAUDE_CLOUD_MAX_SESSIONS` (10), `CLAUDE_CLOUD_STUCK_MIN` (60), `CLAUDE_CLOUD_GRACE_MIN` (30), `CLAUDE_CLOUD_ABANDON_MIN` (240), `CLAUDE_CLOUD_DELIVERY_PATTERN`, `CLAUDE_CLOUD_POLL_SEC` (180 s), `CLAUDE_CLOUD_RELAUNCH` (0), `CLAUDE_CLOUD_STUCK_MESSAGE`, `CLAUDE_CLOUD_WAKE` (1), `CLAUDE_CLOUD_CONNECTOR_WAIT_PATTERN`, `CLAUDE_CLOUD_LOGIN_PAUSE_MIN` (30) |
 | `scripts/watch.sh <already_delivered>` | Exits when the branches with a delivery go above that number | `CLAUDE_CLOUD_BRANCH_PREFIX`, `CLAUDE_CLOUD_DELIVERY_PATTERN`, `CLAUDE_CLOUD_POLL_SEC`, `CLAUDE_CLOUD_MAX_POLLS` (100) |
 | `scripts/worktree.sh up\|down\|status` | Creates, refreshes and removes the launch worktree (section 4) | `CLAUDE_CLOUD_REPO_ROOT`, `CLAUDE_CLOUD_WORKTREE`, `CLAUDE_CLOUD_RETURN_REF` |
+| `scripts/render-setup.sh --names A,B,C` | Fills the setup template with the variable names the cloud script may copy into `.env`; writes `~/.claude-cloud/setup/<label>.sh` and prints the path. Names only, no values | `--names`, `--names-file`, `--name`, `CLAUDE_CLOUD_HOME` |
+| `scripts/fill-env-secrets.sh --env-file F --names A,B` | The secrets variant, never the default: asks the person for `yes` on the terminal, pastes only the listed names into the focused "Environment variables" field through the clipboard (cleared after), reads back names only. `--dry-run` prints names and counts | `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` (required), `CLAUDE_CLOUD_ACK_DEVICE`, `CLAUDE_CLOUD_CLIP_CMD` |
 | `scripts/assemble.sh <unit> <destination>` | Reassembles the chunks from the remote branch and checks the sha256. **Only with the machine owner's explicit approval** for that unit | `CLAUDE_CLOUD_BRANCH_PREFIX`, `CLAUDE_CLOUD_REPO` |
 
 Minimal example (a generic fleet, from the repo's checkout):
