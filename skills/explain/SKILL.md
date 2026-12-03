@@ -27,6 +27,7 @@ Open only the reference the step needs:
 | Rhythm, hierarchy, text and source rules | [references/direction.md](references/direction.md) |
 | Camera, transitions, layouts, raw drawing, QA error types | [references/scene-api.md](references/scene-api.md) |
 | Choosing or making a preset | [references/presets.md](references/presets.md) |
+| A video of a backend-only change (endpoints, tables, workers): inputs, storyboard, what may be shown as real | [references/backend-change.md](references/backend-change.md) |
 | Writing the narration of a narrated video: pace, register, holds, reveals on cues | [references/narration.md](references/narration.md) |
 | Sound effects or voice-over: `say`, Kokoro, ElevenLabs, levels, audio QA | [references/audio.md](references/audio.md) |
 | A release demo: its loop, `demo.json` and flows, where to render, the verifier gate, delivery | [references/release-demo.md](references/release-demo.md), [references/demo-flow.md](references/demo-flow.md), [references/render-remote.md](references/render-remote.md), [references/verifiers.md](references/verifiers.md), [references/delivery.md](references/delivery.md) |
@@ -113,6 +114,7 @@ Save the result in the folder with `new --preset ...` and `audio use <dir> --sou
 - [references/scene-api.md](references/scene-api.md): scene file, kit, transitions, camera, layout, raw, QA report.
 - [references/presets.md](references/presets.md): the three presets, the contract, the user workflow.
 - [references/direction.md](references/direction.md): the visual rules, with numbers.
+- [references/backend-change.md](references/backend-change.md): the recipe for a backend-only change; its scene is `examples/backend-change.scene.js`.
 - [references/narration.md](references/narration.md): writing the narration first, pace, spoken register, holds and reveals on cues.
 - [references/audio.md](references/audio.md): sound effects, voice-over (`say`, Kokoro, ElevenLabs through an MCP), levels, audio QA.
 - [references/release-demo.md](references/release-demo.md): the release-demo loop; [demo-flow.md](references/demo-flow.md) its inputs, [render-remote.md](references/render-remote.md) local or cloud, [verifiers.md](references/verifiers.md) the gate.
