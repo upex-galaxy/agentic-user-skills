@@ -26,6 +26,7 @@ declare module '*/table.js';
 declare module '*/diagram-kit.js';
 declare module '*/sequence.js';
 declare module '*/architecture.js';
+declare module '*/erd.js';
 declare module '*/route.js';
 declare module '*/code.js';
 declare module '*/anatomy.js';

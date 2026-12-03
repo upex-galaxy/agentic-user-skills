@@ -9,6 +9,7 @@ import { basePieces } from './pieces/base.js';
 import { pieces as code } from './pieces/code.js';
 import { pieces as demo } from './pieces/demo.js';
 import { pieces as devices } from './pieces/devices.js';
+import { pieces as erd } from './pieces/erd.js';
 import { pieces as flow } from './pieces/flow.js';
 import { pieces as icons } from './pieces/icons.js';
 import { pieces as mindmap } from './pieces/mindmap.js';
@@ -28,7 +29,7 @@ import { pieces as wrappers } from './pieces/wrappers.js';
 /** What a scene file receives: `export default kit => ({ title, scenes: [kit.scene({...})] })`. */
 export const kit = { scene, ...math, path, W: 1920, H: 1080 };
 
-const families = [basePieces, titles, tree, mindmap, timeline, flow, table, sequence, architecture, code, anatomy, state, motion, icons, screens, devices, numbers, annotate, movement, systems, wrappers, demo];
+const families = [basePieces, titles, tree, mindmap, timeline, flow, table, sequence, architecture, erd, code, anatomy, state, motion, icons, screens, devices, numbers, annotate, movement, systems, wrappers, demo];
 
 /** Every piece, keyed by the name a scene calls on the builder (`s.<name>(opts)`). A duplicate name is a wiring bug. */
 export const allPieces = families.reduce((acc, fam) => {
