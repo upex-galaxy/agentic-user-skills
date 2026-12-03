@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { findChrome, isHeadlessShell, launchChrome } from './chrome.ts';
+import { findChrome, isHeadlessShell, launchChrome, sandboxArgs } from './chrome.ts';
 
 const temps: string[] = [];
 const temp = (p: string) => {
@@ -19,6 +19,14 @@ const touch = (p: string) => {
   return p;
 };
 const CFT = 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+
+describe('sandbox', () => {
+  test('only root on Linux turns it off, never a normal user', () => {
+    expect(sandboxArgs('linux', 0)).toEqual(['--no-sandbox']);
+    expect(sandboxArgs('linux', 1000)).toEqual([]);
+    expect(sandboxArgs('darwin', 0)).toEqual([]);
+  });
+});
 
 describe('chrome discovery order (fake directory tree)', () => {
   const none = { env: {}, systemPaths: [], which: () => null };

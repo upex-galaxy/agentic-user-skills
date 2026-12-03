@@ -106,6 +106,11 @@ function sweepProfiles(root: string): void {
   }
 }
 
+/** Chrome refuses to start as root on Linux (cloud sessions, containers) while its sandbox is on. */
+export function sandboxArgs(platform: string = process.platform, uid = process.getuid?.()): string[] {
+  return platform === 'linux' && uid === 0 ? ['--no-sandbox'] : [];
+}
+
 export interface LaunchOptions {
   /** Extra Chrome arguments, placed after the default ones and before the URL. */
   args?: string[]
@@ -120,6 +125,7 @@ export function launchChrome(url: string, binary = findChrome(), options: Launch
   const profile = join(root, `p-${process.pid}-${Date.now()}`);
   const args = [
     '--headless=new',
+    ...sandboxArgs(),
     '--no-first-run',
     '--no-default-browser-check',
     // Without these, Chrome for Testing on macOS waits on the keychain and never loads the page.
