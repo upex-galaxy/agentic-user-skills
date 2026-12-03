@@ -4,9 +4,11 @@ import { blink, box, clipTo, dot, drawT, fillRect, line, piece, resolveRect, siz
 // a unified diff. All three are containers, report every visible line to QA, and share the `tokenize` tokenizer.
 //   s.editor({ id, rect|in, file, title, lines (string | { text, mark: '+' | '-', at }), at, typeAt, cps, edits [{ line, to, at }],
 //              highlights [{ line, to?, at, until?, color? }], sidebar | tree, cursorLine, lineNumbers, type, px })
-//   s.terminal({ id, rect|in, title, at, typeAt, prompt, cps, px, steps: [{ name?, cmd, at, out, outAt, outStep, wait, pause }] })
+//   s.terminal({ id, rect|in, title, at, typeAt, prompt, cps, px, steps: [{ name?, cmd, at, out, outAt, outStep, wait, pause }],
+//                illustrative?, source?, lang? })
 //   s.diffView({ id, rect|in, file, stat, lines: [{ op: '+' | '-' | ' ', text }], at, step, px })
 import { clamp, ease, lerp, prog } from '../math.js';
+import { originBadge, pinOrigin } from './origin.js';
 
 // ---- tokenizer -----------------------------------------------------------------------------------------------------
 
@@ -80,7 +82,7 @@ export function tokenize(str) {
 }
 
 /** Draw the first n characters of tokenized mono text on the character grid starting at (x, y). */
-function drawRuns(api, runs, n, x, y, px, cw, alpha = 1) {
+export function drawRuns(api, runs, n, x, y, px, cw, alpha = 1) {
   let used = 0;
   for (const run of runs) {
     if (used >= n) { break; }
@@ -338,7 +340,8 @@ export function editor(s, o) {
  * A step is { name?, cmd, at, out (string | string[] | { text, color }[]), outAt, outStep (0.12), wait (0.3 between the
  * typed command and its output), pause (0.45 before the next step) }; a step without `cmd` only prints (a log).
  * Exposes `end` and `marks`: for every step, by index and by name, the time its output finished. Lines that scroll out
- * stop being reported to QA.
+ * stop being reported to QA. `illustrative: true` (invented output) or `source: '<where it was copied from>'` puts the
+ * origin badge (./origin.js) in the title bar; `lang` overrides its language.
  */
 export function terminal(s, o) {
   const rect = resolveRect(s, o, 'terminal');
@@ -381,7 +384,27 @@ export function terminal(s, o) {
   const cap = Math.max(1, Math.floor(body.h / lineH));
   const maxChars = Math.max(4, Math.floor(body.w / cw));
   const shown = rows.map(r => clip(r.text, r.cmd ? maxChars - prompt.length : maxChars));
-  const title = tk.make(o.title ?? 'terminal', rect.x + rect.w / 2, rect.y + bar / 2, rect.w * 0.5, { role: 'mono', px: ui, align: 'center', color: 'dim', at: at + 0.2 });
+  if (o.illustrative && o.source !== undefined) { throw new Error(`terminal "${id}": pass illustrative or source, not both`); }
+  const badge = o.illustrative || o.source !== undefined
+    ? originBadge(s, o, { what: `terminal "${id}"`, right: rect.x + rect.w - pad * 0.5, cy: rect.y + bar / 2, maxW: rect.w - bar * 1.7 - pad, px: ui })
+    : null;
+  // The title stays centered in the window, and moves left of the badge only when the two would meet.
+  const name = o.title ?? 'terminal';
+  let titleX = rect.x + rect.w / 2;
+  let titleW = rect.w * 0.5;
+  if (badge) {
+    const from = rect.x + bar * 1.6;
+    const to = badge.rect.x - pad * 0.6;
+    const half = Math.min(titleW, textW(s, name, ui, 'mono')) / 2;
+    if (titleX + half > to) {
+      titleX = (from + to) / 2;
+      titleW = Math.max(0, to - from);
+    }
+  }
+  // A window too narrow for both keeps the badge and drops the title.
+  const title = !badge || titleW >= textW(s, name, s.style.defaults.minPx, 'mono')
+    ? tk.make(name, titleX, rect.y + bar / 2, titleW, { role: 'mono', px: ui, align: 'center', color: 'dim', at: at + 0.2 })
+    : null;
   const extra = rows.filter((r, i) => shown[i] !== r.text).map(r => r.text);
 
   const scrollAt = t => rows.reduce((k, r, i) => (i >= cap ? k + ease.out(prog(t, r.at, 0.25)) : k), 0);
@@ -389,12 +412,14 @@ export function terminal(s, o) {
   const vis = t => (t < at ? 0 : o.until === undefined ? 1 : 1 - prog(t, o.until, 0.35));
   const insideBody = (y) => { const top = y - px * 0.6; return top >= body.y - 1 && top + px * 1.2 <= body.y + body.h + 1; };
 
+  if (badge) { pinOrigin(s, id, badge, vis); }
+
   return piece(s, { ...o, id }, {
     kind: 'terminal',
     rect,
     tk,
     vis,
-    texts: [...rows.map(r => r.text), ...extra, ...(o.prompt ? [String(o.prompt)] : [])],
+    texts: [...rows.map(r => r.text), ...extra, ...(o.prompt ? [String(o.prompt)] : []), ...(badge ? [badge.text] : [])],
     end,
     marks,
     extra: { body },
@@ -408,13 +433,14 @@ export function terminal(s, o) {
         live.push({ text: shown[i], rect: { x: body.x, y: y - px * 0.6, w, h: px * 1.2 }, overflow: w > body.w + 1, px });
         if (r.cmd && o.prompt) { live.push({ text: String(o.prompt), rect: { x: body.x, y: y - px * 0.6, w: prompt.length * cw, h: px * 1.2 }, px }); }
       });
-      return { rect, alpha: vis(t), container: true, host: o.in, texts: [...tk.qa(t), ...live] };
+      return { rect, alpha: vis(t), container: true, host: o.in, texts: [...tk.qa(t), ...live, ...(badge && t >= at ? [badge.entry] : [])] };
     },
     draw(api, t) {
       const p = ease.out(prog(t, at, 0.6));
       const a = chrome(api, rect, p, bar);
       if (a <= 0) { return; }
-      drawT(api, title, { alpha: a });
+      if (title) { drawT(api, title, { alpha: a }); }
+      badge?.draw(api, a);
       clipTo(api, { x: rect.x + 4, y: rect.y + bar + 3, w: rect.w - 8, h: rect.h - bar - 8 }, () => {
         let caret = null;
         if (rows[0]?.cmd && t < rows[0].at) { caret = { x: body.x + prompt.length * cw, y: rowY(0, t), solid: false, idle: true }; }

@@ -2,7 +2,7 @@
 
 Every piece is a method on the scene builder `s` inside `build(s)`: `s.node({...})`. It returns its item. Times (`at`, `dur`, `until`, `step`) are seconds of scene-local time. Colors are palette tokens (`ink`, `dim`, `accent`, `accent2`, `good`, `warn`, `bad`, `panel`, `onPanel`, `onAccent`); code colors are the syntax tokens. Text is fitted: it shrinks to `defaults.minPx` of the preset, then `check` reports `text-overflow`.
 
-Runnable scenes for every family: `examples/pieces/*.scene.js`; all of them together: `examples/gallery.scene.js`. 63 pieces are listed here.
+Runnable scenes for every family: `examples/pieces/*.scene.js`; all of them together: `examples/gallery.scene.js`. 70 pieces are listed here.
 
 ## Placing a piece
 
@@ -12,17 +12,17 @@ Most new pieces take the first that applies:
 2. `in: '<id>'` (a registered id) with an optional `inset`. Hosting: `in: '<id>.body'` places a piece inside a browser or editor body, `in: 'ph.screen'` inside a phone. A hosted piece may overlap its host without a QA error.
 3. An `id` already registered by a layout (`s.row`, `s.grid`...): write the id only.
 
-Positioned base pieces (`node`, `label`, `code`) also take `place: { to: '<id>', side, gap }`. No position is a build error. Area pieces (`mindMap`, `flow`, `table`, `timeline`, `sequence`, `architecture`, `codeBlock`, `anatomy`, `stateMachine`, `folderTree`) default to the content area `s.area` (`{ x: 80, y: 244, w: 1760, h: 636 }`); leave `area` out in the usual case.
+Positioned base pieces (`node`, `label`, `code`) also take `place: { to: '<id>', side, gap }`. No position is a build error. Area pieces (`mindMap`, `flow`, `table`, `timeline`, `sequence`, `architecture`, `archDiff`, `erd`, `codeBlock`, `anatomy`, `stateMachine`, `folderTree`, `http`) default to the content area `s.area` (`{ x: 80, y: 244, w: 1760, h: 636 }`); leave `area` out in the usual case.
 
 Pieces that finish animating expose `end` (scene-local time when done). Some expose `marks` (named times): chain the next beat to them, for example `at: term.marks.test + 0.5`. Common to every new piece: `at` (appear), `until` (fade out), `z`.
 
 | Family | Pieces |
 |---|---|
 | Base and layout | `node`, `edge`, `label`, `group`, `code` |
-| Diagrams | `folderTree`, `mindMap`, `timeline`, `flow`, `table`, `sequence`, `architecture`, `codeBlock`, `anatomy`, `stateMachine` |
+| Diagrams | `folderTree`, `mindMap`, `timeline`, `flow`, `table`, `sequence`, `architecture`, `archDiff`, `erd`, `codeBlock`, `anatomy`, `stateMachine` |
 | Titles and HUD | `titleCard`, `heading`, `caption`, `sectionTag`, `sourceFooter`, `journeyRail` |
 | Icons | `icon` |
-| Screens | `editor`, `terminal`, `diffView` |
+| Screens | `editor`, `terminal`, `diffView`, `http` |
 | Devices | `browser`, `phone`, `appScreen`, `prPage`, `cursor` |
 | Numbers | `counter`, `progress`, `gauge`, `chart`, `dotGrid` |
 | Annotate | `kineticText`, `callout`, `stamp`, `bubble`, `chip`, `scribble` |
@@ -80,14 +80,50 @@ s.flow({ id: 'ci', steps: ['Code', 'Build', 'Tests', 'Deploy'], at: 0.5 });
 s.table({ columns: ['Mode', 'You', 'Claude'], rows: [['default', 'yes', 'yes'], ['user only', 'yes', 'no']], highlight: { row: 1 } });
 ```
 
-**`sequence`**: `actors` (text or `{ id, text, color }`), `messages` (`{ from, to, text, kind: 'sync' | 'async' | 'return', color }`), `activation`, `activations` (`[{ actor, from, to }]`), `area`, `at`, `step` (0.9), `msgDur` (0.6), `times`.
+**`sequence`**: `actors` (text or `{ id, text, color }`), `messages` (`{ from, to, text, kind: 'sync' | 'async' | 'return', color }`; `from` may equal `to`), `fragments` (`[{ kind: 'alt' | 'loop' | 'opt', label, from, to, else }]`: `from` and `to` are message numbers from 0, both included; `label` is the condition, shown as `[label]`; `else` (alt only) is `{ from, label }` or a list of them; fragments nest or follow each other, never cross), `notes` (`[{ over: actor | [actor, actor], text, after | before, color, at }]`: a message number; `after: -1` goes above the first one), `activation`, `activations` (`[{ actor, from, to }]`), `area`, `at`, `step` (0.9), `msgDur` (0.6), `times`. Message texts sit on a patch of the background, so lifelines pass behind them, and the text of a `return` has full contrast (only its arrow is gray and dashed). A frame appears just before its first message, each `else` before its own, and a note takes a beat of its own. A message to oneself loops to the right, or to the left when the right edge of the area leaves no room. Handle: `heads`, `messages`, `fragments`, `notes`, `end`; `<id>-m0-text`, `<id>-frag0` and `<id>-note0` are registered.
+
+Limits, measured with `check` in the default area (3 actors, short texts); "alt" is one alt with one else, "note" one one-line note:
+
+| Preset | Messages alone | With a loop | With an alt | With a note | With an alt and a note |
+|---|---|---|---|---|---|
+| `hologram`, `studio` | 14 | 8 | 8 | 8 | 7 |
+| `poster` | 14 | 8 | 7 | 8 | 6 |
+| `sketch` | 13 | 7 | 6 | 7 | 5 |
+
+Past 10 messages (`sketch` 9) the texts crowd the arrow above although `check` passes: split the story. With fragments or notes, a diagram that does not fit fails at build time (`sequence does not fit`); a nested pair of fragments plus a note needs a taller `area` (see `examples/pieces/sequence.scene.js`).
 ```js
-s.sequence({ actors: ['Client', 'API'], messages: [{ from: 'Client', to: 'API', text: 'POST /login' }, { from: 'API', to: 'Client', text: '200 OK', kind: 'return' }] });
+s.sequence({ actors: ['Client', 'API'], messages: [{ from: 'Client', to: 'API', text: 'POST /login' }, { from: 'API', to: 'Client', text: '200 OK', kind: 'return' }, { from: 'API', to: 'Client', text: '401', kind: 'return' }], fragments: [{ kind: 'alt', label: 'password ok', from: 1, to: 2, else: { from: 2, label: 'wrong password' } }], notes: [{ over: 'API', after: 0, text: 'Checks the password' }] });
 ```
 
 **`architecture`**: `zones` (`{ id, title, color, nodes: [text | { id, text, color, shape }] }`), `links` (`[from, to, label]` or `{ from, to, label, color, dash }`), `layout` (`layers`, `columns`; in `columns` the gaps grow to hold the link labels, which sit clear of the nodes), `area`, `at`, `zoneStep` (0.5), `nodeStep` (0.2), `linkStep` (0.5).
 ```js
 s.architecture({ layout: 'layers', zones: [{ id: 'client', title: 'Client', nodes: [{ id: 'web', text: 'Web app' }] }, { id: 'server', title: 'Server', nodes: [{ id: 'api', text: 'API' }] }], links: [['web', 'api', 'HTTPS']] });
+```
+
+**`archDiff`**: one architecture before and after a change, on a single layout, so what stays never moves. `zones` as in `architecture`, where a node also takes `status` (`new`, `changed`, `removed`, `existing`) and, when changed, `was` (its old text); `links` (`[from, to, label]` or `{ from, to, label, was, status, color, dash }`), `layout` (`layers`, `columns`), `area`, `at`, `zoneStep` (0.3), `nodeStep` (0.12), `linkStep` (0.3), `switchAt` (default 1.5 s after the before state is complete), `lang`, `labels` (`{ before, after, new, changed, removed }`; Spanish or English by the video's language). The scene shows the before state, then at `switchAt` removed parts are struck and stay faded, new ones appear and changed ones light up, each with a written tag, under a Before / After indicator. A link that touches a new or removed node takes that status; a zone whose nodes are all new or all removed follows them. Links are routed with right angles around every node and never along a node or zone border; labels are placed clear of nodes and of each other. Handle: `nodes`, `zones`, `routes`, `switchAt`, `marks.before | switch | after`, `end`. Node, zone, `<id>-phase` and `<id>-link-0-label` ids are registered. Limits, measured with `check` in the default area (nodes with names such as `Mail worker`, some changed, labelled links between zones):
+
+| Layout | `hologram`, `poster`, `studio` | `sketch` (bigger minimum text) |
+|---|---|---|
+| `layers` | up to 4 zones of 5 nodes | up to 3 zones of 5 nodes |
+| `columns` | up to 4 zones of 4 nodes | up to 4 zones of 3 nodes |
+
+A fully wired scene reads well up to about 3 zones of 4 nodes and 13 links; beyond that, show only the part that changes.
+```js
+s.archDiff({ zones: [{ id: 'api', title: 'API', nodes: [{ id: 'orders', text: 'Orders', status: 'changed' }, { id: 'queue', text: 'Queue', status: 'new' }] }, { id: 'data', title: 'Data', nodes: ['db', { id: 'cron', text: 'Cron', status: 'removed' }] }], links: [['orders', 'queue', 'publish'], ['orders', 'db', 'SQL'], ['cron', 'db', 'polls']], switchAt: 5 });
+```
+
+**`erd`**: data model with automatic layout. `entities` (`{ id, name, status, color, fields }`; a field is a name or `{ name, type, key: 'pk' | 'fk', status }`), `relations` (`{ from, to, cardinality: '1:1' | '1:N' | 'N:1' | 'N:M', label, status, color }` or `[from, to, cardinality, label]`; `from` may equal `to`), `highlights` (`[{ target: entity id | 'entity.field' | relation index, at, until, color }]`), `area`, `at`, `step` (0.45 per entity), `rowStep` (0.07), `relStep` (0.5), `px` (field text size, else the biggest that fits), `lang`, `labels` (`{ new, changed, removed }`). `status` is `new`, `changed`, `removed` or `existing`; a change is always written as a tag, and removed items are struck. Entities are arranged in columns (up to three stacked), relations are routed with right angles around every box with crow's foot (many) or double bar (one) ends, and labels are placed clear of the boxes. Entity ids and `<entity>.<field>` are registered. A diagram takes 8 entities at most (more is a build error that asks to split it), and `__proto__` is not accepted as an id. Handle: `entities`, `fields`, `routes`, `columns`, `px`, `crossings`, `end`.
+
+Limits, measured with `check` in the default area (fields with names such as `total_amount` and types such as `timestamptz`, a chain of relations):
+
+| Preset | Passes | Fails (`text-overflow`) |
+|---|---|---|
+| `hologram`, `poster`, `studio` | up to 6 entities of 10 fields (small text beyond 5 of 8) | |
+| `sketch` (bigger minimum text) | up to 3 entities of 10 fields; 4 to 6 entities of 5 fields | 4 to 6 entities of 6 or more fields |
+
+Aim for 5 entities of 8 fields at most (`sketch`: 5 of 5), list only the fields the change is about, and split a bigger model into two scenes.
+```js
+s.erd({ entities: [{ id: 'users', fields: [{ name: 'id', type: 'uuid', key: 'pk' }, { name: 'phone', type: 'text', status: 'new' }] }, { id: 'orders', status: 'changed', fields: [{ name: 'id', type: 'uuid', key: 'pk' }, { name: 'user_id', type: 'uuid', key: 'fk' }] }], relations: [{ from: 'users', to: 'orders', cardinality: '1:N', label: 'places' }] });
 ```
 
 **`codeBlock`**: window with line numbers. `lines`, `title`, `id`, `area`/`rect`, `at`, `dur`, `type` (`'type'`, `'appear'`, `false`), `typeAt`, `typeDur`, `lineStep` (0.22), `px`, `highlights` (`[{ lines: 2 | [2, 3], at, until, color }]`, 1-based), `pointer` (`{ line, text, at, until, color }`). For a live editor with edits use `editor`.
@@ -100,7 +136,7 @@ s.codeBlock({ title: 'login.ts', lines: ['const user = await find(email);', 'if 
 s.anatomy({ id: 'phone', aspect: 0.5, parts: [{ id: 'body', x: 0, y: 0, w: 1, h: 1, color: 'dim' }, { id: 'screen', shape: 'rect', x: 0.08, y: 0.1, w: 0.84, h: 0.7, color: 'accent2' }], labels: [{ part: 'screen', text: 'Touch screen' }] });
 ```
 
-**`stateMachine`**: `states` (text or `{ id, text, color }`), `transitions` (`[from, to, label]` or `{ from, to, label, color, flip }`), `layout` (`row`, `ring`, `grid`; the default picks the layout whose labels clear the states and each other), `positions` (`{ id: [fx, fy] }`), `gap`, `path` (ids to walk), `pathAt`, `pathStep` (1.4), `activeColor` (`warn`), `at`, `nodeStep` (0.25), `transitionStep` (0.5), `area`.
+**`stateMachine`**: `states` (text or `{ id, text, color }`), `transitions` (`[from, to, label]` or `{ from, to, label, color, flip }`; the router picks the side of each arc, and `flip: true | false` fixes it to the mirrored or the default side; self-loops ignore it), `layout` (`row`, `ring`, `grid`; the default picks the layout whose labels clear the states and each other), `positions` (`{ id: [fx, fy] }`), `gap`, `path` (ids to walk), `pathAt`, `pathStep` (1.4), `activeColor` (`warn`), `at`, `nodeStep` (0.25), `transitionStep` (0.5), `area`.
 ```js
 s.stateMachine({ states: ['Draft', 'Review', 'Published'], transitions: [['Draft', 'Review', 'submit'], ['Review', 'Published', 'approve']], path: ['Draft', 'Review', 'Published'] });
 ```
@@ -145,15 +181,41 @@ Window pieces; every string they show reaches QA. Registered ids: `<id>.body`, `
 s.editor({ id: 'ed', rect: s.area, file: 'auth.ts', lines: ['export function login() {', { text: '  return verify();', mark: '+', at: 3 }, '}'], highlights: [{ line: 2, at: 4 }] });
 ```
 
-**`terminal`**: `rect | in`, `title` (`terminal`), `prompt` (`$`), `at`, `typeAt`, `cps` (22), `px`, `until`, `steps` (`[{ name, cmd, at, out (string | string[] | { text, color }[]), outAt, outStep (0.12), wait (0.3), pause (0.45) }]`; a step without `cmd` only prints). Exposes `end` and `marks` by step index and name (when its output finished).
+**`terminal`**: `rect | in`, `title` (`terminal`), `prompt` (`$`), `at`, `typeAt`, `cps` (22), `px`, `until`, `steps` (`[{ name, cmd, at, out (string | string[] | { text, color }[]), outAt, outStep (0.12), wait (0.3), pause (0.45) }]`; a step without `cmd` only prints), `illustrative` (`true` for output you wrote yourself) or `source` (where copied output comes from), `lang`. Either of the two puts the [origin badge](#origin-badge) in the title bar; a window too narrow for badge and title drops the title. Exposes `end` and `marks` by step index and name (when its output finished).
 ```js
-s.terminal({ id: 'term', rect: s.area, steps: [{ name: 'test', cmd: 'bun test', out: ['2 pass'] }] });
+s.terminal({ id: 'term', rect: s.area, illustrative: true, steps: [{ name: 'test', cmd: 'bun test', out: ['2 pass'] }] });
 ```
 
 **`diffView`**: `rect | in`, `file`, `stat`, `lines` (`[{ op: '+' | '-' | ' ', text }]`), `at`, `step` (0.15), `px`, `until`. Exposes `end`.
 ```js
 s.diffView({ id: 'diff', rect: s.area, file: 'src/auth.ts', stat: '+1 -1', lines: [{ op: '-', text: 'check(p)' }, { op: '+', text: 'verify(p)' }] });
 ```
+
+**`http`**: one or two request and response exchanges in cards laid out by themselves. `method`, `path`, `request` (`{ headers, body, at }`), `response` (`{ status, reason, headers, body, at }`; `status` is required), or `exchanges` (`[{ title, method, path, request, response }]`, two at most). `headers` is `{ name: value }` or `['name: value']`; `body` is a string (split at newlines), a list of strings (one line each) or any other value, printed as indented JSON. Also `source`, `lang`, `highlights` (`[{ target, exchange (0), at, until, color (warn) }]`; `target` is `method`, `path`, `status`, `request.<header>`, `response.<header>`, `request.body`, `response.body`, `response.body.<key>` (its whole block) or `response.body.<line number>`), `area` or `rect | in`, `at`, `lineStep` (0.09), `wait` (0.6, request to response), `pause` (0.9, between exchanges), `px`, `until`. Nothing is added to what you pass (no reason phrase, no header) and no line is cut: what does not fit fails `check`, so shorten it yourself and mark the cut with a line such as `...`. Never put a real token or personal data on screen. Registers `<id>.request`, `<id>.response`, `<id>.path`, `<id>.status` (second exchange: `.request2`, `.response2`, `.path2`, `.status2`), `<id>.response.<header>`, `<id>.response.body.<line or key>`. Exposes `end`, `marks { request, response, request2, response2 }`, `layout` (`sides`, `stacked`, `rows`, `columns`), `px`.
+
+Limits, measured with `check` in the default area (body lines of 24 characters, the same on both sides):
+
+| Preset | One exchange: lines per body | Two exchanges: lines per body | Longest line (3-line bodies) | Longest `source` |
+|---|---|---|---|---|
+| `hologram`, `studio` | 20 | 9 | 160 or more | 115 characters |
+| `poster` | 18 | 8 | 145 | 110 |
+| `sketch` | 11 | 4 | 95 | 130 |
+
+A header takes about one line. Long paths and long lines together leave less room than either alone.
+```js
+s.http({ method: 'POST', path: '/v1/redemptions', request: { headers: { 'content-type': 'application/json' }, body: { points: 500 } }, response: { status: 201, reason: 'Created', body: { id: 'red_88', points_left: 140 } }, highlights: [{ target: 'response.body.points_left', at: 5, color: 'good' }] });
+```
+
+### Origin badge
+
+A written mark on `http` (always) and on `terminal` (with `illustrative` or `source`) that says where the content comes from:
+
+| Options | Badge (`en`) | Badge (`es`) |
+|---|---|---|
+| none on `http`, `illustrative: true` on `terminal` | illustrative example | ejemplo ilustrativo |
+| `source: 'checkout.log'` | transcribed from checkout.log | transcrito de checkout.log |
+
+The language is `lang` on the piece, else on the video, else detected. Use `source` only for content you copied from that place; the badge names the origin and claims no check. Invisible (zero-width and format) characters are removed from `source`; an empty one is rejected, and so is one with a word from a short list of claim words (verified, verifies, proof, proven, and verificado, comprobado, demostrado or probado in their gender and number forms). The list catches the usual slip and guarantees nothing: what the source says stays your responsibility. On `http` no option hides or rewrites it. While the camera pushes it out of the frame, a copy stays pinned to the top right; several pinned copies stack, and identical ones show once. A diagram or a badge never proves behavior: proof is a recorded run ([release-demo.md](release-demo.md)).
 
 ## Devices
 

@@ -27,6 +27,7 @@ Open only the reference the step needs:
 | Rhythm, hierarchy, text and source rules | [references/direction.md](references/direction.md) |
 | Camera, transitions, layouts, raw drawing, QA error types | [references/scene-api.md](references/scene-api.md) |
 | Choosing or making a preset | [references/presets.md](references/presets.md) |
+| A video of a backend-only change (endpoints, tables, workers): inputs, storyboard, what may be shown as real | [references/backend-change.md](references/backend-change.md) |
 | Writing the narration of a narrated video: pace, register, holds, reveals on cues | [references/narration.md](references/narration.md) |
 | Sound effects or voice-over: `say`, Kokoro, ElevenLabs, levels, audio QA | [references/audio.md](references/audio.md) |
 | A release demo: its loop, `demo.json` and flows, where to render, the verifier gate, delivery | [references/release-demo.md](references/release-demo.md), [references/demo-flow.md](references/demo-flow.md), [references/render-remote.md](references/render-remote.md), [references/verifiers.md](references/verifiers.md), [references/delivery.md](references/delivery.md) |
@@ -73,15 +74,15 @@ Save the result in the folder with `new --preset ...` and `audio use <dir> --sou
 
 ## Arsenal
 
-67 pieces, one table by family; options, defaults and a runnable call for each are in [references/pieces.md](references/pieces.md). A piece may be hosted inside another with `in: '<id>.body'`; many expose `end` and `marks`.
+70 pieces, one table by family; options, defaults and a runnable call for each are in [references/pieces.md](references/pieces.md). A piece may be hosted inside another with `in: '<id>.body'`; many expose `end` and `marks`.
 
 | Family | Pieces |
 |---|---|
 | Base, layout | `node`, `edge`, `label`, `group`, `code`; `s.row`, `s.stack`, `s.grid`, `s.radial`, `s.tree` |
-| Diagrams | `flow`, `architecture`, `sequence`, `stateMachine`, `mindMap`, `timeline`, `table`, `folderTree`, `codeBlock`, `anatomy` |
+| Diagrams | `flow`, `architecture`, `archDiff` (before and after a change), `erd` (data model), `sequence` (with alt, loop and notes), `stateMachine`, `mindMap`, `timeline`, `table`, `folderTree`, `codeBlock`, `anatomy` |
 | Titles, HUD | `titleCard`, `heading`, `caption`, `sectionTag`, `sourceFooter`, `journeyRail` |
 | Icons | `icon` (22 kinds) |
-| Screens | `editor`, `terminal`, `diffView` |
+| Screens | `editor`, `terminal`, `diffView`, `http` (request and response) |
 | Devices | `browser`, `phone`, `appScreen`, `prPage`, `cursor` |
 | Numbers | `counter`, `progress`, `gauge`, `chart`, `dotGrid` |
 | Annotate | `kineticText`, `callout`, `stamp`, `bubble`, `chip`, `scribble` |
@@ -102,6 +103,7 @@ Save the result in the folder with `new --preset ...` and `audio use <dir> --sou
 - Colors are palette tokens (`ink`, `dim`, `accent`, `accent2`, `good`, `warn`, `bad`, `panel`, `onPanel`, `onAccent`, syntax tokens), never hex values, so one scene file works in every preset.
 - Never branch on the preset name. Size text from `s.style.defaults`, never a fixed small pixel count.
 - Text is written in the language of the user's request. Every scene that states a fact carries `s.sourceFooter` naming the document it came from; illustrative content ends that footer with the marker in the language of the video (`(ejemplo ilustrativo)` in Spanish, `(illustrative example)` in English; [references/direction.md](references/direction.md)).
+- Never present invented output as real. `http` always carries an origin badge; give `terminal` `illustrative: true` for output you wrote, and use `source` only for content copied from that place. A diagram never proves behavior.
 - Spanish on screen is neutral and uses tú, never voseo ("Pruébalo", not "Probalo"); labels are infinitives or short noun phrases ("Leer el cambio", "Riesgos honestos").
 - Use `s.heading({ text })` and leave `area` out: pieces default to the content area `s.area` (1760x636), and layouts grow to fill it. HUD items (heading, tag, caption, footer, rail) are never moved by the camera.
 - A camera `focus` fits the target into the content area: do not zoom past it, and keep the target clear of the HUD.
@@ -112,6 +114,7 @@ Save the result in the folder with `new --preset ...` and `audio use <dir> --sou
 - [references/scene-api.md](references/scene-api.md): scene file, kit, transitions, camera, layout, raw, QA report.
 - [references/presets.md](references/presets.md): the three presets, the contract, the user workflow.
 - [references/direction.md](references/direction.md): the visual rules, with numbers.
+- [references/backend-change.md](references/backend-change.md): the recipe for a backend-only change; its scene is `examples/backend-change.scene.js`.
 - [references/narration.md](references/narration.md): writing the narration first, pace, spoken register, holds and reveals on cues.
 - [references/audio.md](references/audio.md): sound effects, voice-over (`say`, Kokoro, ElevenLabs through an MCP), levels, audio QA.
 - [references/release-demo.md](references/release-demo.md): the release-demo loop; [demo-flow.md](references/demo-flow.md) its inputs, [render-remote.md](references/render-remote.md) local or cloud, [verifiers.md](references/verifiers.md) the gate.

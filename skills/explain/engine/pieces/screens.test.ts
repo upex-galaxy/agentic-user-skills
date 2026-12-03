@@ -205,3 +205,32 @@ describe('review fixes', () => {
     expect(qa.errors.some((e: any) => e.type === 'opening-punctuation')).toBe(true);
   });
 });
+
+describe('terminal origin badge', () => {
+  const steps = [{ cmd: 'bun test', out: ['2 pass'] }];
+  const make = (extra: any, style: any = hologram) => build(style, (s: any) => { s.terminal({ id: 't', rect: AREA, steps, ...extra }); });
+  const shown = (h: any) => recs(h, 11).find((r: any) => r.id === 't').texts.map((x: any) => x.text);
+
+  test('is opt-in: without illustrative or source the window is as before', () => {
+    const h = make({});
+    expect(shown(h)).toEqual(['terminal', 'bun test', '2 pass']);
+    expect(recs(h, 11).map((r: any) => r.id)).toEqual(['t']);
+  });
+
+  for (const style of [hologram, sketch]) {
+    test(`illustrative shows the badge, source says where it was copied from (${style.name})`, () => {
+      const h = make({ illustrative: true }, style);
+      expect(shown(h)).toContain('illustrative example');
+      expect(drawn(h, 11)).toContain('illustrative example');
+      expect(runQA(h.engine, [3, 11], { determinism: false }).errors).toEqual([]);
+      expect(shown(make({ source: 'ci.log', lang: 'es' }, style))).toContain('transcrito de ci.log');
+    });
+  }
+
+  test('a narrow window keeps the badge and gives up the title; both options together fail', () => {
+    const h = build(hologram, (s: any) => { s.terminal({ id: 't', rect: { x: 100, y: 244, w: 340, h: 600 }, title: 'a long window title', illustrative: true, steps }); });
+    expect(shown(h)).toContain('illustrative example');
+    expect(runQA(h.engine, [11], { determinism: false }).errors).toEqual([]);
+    expect(() => make({ illustrative: true, source: 'ci.log' })).toThrow('not both');
+  });
+});

@@ -159,7 +159,7 @@ function crossings(p, q) {
 }
 
 /**
- * Pure: route every transition around the states. Tries the default arc, the mirrored one and wider ones and keeps the cheapest:
+ * Pure: route every transition around the states. Tries the default arc, the mirrored one (unless the transition sets `flip`) and wider ones and keeps the cheapest:
  * crossing a state, crossing an arc already routed, a label (`sizes[i]` = { w, h }) on top of another label or a state, and
  * bowing into the middle of the layout all cost. A pair A->B / B->A therefore stays apart and a ring bows outward. Returns [{ pts, mid }].
  */
@@ -175,9 +175,11 @@ export function routeTransitions(rects, trs, sizes = []) {
     const self = tr.from === tr.to;
     const others = all.filter(r => r !== a && r !== b);
     const down = self && center(a)[1] > bcy + 20;
+    // A `flip` the scene wrote picks the side: only the width of the bow is still free.
+    const sides = tr.flip === undefined ? [false, true] : [Boolean(tr.flip)];
     const tries = self
       ? [{ down }, { down: !down }]
-      : [{ flip: tr.flip }, { flip: !tr.flip }, { flip: tr.flip, apexScale: 1.7 }, { flip: !tr.flip, apexScale: 1.7 }, { flip: tr.flip, apexScale: 2.6 }, { flip: !tr.flip, apexScale: 2.6 }];
+      : [undefined, 1.7, 2.6].flatMap(apexScale => sides.map(flip => ({ flip, apexScale })));
     let best = null;
     for (const t of tries) {
       const r = transitionPath(a, b, t);
