@@ -71,6 +71,12 @@ describe('pending confirmation button', () => {
 describe('app.js: wake hint after Send', () => {
   const hint = 'If Claude does not answer within a minute, type "listo" in the chat: your answers are saved.';
 
+  it('does not promise that Claude is already reading the answers', () => {
+    // A posted notice is not a woken session: some sessions cannot be woken.
+    expect(APP_JS).toContain('\'Sent. Your answers are saved.\'');
+    expect(APP_JS).not.toContain('is picking them up');
+  });
+
   it('ships the hint, gated on artifact mode and a notified Send', () => {
     expect(APP_JS).toContain(hint);
     expect(APP_JS).toContain('if (mode === \'artifact\' && wakeHint)');
@@ -208,6 +214,17 @@ describe('cli: --artifact', () => {
     finally {
       rmSync(run.home, { recursive: true, force: true });
     }
+  });
+
+  it('names both publish paths and their read arguments on stderr', () => {
+    const run = runCli(['--artifact']);
+    const docId = artifactDocId(spec.session);
+    expect(run.stderr).toContain(`ArtifactData get, collection "results", doc_id "${docId}"`);
+    expect(run.stderr).toContain(`db_get, path "results/${docId}"`);
+    expect(run.stderr).toContain('publish_files');
+    expect(run.stderr).toContain('declare_capabilities');
+    expect(run.stderr).toContain('watch not armed');
+    expect(run.stdout.trim().split('\n')).toHaveLength(1);
   });
 
   it('rejects --artifact with --wait or --copy (exit 2)', () => {

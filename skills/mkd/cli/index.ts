@@ -126,13 +126,14 @@ DEFAULT MODE
   runtime): wait mode, deck opened in an Orca browser tab bound to the current
   worktree. The CLI BLOCKS until submit - run it in the background.
   Anywhere else: copy mode, system browser, exits immediately.
-  Claude Code with the Artifact tool: pass --artifact (never automatic).
+  Claude Code with artifact tools: pass --artifact (never automatic).
 
 OPTIONS
   --artifact         Render a claude.ai Artifact page fragment to
                      ~/.mkd/artifact-<name>.html, print its path on stdout,
                      open nothing, exit 0. Publish it with the Artifact tool
-                     and capabilities {db: {}, comments: {}}
+                     or the claude-artifacts MCP, capabilities
+                     {db: {}, comments: {}}
   --title-prefix <s> artifact mode: page title becomes "<s> · <spec title>"
                      (pass the session name)
   --wait             Blocking mode: serve the deck, await the browser submit,
@@ -434,8 +435,10 @@ async function runArtifactMode(
 
   const docId = artifactDocId(spec.session);
   console.error(`[mkd] artifact page written to ${pagePath}`);
-  console.error('[mkd] publish it with the Artifact tool: file_path = that path, capabilities = {db: {}, comments: {}}; then arm the watch (ArtifactComments watch).');
-  console.error(`[mkd] on Send the answers land in ArtifactData collection "results", doc_id "${docId}", field "result" (the Result JSON).`);
+  console.error('[mkd] publish with the Artifact tool: file_path = that path, capabilities = {db: {}, comments: {}}; then arm the watch (ArtifactComments watch).');
+  console.error('[mkd] or with the claude-artifacts MCP: publish_files a copy from your scratchpad (as "index.html"), then declare_capabilities {db: {}, comments: {}}.');
+  console.error(`[mkd] on Send the Result JSON lands in field "result" of: ArtifactData get, collection "results", doc_id "${docId}"; or db_get, path "results/${docId}".`);
+  console.error('[mkd] watch not armed: read that document on the user\'s next message, and tell them to write one after Send.');
   // THE single stdout write in artifact mode.
   process.stdout.write(`${pagePath}\n`);
   process.exit(0);

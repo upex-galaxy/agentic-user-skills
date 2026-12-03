@@ -3600,7 +3600,7 @@
       if (mode === 'artifact') {
         const notified = await sendToArtifact(result);
         showDone(notified
-          ? 'Sent. Claude has your answers and is picking them up.'
+          ? 'Sent. Your answers are saved.'
           : 'Saved, but Claude was not notified. Tell Claude in the chat that the deck is answered.', notified);
         return;
       }

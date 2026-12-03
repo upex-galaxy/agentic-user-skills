@@ -70,16 +70,17 @@ The claude.ai artifact viewer blocks frames and remote images, so in artifact mo
 
 ## Pick the flow
 
-The CLI never picks artifact mode by itself (it cannot call the `Artifact` tools): you opt in with `--artifact`. Check your own tool list, not `CLAUDECODE=1`, which proves the harness and not the `Artifact` tool.
+The CLI never picks artifact mode by itself (it cannot call artifact tools): you opt in with `--artifact`. Check your own tool list, not `CLAUDECODE=1`, which proves the harness and not the tools. Claude Code has two sets with different arguments: the `Artifact` tools, or the `claude-artifacts` MCP (`mcp__claude-artifacts__*`). The first matching row wins.
 
 | Environment | Flow | Command |
 | --- | --- | --- |
 | Claude Code with `Artifact`, `ArtifactData`, `ArtifactComments` (signed in to claude.ai), main session | **artifact mode** | `<spec> --artifact --title-prefix <session-name>`, then publish and watch |
+| Claude Code with the `claude-artifacts` MCP, and the user asked for an artifact or answers from another device | **artifact mode**; a local session is not woken by Send, so you read the answers on the user's next message | `<spec> --artifact --title-prefix <session-name>`, then publish, declare and watch |
 | Inside Orca (`ORCA_TERMINAL_HANDLE` set or `orca status --json` reachable) | **Orca flow**: tab next to the terminal, blocks until Send, Result on stdout. Run it in the background | `<spec>` |
 | Anything else, no answer needed in this turn | **copy mode**: opens the browser, exits; the user pastes the JSON | `<spec>` |
 | Anything else, the next step needs the answer now | **`--wait`**: serves, blocks until submit, Result on stdout | `<spec> --wait` |
 
-A subagent runs none of these flows: it only lists its pendings in its report. A print session or Claude Code without the `Artifact` tool cannot hold a watch: use the Orca, copy or `--wait` rows. Other flags: `--copy` (force copy mode inside Orca), `--no-open`, `--port <n>`, `--timeout <min>`.
+A subagent runs none of these flows: it only lists its pendings in its report. A print session, or Claude Code with neither tool set, uses the Orca, copy or `--wait` rows; so does a `claude-artifacts` session unless its row above matches, because there the answers return on their own. Other flags: `--copy` (force copy mode inside Orca), `--no-open`, `--port <n>`, `--timeout <min>`.
 
 **Before running any flow, read the matching section of `references/flows.md`**: it holds the exact steps, the pending-deck rule for artifact mode, ports, exit codes and the `open-artifact <url>` subcommand.
 
@@ -96,6 +97,6 @@ A subagent runs none of these flows: it only lists its pendings in its report. A
 - `controlAnswer` decodes by control: `single` is `string|null`, `multi` is `string[]`, `toggle` is `boolean`.
 - `quotes` are exact phrases the user highlighted: weight them when interpreting `text`.
 - Match `items[].id` and `rows[].id` back to the ids you authored. Full shape: `references/schema.md`.
-- Artifact mode stores the same object as a JSON string in `results/<session>` (field `result`).
+- Artifact mode stores the same object as a JSON string in `results/<session>` (field `result`). Read arguments differ per tool set: `references/flows.md`.
 
 The page loads its display fonts from Google Fonts with system fallbacks; offline it degrades gracefully. The CLI uses Bun built-ins only (`cli/README.md`).
