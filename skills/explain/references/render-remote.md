@@ -31,6 +31,10 @@ Set these once per project, in the environment the session uses:
 - **Variables:** every env var name `demo.json` and the flows use (test accounts, the Vercel protection bypass token). Values live in the environment, never in the pack.
 - **Voice:** a session started from the terminal has no claude.ai connectors. With ElevenLabs, generate the clips here before packing (they travel in `voice/`), or wake the session from the web UI as `claude-cloud` explains. Kokoro needs a 2 GB install: avoid it in the cloud.
 
+## Export in a Linux cloud session
+
+Measured on the default Claude Code cloud image with Chrome 158: `export` writes the MP4 as full-range `yuvj420p`, so its `ffprobe` check reports a mismatch and the command exits 1. Both Chrome builds on that image do it. `build`, `check`, `stills` and `sheet` pass. Until this is fixed, export a final video on this machine.
+
 ## Chrome runs without its sandbox there
 
 A cloud session runs as root, and Chrome does not start as root with its sandbox on, so `explain` adds `--no-sandbox` (root on Linux only). `record` then opens your preview, and every third-party script it loads, with no browser sandbox: a Chrome flaw in one of them reaches the VM, including the env vars that hold test accounts and the bypass token. Record in the cloud only a preview you trust, with test credentials. Otherwise record on this machine as a normal user.
