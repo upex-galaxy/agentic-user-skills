@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
+import { checkCoverage, validateDemo } from './demo.ts';
 import { addJsonText, describeTarget, FlowError, jpegSize, loadFlow, normalizeBase, parseFlow, publicUrl, recordClip, recordCommand, recordingHash, resolveUrl, stripUrlQueries } from './record.ts';
 
 const EXAMPLE = join(import.meta.dir, '..', 'examples', 'release-demo');
@@ -693,4 +694,77 @@ describe('review 3 fixes', () => {
     expect(stripUrlQueries('Is this ok?yes and a = b?.c and x?y')).toBe('Is this ok?yes and a = b?.c and x?y');
     expect(stripUrlQueries('open page.html?x=1 then dir/page?x=1')).toBe('open page.html then dir/page');
   });
+});
+
+describe('app errors a recording must not miss', () => {
+  let server: ReturnType<typeof Bun.serve>;
+  beforeAll(() => {
+    server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      idleTimeout: 60,
+      async fetch(req) {
+        const u = new URL(req.url);
+        const html = (body: string) => new Response(`<!doctype html><meta charset=utf-8>${body}`, { headers: { 'content-type': 'text/html' } });
+        const app = (onClick: string, onLoad = '') => html(`<button id=b>Save</button><p id=s>Draft</p><script>${onLoad};document.getElementById('b').onclick=()=>{document.getElementById('s').textContent='Saved';${onClick}}</script>`);
+        if (u.pathname === '/slow500') { return app('fetch(\'/api/slow500\',{method:\'POST\'})'); }
+        if (u.pathname === '/hang') { return app('fetch(\'/api/hang\',{method:\'POST\'})'); }
+        // A healthy app that always holds an event stream and a long poll open.
+        if (u.pathname === '/live') { return app('fetch(\'/api/ok\',{method:\'POST\'})', 'new EventSource(\'/api/events\');(function poll(n){fetch(\'/api/poll?n=\'+n).then(()=>poll(n+1))})(0)'); }
+        if (u.pathname === '/framed') { return app(`const f=document.createElement('iframe');f.src='http://localhost:${server.port}/frame';document.body.append(f)`); }
+        if (u.pathname === '/frame') { return html('<script>throw new Error(\'frame crashed\')</script>'); }
+        if (u.pathname === '/api/slow500') {
+          await Bun.sleep(1500);
+          return new Response('x', { status: 500 });
+        }
+        if (u.pathname === '/api/hang') { return new Promise<Response>(() => {}); }
+        if (u.pathname === '/api/events') { return new Response(new ReadableStream({ start: c => c.enqueue(new TextEncoder().encode('data: 1\n\n')) }), { headers: { 'content-type': 'text/event-stream' } }); }
+        if (u.pathname === '/api/poll') {
+          await Bun.sleep(700);
+          return Response.json({});
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+  });
+  afterAll(() => { void server.stop(true); });
+
+  const record = async (path: string, extra: object[] = [], lang?: 'es' | 'en') => {
+    const dir = temp();
+    const flow = parseFlow({ steps: [{ do: 'chapter', id: 'ac1', label: 'Save' }, { do: 'goto', url: path }, { do: 'click', target: { css: '#b' } }, { do: 'proof', target: { text: 'Saved' }, label: 'Saved' }, ...extra] });
+    await recordClip({ dir, clip: 'ac1', flow, url: `http://127.0.0.1:${server.port}/`, width: 800, height: 600, dpr: 1, lang });
+    const clip = readClip(dir, 'ac1');
+    const demo = validateDemo({ title: 't', lang: lang ?? 'en', intent: 'i', sources: ['illustrative'], url: 'http://127.0.0.1/', criteria: [{ id: 'ac1', text: 'The note is saved', title: 'Save note', flow: 'f.json' }] });
+    return { clip, errors: clip.events.filter((e: CdpParams) => e.type === 'error') as CdpParams[], coverage: checkCoverage(demo, { ac1: clip }) };
+  };
+
+  test('a 500 that answers after the last step is recorded and blocks the demo', async () => {
+    const r = await record('slow500');
+    expect(r.errors).toMatchObject([{ kind: 'http', status: 500 }]);
+    expect(r.coverage.errors.join('\n')).toContain('HTTP 500');
+    // The wait for the answer is not part of the video.
+    expect(r.errors[0].t).toBeGreaterThan(r.clip.duration);
+  }, ciLimit(60_000, 3));
+
+  test('an exception in a cross-origin iframe is recorded and blocks the demo', async () => {
+    const r = await record('framed', [{ do: 'pause', ms: 1500 }]);
+    expect(r.errors.some(e => e.kind === 'exception' && e.text.includes('frame crashed'))).toBe(true);
+    expect(r.coverage.errors.join('\n')).toContain('frame crashed');
+  }, ciLimit(60_000, 3));
+
+  test('a request still unanswered after the cap is a pending error, in the video language', async () => {
+    for (const [lang, words] of [['en', 'no answer'], ['es', 'sin respuesta']] as const) {
+      const r = await record('hang', [], lang);
+      expect(r.errors).toMatchObject([{ kind: 'pending' }]);
+      expect(r.errors[0].text).toContain(words);
+      expect(r.errors[0].text).toContain('/api/hang');
+      expect(r.coverage.errors.join('\n')).toContain('pending error');
+    }
+  }, ciLimit(90_000, 3));
+
+  test('a healthy app holding an event stream and a long poll open stays clean', async () => {
+    const r = await record('live', [{ do: 'pause', ms: 1500 }]);
+    expect(r.errors).toEqual([]);
+    expect(r.coverage.errors).toEqual([]);
+  }, ciLimit(60_000, 3));
 });

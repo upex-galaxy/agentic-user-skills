@@ -1,6 +1,6 @@
 # A backend-only change
 
-A video that explains a change with no screen to record: endpoints, tables, queues, workers. It runs the Loop in [SKILL.md](../SKILL.md); this file decides what goes in it. It is not a release demo: it has no recorded proof, no verifier gate and no `deliver` receipt, so never present it as evidence that the change works.
+A video that explains a change with no screen to record: endpoints, tables, queues, workers. It runs the Loop in [SKILL.md](../SKILL.md); this file decides what goes in it. It is not a release demo: it has no recorded proof, no verifier gate and no `deliver` receipt, so never present it as proof that the change works.
 
 Start from [../examples/backend-change.scene.js](../examples/backend-change.scene.js): seven narrated scenes, an invented shop, no coordinates and no `raw`.
 

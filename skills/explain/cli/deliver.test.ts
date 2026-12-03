@@ -76,8 +76,8 @@ describe('rules', () => {
     const [a, b] = state().criteria;
     expect(totalState([a, b], passed)).toBe('Cumple');
     expect(totalState([a, { ...b, state: 'Revisar' }], passed)).toBe('Revisar');
-    expect(totalState([a, b], { ...passed, passed: false })).toBe('No aprobado por la puerta');
-    expect(totalState([a, { ...b, state: 'Revisar' }], { ...passed, passed: false })).toBe('No aprobado por la puerta');
+    expect(totalState([a, b], { ...passed, passed: false })).toBe('No pasó la revisión del video');
+    expect(totalState([a, { ...b, state: 'Revisar' }], { ...passed, passed: false })).toBe('No pasó la revisión del video');
     expect(totalState([], passed)).toBe('Revisar');
   });
 
@@ -86,6 +86,18 @@ describe('rules', () => {
     expect(receiptIsCurrent(receipt(), SHA.toUpperCase())).toBe(true);
     expect(receiptIsCurrent(receipt(), 'b'.repeat(40))).toBe(false);
     expect(receiptIsCurrent(receipt({ commit: null }), SHA)).toBe(false);
+  });
+
+  test('another sha is current only when the caller compared the trees and found them identical', () => {
+    const other = 'b'.repeat(40);
+    expect(receiptIsCurrent(receipt(), other, true)).toBe(true);
+    // Different trees, or nobody compared them: not current.
+    expect(receiptIsCurrent(receipt(), other, false)).toBe(false);
+    expect(receiptIsCurrent(receipt(), other, undefined)).toBe(false);
+    expect(receiptIsCurrent(receipt(), other, 'true' as unknown as boolean)).toBe(false);
+    // A same-tree answer never makes up for a missing commit or an unreadable head.
+    expect(receiptIsCurrent(receipt({ commit: null }), other, true)).toBe(false);
+    expect(receiptIsCurrent(receipt(), '', true)).toBe(false);
   });
 
   test('shas match by prefix (7 to 40 characters, either side), but never under 7 or when different', () => {
@@ -236,9 +248,25 @@ describe('delivery.md and the page', () => {
     expect(deliveryPage(receipt({ criteria: evil }))).not.toContain('<!--');
   });
 
-  test('without a commit the block says it is no evidence for a PR; English follows demo.json lang', () => {
+  test('an English delivery shows no Spanish word: the block, the page and a failed review', () => {
+    const r = receipt({ lang: 'en', title: 'Cursa', state: 'No pasó la revisión del video', gate: { passed: false, rounds: 3, open: ['major: x'] }, criteria: [{ id: 'ac1', text: 'Sign in', state: 'Cumple', minute: '00:01', t: 1 }], recordedAt: null, warnings: [] });
+    const shown = `${deliveryBlock(r)}\n${deliveryPage(r)}`;
+    expect(shown).toContain('state: Did not pass the video review');
+    expect(shown).toContain('<h2>Video review</h2><p class="meta">did not pass');
+    expect(shown).not.toMatch(/Cumple|Revisar|No pasó|revisión|[Ee]vidence video|\bGate\b|approved/);
+  });
+
+  test('the Spanish block and page name the video review, and neither calls the video evidence or an approval', () => {
+    const r = receipt({ state: 'No pasó la revisión del video', gate: { passed: false, rounds: 3, open: ['major: x'] } });
+    const shown = `${deliveryBlock(r)}\n${deliveryPage(r)}`;
+    expect(shown).toContain('estado: No pasó la revisión del video');
+    expect(shown).toContain('<h2>Revisión del video</h2><p class="meta">no pasó');
+    expect(shown).not.toMatch(/puerta|Puerta|aprobado|[Ee]videncia/);
+  });
+
+  test('without a commit the block says it cannot be tied to a PR; English follows demo.json lang', () => {
     expect(deliveryBlock(receipt({ commit: null }))).toContain('sha=none');
-    expect(deliveryBlock(receipt({ commit: null }))).toContain('sin commit: no sirve como evidencia de un PR');
+    expect(deliveryBlock(receipt({ commit: null }))).toContain('sin commit: no se puede ligar a un commit de un PR');
     const en = deliveryBlock(receipt({ lang: 'en', state: 'Revisar' }));
     expect(en).toContain('state: Review');
     expect(en).toContain('| Criterion | Minute | State |');
@@ -364,6 +392,10 @@ describe('receipt', () => {
     expect(await mismatch(() => {}, rerecorded)).toContain('criteria:');
     const nowReview = async () => state({ criteria: state().criteria.map(c => ({ ...c, state: 'Revisar' as const })) });
     expect(await mismatch(() => {}, nowReview)).toContain('state: the receipt says Cumple, the clips and the gate say Revisar');
+    // In an English delivery the message names the states in English.
+    const english = await mismatch(() => {}, async () => state({ lang: 'en', gate: { passed: false, rounds: 2, open: [] } }), { lang: 'en' });
+    expect(english).toContain('state: the receipt says Meets, the clips and the gate say Did not pass the video review');
+    expect(english).not.toMatch(/Cumple|Revisar|No pasó/);
     // The folder is not deliverable any more (a stale clip, a gate older than the video...).
     expect(await mismatch(() => {}, async () => state({ ok: false, problems: ['ac1: the clip is stale; run: explain record <dir> --clip ac1'] }))).toContain('not deliverable any more');
     // The exported MP4 is older than a clip.
@@ -562,7 +594,7 @@ describe('deliver with ffmpeg', () => {
   maybeFfmpeg('without gate verdicts the total is not approved; without a commit the receipt warns; a tiny budget on a destination without a hard limit falls to 720p with a Loom warning', async () => {
     const { dir, mp4 } = await folder(true);
     const r = await deliverDemo(dir, { mp4, to: 'loom', maxMb: 0.001, inspect: async () => state({ commit: null, gate: { passed: false, rounds: null, open: ['no verdicts'] } }), ffmpeg: ffmpeg! });
-    expect(r.receipt.state).toBe('No aprobado por la puerta');
+    expect(r.receipt.state).toBe('No pasó la revisión del video');
     expect(r.receipt.gate).toEqual({ passed: false, rounds: null, open: ['no verdicts'] });
     expect(r.receipt.commit).toBeNull();
     expect(r.receipt.video.height).toBe(720);
@@ -571,7 +603,21 @@ describe('deliver with ffmpeg', () => {
     expect(warnings).toContain('over the 0.001 MB');
     expect(warnings).not.toContain('over the 0 MB');
     expect(warnings).toContain('no commit');
+    expect(warnings).not.toContain('evidence');
     expect(deliveryPage(r.receipt)).not.toContain('rounds');
+  }, ciLimit(60_000, 3));
+
+  maybeFfmpeg('deliver prints the state in the video language', async () => {
+    const { dir, mp4 } = await folder(true);
+    const said: string[] = [];
+    const err = spyOn(console, 'error').mockImplementation((m: unknown) => { said.push(String(m)); });
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await deliverCommand([dir], { to: 'local', out: mp4 }, { inspect: async () => state({ lang: 'en' }) })).toBe(0);
+    }
+    finally { err.mockRestore(); log.mockRestore(); }
+    expect(said.join('\n')).toContain('state Meets');
+    expect(said.join('\n')).not.toMatch(/Cumple/);
   }, ciLimit(60_000, 3));
 
   maybeFfmpeg('the artifact budget is enforced: a video that fits neither at 1080p nor at 720p is refused, recommending Loom, with no receipt and no artifact steps', async () => {

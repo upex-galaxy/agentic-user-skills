@@ -17,7 +17,7 @@ export class DeliverUsageError extends Error {}
 export const DESTINATIONS = ['artifact', 'loom', 'slack', 'local', 'other'] as const;
 export type Destination = typeof DESTINATIONS[number];
 export type CriterionState = 'Cumple' | 'Revisar';
-export type TotalState = CriterionState | 'No aprobado por la puerta';
+export type TotalState = CriterionState | 'No pasó la revisión del video';
 
 /** Largest file a claude.ai Artifact page carries, with a margin under the 15 MB limit. */
 export const ARTIFACT_MAX_BYTES = 14 * 1024 * 1024;
@@ -83,21 +83,25 @@ export interface Receipt {
 // Pure rules
 // ---------------------------------------------------------------------------
 
-/** The total state: not approved when the gate did not pass, review when any criterion needs it, else met. */
+/** The total state: failed video review when the gate did not pass, review when any criterion needs it, else met. */
 export function totalState(criteria: DeliveryCriterion[], gate: Gate): TotalState {
-  if (!gate.passed) { return 'No aprobado por la puerta'; }
+  if (!gate.passed) { return 'No pasó la revisión del video'; }
   return criteria.length > 0 && criteria.every(c => c.state === 'Cumple') ? 'Cumple' : 'Revisar';
 }
 
 /**
- * A receipt is evidence for one commit: it is current only when the pull request's head is that commit. demo.json takes a
- * 7 to 40 character sha, so two shas match when one starts with the other (each at least 7 hex characters).
+ * A receipt belongs to one commit. It is current when the pull request's head is that commit, or when both commits hold
+ * the same tree (an empty commit on top, a reworded message). demo.json takes a 7 to 40 character sha, so two shas match
+ * when one starts with the other (each at least 7 hex characters). explain runs no git: whoever has the repository
+ * compares the trees (`git diff --quiet <commit.sha> <head>`) and passes `sameTree`. Left out, or anything but true, it
+ * does not count.
  */
-export function receiptIsCurrent(receipt: Pick<Receipt, 'commit'>, headSha: string): boolean {
+export function receiptIsCurrent(receipt: Pick<Receipt, 'commit'>, headSha: string, sameTree?: boolean): boolean {
   if (receipt.commit === null) { return false; }
   const a = receipt.commit.sha.trim().toLowerCase();
   const b = headSha.trim().toLowerCase();
-  return /^[0-9a-f]{7,40}$/.test(a) && /^[0-9a-f]{7,40}$/.test(b) && (a.startsWith(b) || b.startsWith(a));
+  if (!/^[0-9a-f]{7,40}$/.test(a) || !/^[0-9a-f]{7,40}$/.test(b)) { return false; }
+  return a.startsWith(b) || b.startsWith(a) || sameTree === true;
 }
 
 /** The most bytes a destination takes; Infinity for the ones without a limit. --max-mb can lower the budget, never raise an artifact above its 14 MB. */
@@ -137,10 +141,11 @@ const MARK_CLOSE = '<!-- /explain:release-demo -->';
 const BLOCK = /<!-- explain:release-demo v1 sha=[^\s>]* -->[\s\S]*?<!-- \/explain:release-demo -->/;
 
 const WORDS = {
-  es: { title: 'Video de evidencia (release demo)', pending: '(sin publicar)', state: 'estado', commit: 'commit', noCommit: 'sin commit: no sirve como evidencia de un PR', notShared: 'enlace sin compartir: falta que la persona lo comparta y confirme que lo pueden abrir (receipt --shared)', crit: 'Criterio', minute: 'Minuto', st: 'Estado', preview: 'Preview', recorded: 'Grabado', delivered: 'Entregado', gate: 'Puerta', gateOk: 'aprobado', gateNo: 'no aprobado', rounds: 'rondas', open: 'Hallazgos abiertos', none: 'ninguno', warnings: 'Avisos de la grabación', chapters: 'Capítulos', literal: 'Texto literal', from: 'a' },
-  en: { title: 'Evidence video (release demo)', pending: '(not published yet)', state: 'state', commit: 'commit', noCommit: 'no commit: not valid as evidence for a PR', notShared: 'link not shared yet: the person must share it and confirm the reviewers can open it (receipt --shared)', crit: 'Criterion', minute: 'Minute', st: 'State', preview: 'Preview', recorded: 'Recorded', delivered: 'Delivered', gate: 'Gate', gateOk: 'passed', gateNo: 'not approved', rounds: 'rounds', open: 'Open findings', none: 'none', warnings: 'Recording warnings', chapters: 'Chapters', literal: 'Literal text', from: 'to' },
+  es: { title: 'Video de la release demo', pending: '(sin publicar)', state: 'estado', commit: 'commit', noCommit: 'sin commit: no se puede ligar a un commit de un PR', notShared: 'enlace sin compartir: falta que la persona lo comparta y confirme que lo pueden abrir (receipt --shared)', crit: 'Criterio', minute: 'Minuto', st: 'Estado', preview: 'Preview', recorded: 'Grabado', delivered: 'Entregado', gate: 'Revisión del video', gateOk: 'pasó', gateNo: 'no pasó', rounds: 'rondas', open: 'Hallazgos abiertos', none: 'ninguno', warnings: 'Avisos de la grabación', chapters: 'Capítulos', literal: 'Texto literal', from: 'a' },
+  en: { title: 'Release demo video', pending: '(not published yet)', state: 'state', commit: 'commit', noCommit: 'no commit: it cannot be tied to a pull request commit', notShared: 'link not shared yet: the person must share it and confirm the reviewers can open it (receipt --shared)', crit: 'Criterion', minute: 'Minute', st: 'State', preview: 'Preview', recorded: 'Recorded', delivered: 'Delivered', gate: 'Video review', gateOk: 'passed', gateNo: 'did not pass', rounds: 'rounds', open: 'Open findings', none: 'none', warnings: 'Recording warnings', chapters: 'Chapters', literal: 'Literal text', from: 'to' },
 } as const;
-const stateWord = (s: string, lang: 'es' | 'en') => lang === 'es' ? s : s === 'Cumple' ? 'Meets' : s === 'Revisar' ? 'Review' : 'Not approved by the gate';
+/** The word a person reads for a state. The stored values are the Spanish ones, whatever the video's language. */
+export const stateWord = (s: string, lang: 'es' | 'en') => lang === 'es' ? s : s === 'Cumple' ? 'Meets' : s === 'Revisar' ? 'Review' : 'Did not pass the video review';
 /** Text that goes into delivery.md or the page: one line, no table pipe, and no HTML comment marker (it would break the PR block). */
 const neutral = (s: string) => s.replace(/<!--/g, '&lt;!--').replace(/-->/g, '--&gt;');
 const cell = (s: string) => neutral(s.replace(/\|/g, '/').replace(/\s+/g, ' ').trim());
@@ -457,7 +462,7 @@ export async function deliverDemo(dirArg: string, opts: DeliverOptions): Promise
   // A destination with a hard limit never gets a file over it: say so and point to Loom instead of printing its steps.
   if (to === 'artifact' && bytes > budget) { throw new DeliverError(`${warnings.pop() ?? overBudget(bytes, budget, '')}\nNothing was delivered (the oversize file stays at ${part}). Deliver it with: explain deliver ${shq(dir)} --to loom`); }
   renameSync(part, out);
-  if (state.commit === null) { warnings.push('demo.json has no commit: the receipt is not valid as evidence for a pull request'); }
+  if (state.commit === null) { warnings.push('demo.json has no commit: the receipt cannot be tied to a pull request commit'); }
 
   const gate = state.gate;
   const receipt: Receipt = {
@@ -515,7 +520,7 @@ export function receiptMismatches(receipt: Receipt, fresh: DeliveryState, videoF
   const out: string[] = [];
   const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const now = totalState(fresh.criteria, fresh.gate);
-  if (receipt.state !== now) { out.push(`state: the receipt says ${receipt.state}, the clips and the gate say ${now}`); }
+  if (receipt.state !== now) { out.push(`state: the receipt says ${stateWord(receipt.state, fresh.lang)}, the clips and the gate say ${stateWord(now, fresh.lang)}`); }
   if (receipt.gate.passed !== fresh.gate.passed || receipt.gate.rounds !== fresh.gate.rounds || !sameJson(receipt.gate.open, fresh.gate.open)) { out.push('gate: the receipt records another gate verdict than review/verdicts/'); }
   if ((receipt.commit?.sha ?? null) !== (fresh.commit?.sha ?? null) || (receipt.commit?.repo ?? null) !== (fresh.commit?.repo ?? null)) {
     out.push(`commit: the receipt says ${receipt.commit?.sha ?? 'none'}, demo.json says ${fresh.commit?.sha ?? 'none'}`);
@@ -592,7 +597,7 @@ const destination = (v: string | true | undefined, fallback?: Destination): Dest
 };
 
 /** explain deliver <dir> [--to artifact|loom|slack|local|other] [--max-mb N] [--out <mp4>]: prints the delivery folder; the next steps go to stderr. */
-export async function deliverCommand(positional: string[], flags: Record<string, string | true>): Promise<number> {
+export async function deliverCommand(positional: string[], flags: Record<string, string | true>, deps: Pick<DeliverOptions, 'inspect'> = {}): Promise<number> {
   try {
     const dirArg = positional[0];
     if (!dirArg) { throw new DeliverUsageError('deliver needs the explainer folder'); }
@@ -606,9 +611,9 @@ export async function deliverCommand(positional: string[], flags: Record<string,
     }
     const { resolveOut, resolveTarget } = await import('./index.ts');
     const mp4 = resolveOut(flags.out, resolveTarget(dir));
-    const r = await deliverDemo(dir, { to, maxMb, mp4, flags, ...(typeof flags.out === 'string' ? { out: flags.out } : {}) });
+    const r = await deliverDemo(dir, { to, maxMb, mp4, flags, ...deps, ...(typeof flags.out === 'string' ? { out: flags.out } : {}) });
     for (const w of r.receipt.warnings) { console.error(`explain: warning: ${w}`); }
-    console.error(`${r.receipt.video.compressor}: ${(r.receipt.video.bytes / MB).toFixed(1)} MB at ${r.receipt.video.height}p; state ${r.receipt.state}`);
+    console.error(`${r.receipt.video.compressor}: ${(r.receipt.video.bytes / MB).toFixed(1)} MB at ${r.receipt.video.height}p; state ${stateWord(r.receipt.state, r.receipt.lang)}`);
     for (const s of r.steps) { console.error(`- ${s}`); }
     console.log(r.dir);
     return 0;

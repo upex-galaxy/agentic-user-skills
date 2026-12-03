@@ -255,6 +255,17 @@ const MIN_FRAME_GAP = 1 / 30;
 const MOVE_PAUSE_MS = 120;
 const TYPE_PAUSE_MS = 35;
 const SETTLE_MS = 250;
+/** How long a recording waits, after the last step, for the app to answer what is still open. */
+const ANSWER_CAP_MS = 10_000;
+const ANSWER_QUIET_MS = 500;
+const INPUT_STEPS = new Set(['click', 'fill', 'type', 'press', 'select']);
+const PENDING_TEXT = { en: `no answer when the recording ended (waited ${ANSWER_CAP_MS / 1000} s)`, es: `sin respuesta al terminar la grabación (se esperó ${ANSWER_CAP_MS / 1000} s)` };
+
+/** Same host, or two names under the same last two labels (app.x.test and api.x.test). IP addresses must match whole. */
+function sameSite(a: string, b: string): boolean {
+  const site = (h: string) => /^[\d.]+$/.test(h) ? h : h.split('.').slice(-2).join('.');
+  return a === b || site(a) === site(b);
+}
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
@@ -295,6 +306,8 @@ export function publicUrl(url: string): string {
 // ---------------------------------------------------------------------------
 
 export interface RecordOptions {
+  /** The video language: the app errors the recorder words itself follow it. Default en. */
+  lang?: 'es' | 'en'
   /** The explainer folder; the clip lands in <dir>/footage/<clip>/. */
   dir: string
   clip: string
@@ -796,8 +809,33 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     });
     let inflight = 0;
     let lastNet = Date.now();
-    c.on('Network.requestWillBeSent', () => { inflight++; lastNet = Date.now(); });
-    const requestDone = () => { inflight = Math.max(0, inflight - 1); lastNet = Date.now(); };
+    // The requests whose answer the recording still waits for: fetch, XHR and page loads to the app's own site. Event
+    // streams, websockets, beacons, assets and third parties are left out, and so is a call that repeats after the first
+    // user input one made before it (a poll). Response headers settle a request: a stream stays open by design.
+    const owed = new Map<string, { what: string, caused: boolean }>();
+    const loadCalls = new Set<string>();
+    let acted = false;
+    let lastOwed = 0;
+    const settled = (p: CdpParams) => { if (owed.delete(p.requestId)) { lastOwed = Date.now(); } };
+    c.on('Network.requestWillBeSent', (p) => {
+      inflight++;
+      lastNet = Date.now();
+      settled(p);
+      const url = URL.parse(String(p.request?.url));
+      const app = URL.parse(startUrl);
+      if (!['Fetch', 'XHR', 'Document'].includes(p.type) || !url?.protocol.startsWith('http') || !app || !sameSite(url.hostname, app.hostname)) { return; }
+      const what = `${p.request.method} ${url.origin}${url.pathname}`;
+      if (!acted) { loadCalls.add(what); }
+      else if (loadCalls.has(what)) { return; }
+      owed.set(p.requestId, { what, caused: acted });
+      lastOwed = Date.now();
+    });
+    c.on('Network.responseReceived', settled);
+    const requestDone = (p: CdpParams) => {
+      inflight = Math.max(0, inflight - 1);
+      lastNet = Date.now();
+      settled(p);
+    };
     c.on('Network.loadingFinished', requestDone);
     c.on('Network.loadingFailed', requestDone);
 
@@ -807,6 +845,8 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     const attach = async (sessionId: string) => {
       try {
         await c.send('Network.enable', {}, 10_000, sessionId);
+        // Not awaited: a cross-site iframe's exceptions and console errors count too, and a worker may lack a domain.
+        for (const d of ['Runtime', 'Log']) { void c.send(`${d}.enable`, {}, 10_000, sessionId).catch(() => {}); }
         await c.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, 10_000, sessionId);
       }
       catch {}
@@ -899,6 +939,7 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
       const value = typed[i];
       let settle = true;
       const record = (extra: CdpParams) => push({ type: 'step', do: step.do, t, end: round(T(), 3), ...extra });
+      acted ||= INPUT_STEPS.has(step.do);
       switch (step.do) {
         case 'chapter':
           push({ type: 'chapter', t, id: step.id, label: step.label });
@@ -1032,6 +1073,12 @@ export async function recordClip(opts: RecordOptions): Promise<RecordResult> {
     await sleep(40);
     flushPending();
     const duration = round(Math.max(T(), lastT), 3);
+    // The video ends here, but the app may not have answered yet: an error that arrives now is still this recording's.
+    const answerBy = Date.now() + ANSWER_CAP_MS;
+    while (Date.now() < answerBy && (owed.size > 0 || Date.now() - lastOwed < ANSWER_QUIET_MS)) { await sleep(50); }
+    for (const r of owed.values()) {
+      if (r.caused) { fail('pending', `${PENDING_TEXT[opts.lang ?? 'en']}: ${r.what}`); }
+    }
     const clipJson = {
       version: 1,
       clip,
