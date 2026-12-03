@@ -34,6 +34,17 @@ describe('transition geometry', () => {
   });
 });
 
+describe('flip', () => {
+  const rects = { b: { x: 700, y: 400, w: 300, h: 170 }, d: { x: 700, y: 800, w: 300, h: 170 }, a: { x: 100, y: 400, w: 300, h: 170 } };
+  const side = (from: string, to: string, flip?: boolean) => routeTransitions(rects, [{ from, to, flip }])[0].mid;
+
+  test('an explicit flip picks the side even when the router prefers the other one', () => {
+    for (const [from, to] of [['a', 'b'], ['b', 'd']]) {
+      expect(side(from, to, true)).not.toEqual(side(from, to, false));
+    }
+  });
+});
+
 describe('state layout and active path', () => {
   test('layout defaults: row up to four states, ring up to six, grid beyond', () => {
     const area = { x: 0, y: 0, w: 1800, h: 900 };

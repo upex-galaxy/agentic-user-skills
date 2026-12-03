@@ -136,7 +136,7 @@ s.codeBlock({ title: 'login.ts', lines: ['const user = await find(email);', 'if 
 s.anatomy({ id: 'phone', aspect: 0.5, parts: [{ id: 'body', x: 0, y: 0, w: 1, h: 1, color: 'dim' }, { id: 'screen', shape: 'rect', x: 0.08, y: 0.1, w: 0.84, h: 0.7, color: 'accent2' }], labels: [{ part: 'screen', text: 'Touch screen' }] });
 ```
 
-**`stateMachine`**: `states` (text or `{ id, text, color }`), `transitions` (`[from, to, label]` or `{ from, to, label, color, flip }`), `layout` (`row`, `ring`, `grid`; the default picks the layout whose labels clear the states and each other), `positions` (`{ id: [fx, fy] }`), `gap`, `path` (ids to walk), `pathAt`, `pathStep` (1.4), `activeColor` (`warn`), `at`, `nodeStep` (0.25), `transitionStep` (0.5), `area`.
+**`stateMachine`**: `states` (text or `{ id, text, color }`), `transitions` (`[from, to, label]` or `{ from, to, label, color, flip }`; the router picks the side of each arc, and `flip: true | false` fixes it to the mirrored or the default side; self-loops ignore it), `layout` (`row`, `ring`, `grid`; the default picks the layout whose labels clear the states and each other), `positions` (`{ id: [fx, fy] }`), `gap`, `path` (ids to walk), `pathAt`, `pathStep` (1.4), `activeColor` (`warn`), `at`, `nodeStep` (0.25), `transitionStep` (0.5), `area`.
 ```js
 s.stateMachine({ states: ['Draft', 'Review', 'Published'], transitions: [['Draft', 'Review', 'submit'], ['Review', 'Published', 'approve']], path: ['Draft', 'Review', 'Published'] });
 ```
