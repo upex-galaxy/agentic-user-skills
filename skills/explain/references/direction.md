@@ -54,6 +54,7 @@ Rules for scenes that read well on first view. Each rule has a number to hit and
 - Numbers on screen come from the source, with the same units. Do not round a limit to a friendlier figure.
 - For a PR: name the PR number and the files or commit the scene is about in the footer.
 - **Illustrative content is marked as such.** A sample script, an invented number of cases or a made-up user that only shows the idea goes in only when the scene says so: end that scene's `sourceFooter` with `(ejemplo ilustrativo)` (`(illustrative example)` in English), for example `skills/blast-radius/SKILL.md (ejemplo ilustrativo)`. Never present it as a sourced fact.
+- **Output on screen says where it comes from.** `http` always shows its origin badge, and a `terminal` with output you wrote takes `illustrative: true`. `source` is only for text copied from that file, log or run ([pieces.md](pieces.md#origin-badge)). A diagram explains a change; it never proves it works.
 
 ## Layout recipes
 
@@ -63,7 +64,7 @@ Place with the layout helpers, not typed coordinates: a helper registers each re
 - **Diagram left, text right.** `s.row([{ id: 'diagram', w: 980, h: 600 }, { id: 'point', w: 620, h: 600 }], { gap: 100 })`; the diagram fills `area: s.reg.get('diagram')` (or a `stack` of nodes inside it); `s.kineticText({ rect: s.reg.get('point'), text: '...' })`.
 - **Before and after.** `s.splitScreen({ id: 'split', left: { label: 'Antes' }, right: { label: 'Después' } })` registers `split.left` and `split.right`; place each side's piece `in:` its half, or in a sub-rect of `s.reg.get('split.left')` when a verdict (a stamp, a chip) needs the bottom of the half.
 - **Ladder or steps.** Four to six ordered steps: `s.flow({ steps, layout: 'snake', cols: 3 })` (six steps in one row come out thin); levels of a scale: `s.stack(levels.map(...), { area, gap: 20 })` and one `s.node` per level, the important one in `accent` with a `pulse` (motion helpers take a flow step id such as `'pasos-2'`).
-- **A change with no screen (backend only).** One scene per question, no coordinates and no `raw`: what moved in the system with `archDiff` (`examples/pieces/archdiff.scene.js`), what changed in the data with `erd` (`examples/pieces/erd.scene.js`), how one request now travels with `sequence`.
+- **A change with no screen (backend only).** One scene per question, no coordinates and no `raw`: what moved in the system with `archDiff` (`examples/pieces/archdiff.scene.js`), what changed in the data with `erd` (`examples/pieces/erd.scene.js`), how one request now travels with `sequence`, and what a caller sends and gets back with `http` (`examples/pieces/http.scene.js`).
 
 ## Transitions
 
