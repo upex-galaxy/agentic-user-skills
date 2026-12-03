@@ -5,7 +5,7 @@ A release demo is evidence for a pull request. The person who approves watches i
 ## Rules
 
 - **A video never goes into a pull request as a file.** The PR carries a URL, nothing else.
-- **The video belongs to one commit.** `demo.json`'s `commit` is the SHA deployed on the preview, and the receipt carries it. When the PR's head moves past it, the link is old evidence.
+- **The video belongs to one commit.** `demo.json`'s `commit` is the SHA deployed on the preview, and the receipt carries it. The receipt is current while the PR's head is that commit or holds the same tree. Once the tree changes, the video shows an older version.
 - **Nothing is deleted automatically.** `prune` exists, but only a person decides to run it.
 - **An agent never approves on its own.** It shows the link to its person, waits for an explicit OK and only then approves or merges.
 
@@ -52,7 +52,7 @@ Recommend them in this order. The person may pick another way.
 
 ## What a PR flow does with it (for the flow's own skill)
 
-1. Put the block at the top of the PR body, as one of its main checks. Without `shared`, leave the URL out and ask the person to share first.
-2. When the PR's head does not start with `commit.sha` (or the other way round, at least 7 characters), replace the block with "Video of an earlier commit (<sha7>): record again before approving" and do not count it as evidence.
-3. Put the URL and the state on the first line of the "ready to approve" message.
-4. The reviewing agent shows the link to its person and approves only after their explicit OK.
+1. Put the block in the PR body. Without `shared`, leave the URL out and ask the person to share first.
+2. Check that the receipt is current. It is when the PR head matches `commit.sha` by prefix (either way round, at least 7 characters), or when both hold the same tree: `git diff --quiet <commit.sha> <head>` exits 0. A flow without the repository, or a diff that fails (unknown commit), has not shown the same tree. `receiptIsCurrent(receipt, headSha, sameTree)` in `cli/deliver.ts` applies this rule; explain runs no git itself.
+3. When the receipt is not current, replace the block with "Video of an earlier commit (<sha7>)" and record again if the reviewer needs a video of the new code.
+4. The video blocks nothing and approves nothing, and the agent never approves.

@@ -88,6 +88,18 @@ describe('rules', () => {
     expect(receiptIsCurrent(receipt({ commit: null }), SHA)).toBe(false);
   });
 
+  test('another sha is current only when the caller compared the trees and found them identical', () => {
+    const other = 'b'.repeat(40);
+    expect(receiptIsCurrent(receipt(), other, true)).toBe(true);
+    // Different trees, or nobody compared them: not current.
+    expect(receiptIsCurrent(receipt(), other, false)).toBe(false);
+    expect(receiptIsCurrent(receipt(), other, undefined)).toBe(false);
+    expect(receiptIsCurrent(receipt(), other, 'true' as unknown as boolean)).toBe(false);
+    // A same-tree answer never makes up for a missing commit or an unreadable head.
+    expect(receiptIsCurrent(receipt({ commit: null }), other, true)).toBe(false);
+    expect(receiptIsCurrent(receipt(), '', true)).toBe(false);
+  });
+
   test('shas match by prefix (7 to 40 characters, either side), but never under 7 or when different', () => {
     expect(receiptIsCurrent(receipt({ commit: { sha: 'abcdef1' } }), `abcdef1${'2'.repeat(33)}`)).toBe(true);
     expect(receiptIsCurrent(receipt(), 'aaaaaaa')).toBe(true);

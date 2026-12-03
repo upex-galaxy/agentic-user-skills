@@ -90,14 +90,18 @@ export function totalState(criteria: DeliveryCriterion[], gate: Gate): TotalStat
 }
 
 /**
- * A receipt is evidence for one commit: it is current only when the pull request's head is that commit. demo.json takes a
- * 7 to 40 character sha, so two shas match when one starts with the other (each at least 7 hex characters).
+ * A receipt belongs to one commit. It is current when the pull request's head is that commit, or when both commits hold
+ * the same tree (an empty commit on top, a reworded message). demo.json takes a 7 to 40 character sha, so two shas match
+ * when one starts with the other (each at least 7 hex characters). explain runs no git: whoever has the repository
+ * compares the trees (`git diff --quiet <commit.sha> <head>`) and passes `sameTree`. Left out, or anything but true, it
+ * does not count.
  */
-export function receiptIsCurrent(receipt: Pick<Receipt, 'commit'>, headSha: string): boolean {
+export function receiptIsCurrent(receipt: Pick<Receipt, 'commit'>, headSha: string, sameTree?: boolean): boolean {
   if (receipt.commit === null) { return false; }
   const a = receipt.commit.sha.trim().toLowerCase();
   const b = headSha.trim().toLowerCase();
-  return /^[0-9a-f]{7,40}$/.test(a) && /^[0-9a-f]{7,40}$/.test(b) && (a.startsWith(b) || b.startsWith(a));
+  if (!/^[0-9a-f]{7,40}$/.test(a) || !/^[0-9a-f]{7,40}$/.test(b)) { return false; }
+  return a.startsWith(b) || b.startsWith(a) || sameTree === true;
 }
 
 /** The most bytes a destination takes; Infinity for the ones without a limit. --max-mb can lower the budget, never raise an artifact above its 14 MB. */
