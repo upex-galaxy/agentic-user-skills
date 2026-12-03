@@ -186,10 +186,10 @@ bun "<skill-dir>/cli/index.ts" ~/.mkd/spec-release-readiness.json --artifact --t
 # stdout: /Users/<you>/.mkd/artifact-release-readiness.html
 ```
 
-Publish that path with the `Artifact` tool and `capabilities: {db: {}, comments: {}}`,
-confirm the watch says **auto-replies armed**, and on the wake-up read
-`ArtifactData` `get` (`collection: "results"`, `doc_id`: the spec's `session`).
-Full steps: `references/flows.md`, "Artifact mode".
+Publish that page with `capabilities: {db: {}, comments: {}}`, arm the watch, and
+read `results/<session>` on the wake-up or on the user's next message. The calls
+differ between the `Artifact` tools and the `claude-artifacts` MCP:
+`references/flows.md`, "Artifact mode".
 
 ---
 

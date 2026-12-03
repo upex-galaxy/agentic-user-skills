@@ -2,17 +2,41 @@
 
 Read the section for the flow `SKILL.md` picked. `<skill-dir>` is the skill's install directory (`<repo>/.claude/skills/mkd` or `~/.claude/skills/mkd`). Specs live at `~/.mkd/spec-<name>.json`; output lands under `~/.mkd/`.
 
-## Artifact mode (Claude Code with the `Artifact` tool)
+## Artifact mode (Claude Code with artifact tools)
 
-The user answers inside a claude.ai artifact. **Send to Agent** saves the Result JSON in the artifact's database and posts a comment addressed to Claude, which wakes this session. Nothing runs on localhost and nothing is copied.
+The user answers inside a claude.ai artifact. **Send to Agent** saves the Result JSON in the artifact's database and posts a comment addressed to Claude. Nothing runs on localhost and nothing is copied.
 
-1. **Render**: `bun "<skill-dir>/cli/index.ts" ~/.mkd/spec-<name>.json --artifact --title-prefix <session-name>`. The session name is the first line of `ListAgents` ("This session is ...") or the terminal title. The CLI validates the spec, writes `~/.mkd/artifact-<name>.html` (a page fragment: `<title>` first, no doctype/html/head/body), prints only that path on stdout, opens nothing, exits 0. stderr names the db document the answer will land in. Exit 2 = bad spec.
-2. **Publish** with the `Artifact` tool: `file_path` = the printed path, an `icon` (e.g. `checklist`), a one-line `description`, `capabilities: {db: {}, comments: {}}`. Give the user the link. Inside Orca, open it in a tab first: run `bun "<skill-dir>/cli/index.ts" open-artifact <artifact url>` from the user's checkout (it creates a tab bound to the worktree and checks that it loaded, never the system browser). stdout `opened`: say the deck is in the Orca tab next to the terminal. `skipped` or no Orca: give the link.
-3. **Confirm the watch**: `ArtifactComments` with `action: "watch"` and no `url` lists this session's watches. The artifact's row must say **auto-replies armed**; otherwise call `watch` with its `url`. Only an armed watch lets Send wake this session. Then end the turn or keep working; poll nothing. Tell the user once: if this session does not answer after **Send**, any message (for example `listo`) makes it read the answers.
-4. **Read the answers** on wake-up, and as your first action on every user message while the deck is *pending* (published, answer not yet read): `ArtifactData` `get`, `collection: "results"`, `doc_id` = the spec's `session` (stderr printed the exact id; characters a db path rejects become `-`). The `result` field is the Result JSON string: parse it and treat it as the execution contract. No document yet: answer the user normally and stay pending. Then `ArtifactComments` `reply` with what you will do, and `resolve`.
-5. **Fix the deck**: edit the spec, re-run the same command, publish the same `file_path` again (or pass the artifact `url` from another conversation). The URL stays and saved answers persist (browser storage belongs to the artifact).
+Claude Code offers the artifact tools in one of two sets. Use the one in your tool list (in Code Mode, `searchTools` finds the MCP set):
 
-**Why the wake can fail.** In auto mode the classifier can decline the unattended auto-reply (the watch row then reads `auto mode did not approve ...`). The db write happens before the notice, so answers are never lost and step 4 recovers them.
+| Step | `Artifact` tools | `claude-artifacts` MCP (`mcp__claude-artifacts__*`) |
+| --- | --- | --- |
+| Publish | `Artifact`: `file_path`, `icon`, `capabilities: {db: {}, comments: {}}` | `publish_files`, then `declare_capabilities` (below) |
+| Watch | `ArtifactComments` `watch` | `watch {slug}` |
+| Read answers | `ArtifactData` `get`: `url`, `collection: "results"`, `doc_id: "<session>"` | `db_get {slug, path: "results/<session>"}` |
+| Close the thread | `ArtifactComments` `reply`, `resolve` | `read_comments {slug}`, `reply_comment {slug, thread, text}`, `resolve_comment {slug, thread}` |
+| Can **Send** wake the session? | when the watch row says **auto-replies armed** | only a cloud session; a local one answers `not_armed` |
+
+Each set rejects the other set's arguments: `db_get` takes one `path`, not `collection` and `doc_id`. If your tools' schemas differ from this table, the schemas win.
+
+1. **Render**: `bun "<skill-dir>/cli/index.ts" ~/.mkd/spec-<name>.json --artifact --title-prefix <session-name>`. The session name is the first line of `ListAgents` ("This session is ...") or the terminal title. The CLI validates the spec, writes `~/.mkd/artifact-<name>.html` (a page fragment: `<title>` first, no doctype/html/head/body; both tool sets wrap it), prints only that path on stdout, opens nothing, exits 0. stderr names the db document the answer will land in. Exit 2 = bad spec.
+2. **Publish**.
+   - `Artifact` tools: `file_path` = the printed path, an `icon` (e.g. `checklist`), a one-line `description`, `capabilities: {db: {}, comments: {}}`.
+   - `claude-artifacts`: `publish_files` attaches only files the session may read, so copy the page from `~/.mkd/` into your scratchpad directory (outside the repo). Call `guide` first if this session has not. Then `publish_files {files: [{path: "<absolute path of the copy>", as: "index.html"}], title: "<session-name> · <spec title>", icon: "checklist"}`. It has no `capabilities` argument: `read_declaration {slug}`, then `declare_capabilities {slug, base_version: <the version it returned>, capabilities: {db: {}, comments: {}}}`. Without that step **Send** cannot save.
+
+   Give the user the link. Inside Orca, open it in a tab first: run `bun "<skill-dir>/cli/index.ts" open-artifact <artifact url>` from the user's checkout (it creates a tab bound to the worktree and checks that it loaded, never the system browser). stdout `opened`: say the deck is in the Orca tab next to the terminal. `skipped` or no Orca: give the link.
+3. **Arm the watch, and know whether it armed.**
+   - `Artifact` tools: `ArtifactComments` with `action: "watch"` and no `url` lists this session's watches. The artifact's row must say **auto-replies armed**; otherwise call `watch` with its `url`.
+   - `claude-artifacts`: `watch {slug}` once. `wake.state: "armed"` means **Send** wakes you. `not_armed` (for example `reason: no_address`, which may arrive as a tool error) is final for this session: keep the artifact and use the fallback.
+
+   Then end the turn or keep working; poll nothing. Tell the user what **Send** will do here, in their language:
+   - Armed: "Press **Send to Agent**. If I do not answer within a minute, send me any message (for example `listo`)."
+   - Not armed: "Press **Send to Agent**, then write me `listo` here. Your answers are saved, but **Send** cannot wake this session."
+4. **Read the answers** on wake-up, and as your first action on every user message while the deck is *pending* (published, answer not yet read), with the read call in the table. The document id is the spec's `session` (stderr printed the exact id; characters a db path rejects become `-`). The `result` field is the Result JSON string: parse it and treat it as the execution contract. No document yet: answer the user normally and stay pending. Then reply on the comment thread with what you will do, and resolve it; if no thread is listed, say it in the chat.
+5. **Fix the deck**: edit the spec, re-run the same command, publish again to the same artifact. The URL stays and saved answers persist (browser storage belongs to the artifact).
+   - `Artifact` tools: the same `file_path` (or pass the artifact `url` from another conversation).
+   - `claude-artifacts`: copy the new page over your scratchpad copy, call `list_files {slug}`, then `publish_files` with `slug` and `base_version`, and check `read_declaration` still lists `db` and `comments`.
+
+**Why the wake can fail.** A local session on the `claude-artifacts` set cannot be woken. With the `Artifact` tools, a print session holds no watch, and in auto mode the classifier can decline the unattended auto-reply (the watch row then reads `auto mode did not approve ...`). The db write happens before the notice, so step 4 recovers the answers in every case.
 
 View-only viewers see "Sending is not available in this view": they press **Copy JSON** and paste it into the chat. If the answers saved but the notice failed ("Saved, but Claude was not notified"), the user tells you in the chat and you read the db document as in step 4. Image paste is off in artifact mode.
 

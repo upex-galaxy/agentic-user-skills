@@ -12,10 +12,11 @@ install step, no compiled binary, nothing added to PATH**.
   `orca status --json` reports a reachable runtime) the default flow opens the
   deck in a worktree-bound Orca tab and blocks until submit. Nothing to
   configure; `--copy` opts out. See `SKILL.md`, "Pick the flow", and `references/flows.md`.
-- **Claude Code with the `Artifact` tool** is optional too. `--artifact` renders
-  a page the agent publishes as a claude.ai artifact; the answers come back
-  through the artifact's database and a comment that wakes the session. See
-  `SKILL.md`, "Which flow to use: by harness".
+- **Claude Code artifact tools** (the `Artifact` tools or the `claude-artifacts`
+  MCP) are optional too. `--artifact` renders a page the agent publishes as a
+  claude.ai artifact; the answers come back through the artifact's database, and
+  in sessions that can be woken a comment wakes them. See `SKILL.md`, "Pick the
+  flow".
 
 ## How the AI runs it
 

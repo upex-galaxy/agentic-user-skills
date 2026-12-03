@@ -20,10 +20,12 @@ Three modes:
 - **artifact (`--artifact`, Claude Code only, never automatic):** render a
   claude.ai Artifact page fragment to `~/.mkd/artifact-<name>.html` (`<title>`
   first, no doctype/html/head/body/meta), print its path on stdout, open
-  nothing, exit 0. The agent publishes it with its `Artifact` tool and
-  `capabilities: {db: {}, comments: {}}`; the page's **Send to Agent** writes
+  nothing, exit 0. The agent publishes it with its `Artifact` tool or the
+  `claude-artifacts` MCP, with `capabilities: {db: {}, comments: {}}`
+  (`references/flows.md`); the page's **Send to Agent** writes
   the Result to the artifact db (`results/<session>`, field `result`) and posts
-  a `comments.sendToClaude` notice that wakes the watching session. Image paste
+  a `comments.sendToClaude` notice that wakes a watching session, where the
+  harness can wake one. Image paste
   is off; Copy JSON stays as the fallback.
 
 Inside Orca (`ORCA_TERMINAL_HANDLE` set, or `orca status --json` reports a
