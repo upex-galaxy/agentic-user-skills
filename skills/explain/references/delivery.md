@@ -42,7 +42,18 @@ Recommend them in this order. The person may pick another way.
 | `video` | `{ file, bytes, sha256, seconds, height, compressor }` of the delivered MP4 (`compressor`: `ffmpeg` or `webcodecs`) |
 | `criteria` | `[{ id, text, state, minute, t }]`, the literal text and the proof minute |
 | `state` | "Cumple" only when every criterion meets; else "Revisar"; "No pasó la revisión del video" when the verifier gate did not pass. These values are Spanish in every language; the page and the PR block show them in `lang` |
+| `stateCode` | the machine code of `state` (table below) |
 | `gate`, `warnings` | the gate verdict and its open minors; the recording warnings |
+
+A program reads `stateCode`, never the words. The codes are stable:
+
+| `stateCode` | `state` (stored) | Shown with `lang: en` |
+|---|---|---|
+| `meets` | `Cumple` | Meets |
+| `needs-review` | `Revisar` | Review |
+| `video-review-failed` | `No pasó la revisión del video` | Did not pass the video review |
+
+`receipt` refuses a receipt whose `stateCode` does not match its `state`. A receipt written before the field existed has no `stateCode`: it is still version 1, `receipt` accepts it as before and does not add the field. A flow that finds none runs `deliver` again, or maps `state` with this table. `criteria[].state` has no code.
 
 `<dir>/delivery.md` holds the same for a PR body, between `<!-- explain:release-demo v1 sha=<sha> -->` and `<!-- /explain:release-demo -->`. A PR flow replaces the whole block, never appends.
 

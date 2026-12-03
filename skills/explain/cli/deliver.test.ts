@@ -7,7 +7,7 @@ import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
 import { CdpClient } from './cdp.ts';
 import { findChrome, isHeadlessShell, launchChrome } from './chrome.ts';
-import { applyReceipt, ARTIFACT_MAX_BYTES, bitrateFor, budgetBytes, chooseRendition, deliverCommand, deliverDemo, deliveryBlock, deliveryPage, mp4Problems, nextSteps, parseReceipt, provenance, receiptCommand, receiptIsCurrent, replaceBlock, shq, toDeliveryState, totalState } from './deliver.ts';
+import { applyReceipt, ARTIFACT_MAX_BYTES, bitrateFor, budgetBytes, chooseRendition, deliverCommand, deliverDemo, deliveryBlock, deliveryPage, mp4Problems, nextSteps, parseReceipt, provenance, receiptCommand, receiptIsCurrent, replaceBlock, shq, STATE_CODES, stateWord, toDeliveryState, totalState } from './deliver.ts';
 
 const temps: string[] = [];
 const temp = () => {
@@ -339,6 +339,32 @@ describe('receipt', () => {
     expect(bad({ criteria: null })).toContain('malformed');
   });
 
+  test('stateCode: one stable code per state, and a receipt whose code does not match its state is refused', async () => {
+    expect(STATE_CODES).toEqual({ 'Cumple': 'meets', 'Revisar': 'needs-review', 'No pasó la revisión del video': 'video-review-failed' });
+    // The reference table carries every code beside its stored and its English word.
+    const doc = readFileSync(join(import.meta.dir, '..', 'references', 'delivery.md'), 'utf8');
+    for (const [state, code] of Object.entries(STATE_CODES)) { expect(doc).toContain(`| \`${code}\` | \`${state}\` | ${stateWord(state, 'en')} |`); }
+    for (const [s, code] of Object.entries(STATE_CODES)) { expect(parseReceipt(JSON.stringify(receipt({ state: s as Receipt['state'], stateCode: code }))).stateCode).toBe(code); }
+    const bad = (o: Record<string, unknown>) => thrown(() => parseReceipt(JSON.stringify({ ...receipt(), ...o })));
+    for (const stateCode of ['needs-review', 'video-review-failed', 'Meets', '', null]) { expect(bad({ state: 'Cumple', stateCode })).toContain('stateCode'); }
+    expect(bad({ state: 'Meets', stateCode: 'meets' })).toContain('stateCode');
+    const { dir, mp4, inspect } = await delivered({ stateCode: 'needs-review' });
+    const message = await refused(applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', mp4, inspect }));
+    expect(message).toContain('stateCode');
+    expect((JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8')) as Receipt).url).toBeNull();
+  });
+
+  test('stateCode: receipt keeps a matching code, and takes an older receipt without one as before, adding nothing', async () => {
+    for (const over of [{ stateCode: 'meets' as const }, {}]) {
+      const { dir, mp4, inspect } = await delivered(over);
+      await applyReceipt(dir, { to: 'loom', url: 'https://loom.com/share/1', mp4, inspect });
+      const json = JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8')) as Receipt;
+      expect(json.url).toBe('https://loom.com/share/1');
+      expect(json.stateCode).toBe(over.stateCode);
+      expect('stateCode' in json).toBe('stateCode' in over);
+    }
+  });
+
   test('applyReceipt fills url, destination, shared, visibility and the time, and rewrites delivery.md without piling up', async () => {
     const { dir, mp4, inspect } = await delivered();
     const r = await applyReceipt(dir, { to: 'artifact', url: 'https://claude.ai/artifact/x', shared: true, now: NOW, mp4, inspect });
@@ -578,6 +604,7 @@ describe('deliver with ffmpeg', () => {
     expect(r.receipt.review).toEqual({ manifestSha256: createHash('sha256').update(readFileSync(join(dir, 'review', 'review.json'))).digest('hex'), mp4Sha256: r.receipt.source.sha256 });
     expect(r.steps.join('\n')).toContain(`--out ${shq(mp4)}`);
     expect(r.dir).toBe(join(dir, 'delivery'));
+    expect(r.receipt.stateCode).toBe('meets');
     for (const f of ['video.mp4', 'index.html']) { expect(existsSync(join(dir, 'delivery', f))).toBe(true); }
     const json = JSON.parse(readFileSync(join(dir, 'delivery.json'), 'utf8')) as Receipt;
     expect(json).toMatchObject({ kind: 'explain-release-demo', version: 1, url: null, destination: 'local', shared: false, deliveredAt: null, state: 'Cumple' });

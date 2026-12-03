@@ -18,6 +18,9 @@ export const DESTINATIONS = ['artifact', 'loom', 'slack', 'local', 'other'] as c
 export type Destination = typeof DESTINATIONS[number];
 export type CriterionState = 'Cumple' | 'Revisar';
 export type TotalState = CriterionState | 'No pasó la revisión del video';
+/** The machine code of each total state (the receipt's stateCode). Stable: a code is never renamed, whatever the words say. */
+export const STATE_CODES = { 'Cumple': 'meets', 'Revisar': 'needs-review', 'No pasó la revisión del video': 'video-review-failed' } as const satisfies Record<TotalState, string>;
+export type StateCode = typeof STATE_CODES[TotalState];
 
 /** Largest file a claude.ai Artifact page carries, with a margin under the 15 MB limit. */
 export const ARTIFACT_MAX_BYTES = 14 * 1024 * 1024;
@@ -75,6 +78,8 @@ export interface Receipt {
   review: { manifestSha256: string, mp4Sha256: string | null }
   criteria: DeliveryCriterion[]
   state: TotalState
+  /** STATE_CODES[state]. Absent in a receipt written before the field existed. */
+  stateCode?: StateCode
   gate: Gate
   warnings: string[]
 }
@@ -194,6 +199,9 @@ export function parseReceipt(text: string): Receipt {
   if (!DESTINATIONS.includes(r.destination as Destination)) { throw new DeliverError('delivery.json has an unknown destination'); }
   if (typeof r.shared !== 'boolean' || !Array.isArray(r.criteria) || typeof r.video !== 'object' || r.video === null || typeof r.source !== 'object' || r.source === null || typeof r.review !== 'object' || r.review === null || (r.url !== null && typeof r.url !== 'string')) {
     throw new DeliverError('delivery.json is malformed (url, shared, criteria, video, source or review: a receipt from an older build has no source hash); run deliver again');
+  }
+  if (r.stateCode !== undefined && r.stateCode !== STATE_CODES[r.state as TotalState]) {
+    throw new DeliverError(`delivery.json says stateCode ${JSON.stringify(r.stateCode)}, which does not match its state ${JSON.stringify(r.state)}; run deliver again`);
   }
   return r as Receipt;
 }
@@ -465,6 +473,7 @@ export async function deliverDemo(dirArg: string, opts: DeliverOptions): Promise
   if (state.commit === null) { warnings.push('demo.json has no commit: the receipt cannot be tied to a pull request commit'); }
 
   const gate = state.gate;
+  const total = totalState(state.criteria, gate);
   const receipt: Receipt = {
     kind: 'explain-release-demo',
     version: 1,
@@ -481,7 +490,8 @@ export async function deliverDemo(dirArg: string, opts: DeliverOptions): Promise
     video: { file: 'delivery/video.mp4', bytes, sha256: createHash('sha256').update(readFileSync(out)).digest('hex'), seconds, height, compressor },
     ...provenance(dir, opts.mp4),
     criteria: state.criteria,
-    state: totalState(state.criteria, gate),
+    state: total,
+    stateCode: STATE_CODES[total],
     gate,
     warnings,
   };
