@@ -467,6 +467,11 @@ export interface Coverage { errors: string[], warnings: string[] }
 
 const clock = (t: number) => `${(Math.round(t * 10) / 10).toFixed(1)} s`;
 
+const WORDS = {
+  es: { criterion: 'Criterio', meets: 'Cumple', review: 'Revisar', saved: 'Parte de un estado guardado', savedCol: 'Estado guardado', summary: 'Resumen', id: 'ID', label: 'Título', criterionCol: 'Criterio', state: 'Estado' },
+  en: { criterion: 'Criterion', meets: 'Meets', review: 'Review', saved: 'Starts from saved state', savedCol: 'Saved state', summary: 'Summary', id: 'ID', label: 'Title', criterionCol: 'Criterion', state: 'State' },
+} as const;
+
 /**
  * Every criterion needs footage with a chapter event and at least one proof event (and a backstage event when the
  * criterion declares a backstage). An exception, a console error or an HTTP 5xx in a clip is an error (unless
@@ -498,7 +503,7 @@ export function checkCoverage(demo: Demo, clips: Record<string, ClipMeta | undef
       const line = `${c.id}: ${e.kind ?? 'error'} error${e.status === undefined ? '' : ` (HTTP ${e.status})`} at ${clock(e.t)}: ${(e.text ?? '').slice(0, 140)}`;
       if (!isBlockingError(e)) { warnings.push(line); }
       else if (opts.allowAppErrors) { warnings.push(`${line} [allowed: the verdict says review]`); }
-      else { errors.push(`${line}; the app failed while it was recorded. Fix it and record again, or pass --allow-app-errors to show "Revisar" instead of "Cumple"`); }
+      else { errors.push(`${line}; the app failed while it was recorded. Fix it and record again, or pass --allow-app-errors to show "${WORDS[demo.lang].review}" instead of "${WORDS[demo.lang].meets}"`); }
     }
   }
   return { errors, warnings };
@@ -507,11 +512,6 @@ export function checkCoverage(demo: Demo, clips: Record<string, ClipMeta | undef
 // ---------------------------------------------------------------------------
 // Scene generation
 // ---------------------------------------------------------------------------
-
-const WORDS = {
-  es: { criterion: 'Criterio', meets: 'Cumple', review: 'Revisar', saved: 'Parte de un estado guardado', savedCol: 'Estado guardado', summary: 'Resumen', id: 'ID', label: 'Título', criterionCol: 'Criterio', state: 'Estado' },
-  en: { criterion: 'Criterion', meets: 'Meets', review: 'Review', saved: 'Starts from saved state', savedCol: 'Saved state', summary: 'Summary', id: 'ID', label: 'Title', criterionCol: 'Criterion', state: 'State' },
-} as const;
 
 const TAIL = 1.5;
 /** Scene time the footage starts at: the incoming transition (0.5 s) is over before the first click. */

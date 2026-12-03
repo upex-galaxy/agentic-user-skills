@@ -520,7 +520,7 @@ export function receiptMismatches(receipt: Receipt, fresh: DeliveryState, videoF
   const out: string[] = [];
   const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const now = totalState(fresh.criteria, fresh.gate);
-  if (receipt.state !== now) { out.push(`state: the receipt says ${receipt.state}, the clips and the gate say ${now}`); }
+  if (receipt.state !== now) { out.push(`state: the receipt says ${stateWord(receipt.state, fresh.lang)}, the clips and the gate say ${stateWord(now, fresh.lang)}`); }
   if (receipt.gate.passed !== fresh.gate.passed || receipt.gate.rounds !== fresh.gate.rounds || !sameJson(receipt.gate.open, fresh.gate.open)) { out.push('gate: the receipt records another gate verdict than review/verdicts/'); }
   if ((receipt.commit?.sha ?? null) !== (fresh.commit?.sha ?? null) || (receipt.commit?.repo ?? null) !== (fresh.commit?.repo ?? null)) {
     out.push(`commit: the receipt says ${receipt.commit?.sha ?? 'none'}, demo.json says ${fresh.commit?.sha ?? 'none'}`);
@@ -597,7 +597,7 @@ const destination = (v: string | true | undefined, fallback?: Destination): Dest
 };
 
 /** explain deliver <dir> [--to artifact|loom|slack|local|other] [--max-mb N] [--out <mp4>]: prints the delivery folder; the next steps go to stderr. */
-export async function deliverCommand(positional: string[], flags: Record<string, string | true>): Promise<number> {
+export async function deliverCommand(positional: string[], flags: Record<string, string | true>, deps: Pick<DeliverOptions, 'inspect'> = {}): Promise<number> {
   try {
     const dirArg = positional[0];
     if (!dirArg) { throw new DeliverUsageError('deliver needs the explainer folder'); }
@@ -611,9 +611,9 @@ export async function deliverCommand(positional: string[], flags: Record<string,
     }
     const { resolveOut, resolveTarget } = await import('./index.ts');
     const mp4 = resolveOut(flags.out, resolveTarget(dir));
-    const r = await deliverDemo(dir, { to, maxMb, mp4, flags, ...(typeof flags.out === 'string' ? { out: flags.out } : {}) });
+    const r = await deliverDemo(dir, { to, maxMb, mp4, flags, ...deps, ...(typeof flags.out === 'string' ? { out: flags.out } : {}) });
     for (const w of r.receipt.warnings) { console.error(`explain: warning: ${w}`); }
-    console.error(`${r.receipt.video.compressor}: ${(r.receipt.video.bytes / MB).toFixed(1)} MB at ${r.receipt.video.height}p; state ${r.receipt.state}`);
+    console.error(`${r.receipt.video.compressor}: ${(r.receipt.video.bytes / MB).toFixed(1)} MB at ${r.receipt.video.height}p; state ${stateWord(r.receipt.state, r.receipt.lang)}`);
     for (const s of r.steps) { console.error(`- ${s}`); }
     console.log(r.dir);
     return 0;

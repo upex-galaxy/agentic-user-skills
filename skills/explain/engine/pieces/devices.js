@@ -8,6 +8,7 @@ import { around, box, contain, cross, dot, drawT, fillRect, fitPx, line, piece, 
 // s.prPage({ id, rect | in, title, number, from, to, author, stats, labels, checks, reviewers, button, openAt, mergeAt })
 // s.cursor({ path: [[t, x, y]], clicks: [t], until })
 import { clamp, ease, lerp, prog } from '../math.js';
+import { detectLang } from './titles.js';
 
 /** Base text size of a device UI: a share of the label size, never below the preset floor. */
 const uiPx = (s, k = 0.6) => Math.max(size(s, 'min'), size(s, 'label', k));
@@ -17,7 +18,11 @@ const LABELS = {
   es: { draft: 'Borrador', open: 'Abierto', merged: 'Fusionado', merge: 'Fusionar pull request', blocked: 'Esperando checks y revisión', reviewers: 'Revisores', checks: 'Checks', changes: 'Cambios', wants: 'quiere fusionar' },
   en: { draft: 'Draft', open: 'Open', merged: 'Merged', merge: 'Merge pull request', blocked: 'Waiting for checks and review', reviewers: 'Reviewers', checks: 'Checks', changes: 'Changes', wants: 'wants to merge' },
 };
-const labelsOf = (s, o) => ({ ...(s.lang === 'en' ? LABELS.en : LABELS.es), ...o.labels });
+// The video's `lang`; without it, the language the title and the texts already in the scene read as.
+const labelsOf = (s, o) => {
+  const lang = s.lang ?? detectLang([s.title, o.title, o.button, ...s.items.flatMap(it => it.texts?.() ?? [])]);
+  return { ...LABELS[lang === 'es' ? 'es' : 'en'], ...o.labels };
+};
 
 // ---- browser ------------------------------------------------------------------------------------------------------
 

@@ -159,6 +159,18 @@ describe('prPage', () => {
   });
 });
 
+describe('prPage language without lang on the video', () => {
+  test('an English request gets English labels, a Spanish one Spanish labels', () => {
+    const shown = (pr: Record<string, unknown>) => {
+      const stub = makeStubCtx(0.55);
+      const engine = createEngine({ canvas: stub.canvas, style: hologram, pieces: { ...basePieces, ...pieces }, spec: { scenes: [{ name: 't', dur: 14, build: (s: any) => { s.prPage({ id: 'pr', rect: { x: 100, y: 244, w: 1500, h: 600 }, number: 7, from: 'feat/x', to: 'main', ...pr }); } }] } });
+      return textsOf(engine, 1, 'pr');
+    };
+    expect(shown({ title: 'Add a coupon to the cart' })).toContain('Open');
+    expect(shown({ title: 'Agregar un cupón al carrito' })).toContain('Abierto');
+  });
+});
+
 describe('appScreen', () => {
   for (const [name, style] of PRESETS) {
     test(`numeric total counts up, the feature row and badge appear (${name})`, () => {

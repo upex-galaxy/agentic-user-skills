@@ -392,6 +392,10 @@ describe('receipt', () => {
     expect(await mismatch(() => {}, rerecorded)).toContain('criteria:');
     const nowReview = async () => state({ criteria: state().criteria.map(c => ({ ...c, state: 'Revisar' as const })) });
     expect(await mismatch(() => {}, nowReview)).toContain('state: the receipt says Cumple, the clips and the gate say Revisar');
+    // In an English delivery the message names the states in English.
+    const english = await mismatch(() => {}, async () => state({ lang: 'en', gate: { passed: false, rounds: 2, open: [] } }), { lang: 'en' });
+    expect(english).toContain('state: the receipt says Meets, the clips and the gate say Did not pass the video review');
+    expect(english).not.toMatch(/Cumple|Revisar|No pasó/);
     // The folder is not deliverable any more (a stale clip, a gate older than the video...).
     expect(await mismatch(() => {}, async () => state({ ok: false, problems: ['ac1: the clip is stale; run: explain record <dir> --clip ac1'] }))).toContain('not deliverable any more');
     // The exported MP4 is older than a clip.
@@ -601,6 +605,19 @@ describe('deliver with ffmpeg', () => {
     expect(warnings).toContain('no commit');
     expect(warnings).not.toContain('evidence');
     expect(deliveryPage(r.receipt)).not.toContain('rounds');
+  }, ciLimit(60_000, 3));
+
+  maybeFfmpeg('deliver prints the state in the video language', async () => {
+    const { dir, mp4 } = await folder(true);
+    const said: string[] = [];
+    const err = spyOn(console, 'error').mockImplementation((m: unknown) => { said.push(String(m)); });
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await deliverCommand([dir], { to: 'local', out: mp4 }, { inspect: async () => state({ lang: 'en' }) })).toBe(0);
+    }
+    finally { err.mockRestore(); log.mockRestore(); }
+    expect(said.join('\n')).toContain('state Meets');
+    expect(said.join('\n')).not.toMatch(/Cumple/);
   }, ciLimit(60_000, 3));
 
   maybeFfmpeg('the artifact budget is enforced: a video that fits neither at 1080p nor at 720p is refused, recommending Loom, with no receipt and no artifact steps', async () => {

@@ -192,6 +192,10 @@ describe('checkCoverage', () => {
     expect(strict.errors[1]).toContain('ac2: console error at 5.0 s: boom');
     expect(strict.errors[2]).toContain('ac2: exception error at 6.0 s: Uncaught TypeError');
     expect(strict.errors[0]).toContain('--allow-app-errors');
+    // The verdict words the message names are the ones the video of this demo shows.
+    expect(strict.errors[0]).toContain('show "Revisar" instead of "Cumple"');
+    const english = checkCoverage({ ...demo, lang: 'en' }, clips).errors.find(e => e.includes('--allow-app-errors'))!;
+    expect(english).toContain('show "Review" instead of "Meets"');
     expect(strict.warnings).toEqual(['ac2: http error (HTTP 404) at 7.0 s: GET /missing']);
     const allowed = checkCoverage(demo, clips, { allowAppErrors: true });
     expect(allowed.errors).toEqual([]);
