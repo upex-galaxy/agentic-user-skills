@@ -10,18 +10,22 @@ import { crossingCount, drawPath, placeRouteLabels, routeLinks } from './route.j
 
 const CARDS = { '1:1': ['one', 'one'], '1:N': ['one', 'many'], 'N:1': ['many', 'one'], 'N:M': ['many', 'many'] };
 const KEYS = { pk: 'PK', fk: 'FK' };
+// The layout tries every split of the entities into columns, which grows exponentially, and a bigger model is unreadable.
+const MAX_ENTITIES = 8;
 
 function normalizeEntities(list) {
   if (!list?.length) { throw new Error('erd needs entities'); }
+  if (list.length > MAX_ENTITIES) { throw new Error(`erd: ${list.length} entities, a diagram takes ${MAX_ENTITIES} at most; split the diagram into two scenes`); }
   const seen = new Set();
   return list.map((e, i) => {
     if (!e?.id) { throw new Error(`erd entity ${i} needs an id`); }
+    if (e.id === '__proto__') { throw new Error(`erd entity ${i}: "__proto__" is a reserved word in JavaScript, use another id`); }
     if (seen.has(e.id)) { throw new Error(`erd: entity "${e.id}" is listed twice`); }
     seen.add(e.id);
     const fields = (e.fields ?? []).map((raw) => {
       const f = typeof raw === 'string' ? { name: raw } : raw;
       if (!f.name) { throw new Error(`erd entity "${e.id}": every field needs a name`); }
-      if (f.key && !KEYS[f.key]) { throw new Error(`erd field "${e.id}.${f.name}": unknown key "${f.key}" (use pk or fk)`); }
+      if (f.key && !Object.hasOwn(KEYS, f.key)) { throw new Error(`erd field "${e.id}.${f.name}": unknown key "${f.key}" (use pk or fk)`); }
       return { ...f, type: f.type ?? '', status: statusOf(f.status, `erd field "${e.id}.${f.name}"`) };
     });
     return { ...e, name: e.name ?? e.id, fields, status: statusOf(e.status, `erd entity "${e.id}"`) };
@@ -35,7 +39,7 @@ function normalizeRelations(list, ids) {
       if (!ids.has(end)) { throw new Error(`erd relation ${i}: unknown entity "${end}"`); }
     }
     const cardinality = r.cardinality ?? '1:N';
-    if (!CARDS[cardinality]) { throw new Error(`erd relation ${i}: unknown cardinality "${cardinality}" (use ${Object.keys(CARDS).join(', ')})`); }
+    if (!Object.hasOwn(CARDS, cardinality)) { throw new Error(`erd relation ${i}: unknown cardinality "${cardinality}" (use ${Object.keys(CARDS).join(', ')})`); }
     return { ...r, cardinality, status: statusOf(r.status, `erd relation ${i}`) };
   });
 }
@@ -456,8 +460,8 @@ export const erd = (s, o) => {
   (o.highlights ?? []).forEach((h, i) => {
     let target;
     if (typeof h.target === 'number') { target = L.routes[h.target] ? { path: L.routes[h.target].pts } : null; }
-    else if (fields[h.target]) { target = { row: fields[h.target] }; }
-    else if (L.rects[h.target]) { target = { box: L.rects[h.target] }; }
+    else if (Object.hasOwn(fields, h.target)) { target = { row: fields[h.target] }; }
+    else if (Object.hasOwn(L.rects, h.target)) { target = { box: L.rects[h.target] }; }
     if (!target) { throw new Error(`erd highlight ${i}: unknown target "${h.target}" (an entity id, entity.field or a relation index)`); }
     s.add(highlightItem(s, { id: `${pid}-hl-${i}`, h, target }));
     end = Math.max(end, (h.at ?? 0) + 0.4);

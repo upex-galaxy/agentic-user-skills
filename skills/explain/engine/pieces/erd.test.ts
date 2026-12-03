@@ -96,6 +96,24 @@ describe('erd', () => {
     expect(build({ entities: [{ id: 'a', fields: [{ name: 'x', key: 'uk' }] }] })).toThrow('unknown key');
   });
 
+  test('more than eight entities is refused at once, eight still lay out', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, fields: ['id'] }));
+    const chain = (n: number) => Array.from({ length: n - 1 }, (_, i) => ({ from: `t${i}`, to: `t${i + 1}` }));
+    expect(() => buildScene((s: any) => { s.erd({ entities: many(9) }); }, pieces)).toThrow('split the diagram');
+    expect(() => buildScene((s: any) => { s.erd({ entities: many(24) }); }, pieces)).toThrow('split the diagram');
+    expect(() => buildScene((s: any) => { s.erd({ entities: many(8), relations: chain(8) }); }, pieces)).not.toThrow();
+  });
+
+  test('names inherited from Object are refused in words', () => {
+    const build = (opts: any) => () => buildScene((s: any) => { s.erd(opts); }, pieces);
+    const one = [{ id: 'a', fields: ['id'] }];
+    expect(build({ entities: [{ id: '__proto__' }] })).toThrow('reserved word');
+    expect(build({ entities: one, relations: [{ from: 'a', to: 'a', cardinality: 'constructor' }] })).toThrow('unknown cardinality');
+    expect(build({ entities: [{ id: 'a', fields: [{ name: 'x', key: 'constructor' }] }] })).toThrow('unknown key');
+    for (const target of ['toString', 'constructor', '__proto__']) { expect(build({ entities: one, highlights: [{ target }] })).toThrow('unknown target'); }
+    expect(build({ entities: [{ id: 'constructor', fields: ['id'] }], highlights: [{ target: 'constructor' }] })).not.toThrow();
+  });
+
   test('a model too tall for the frame is reported, never silently shrunk', () => {
     const tall = [0, 1, 2, 3, 4, 5].map(i => ({ id: `t${i}`, fields: Array.from({ length: 40 }, (_, k) => `column_${k}`) }));
     const { engine } = buildScene((s: any) => { s.erd({ entities: tall }); }, pieces);
