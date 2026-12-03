@@ -26,10 +26,14 @@ render-pack/
 
 Set these once per project, in the environment the session uses:
 
-- **Setup script:** Bun, a full Chrome or Chromium (the Playwright headless shell is refused by `export`), and the skill: `bunx skills add upex-galaxy/agentic-user-skills --skill explain -g`. The `upex-skills` plugin does not carry `explain`, because it publishes only skills without a `cli/`.
+- **Setup script:** Bun, a full Chrome or Chromium (the Playwright headless shell is refused by `export`), and the skill. The default image already has Bun and Chrome, and an account with the `upex-skills` plugin gets `explain` from it; otherwise add `bunx skills add upex-galaxy/agentic-user-skills --skill explain -g`.
 - **Network:** the Trusted list covers package registries and GitHub, not your preview host. Use a Custom list that adds the preview domain (for Vercel previews, the project's `*.vercel.app` host).
 - **Variables:** every env var name `demo.json` and the flows use (test accounts, the Vercel protection bypass token). Values live in the environment, never in the pack.
 - **Voice:** a session started from the terminal has no claude.ai connectors. With ElevenLabs, generate the clips here before packing (they travel in `voice/`), or wake the session from the web UI as `claude-cloud` explains. Kokoro needs a 2 GB install: avoid it in the cloud.
+
+## Chrome runs without its sandbox there
+
+A cloud session runs as root, and Chrome does not start as root with its sandbox on, so `explain` adds `--no-sandbox` (root with `CLAUDE_CODE_REMOTE=true` only). `record` then opens your preview, and every third-party script it loads, with no browser sandbox: a Chrome flaw in one of them reaches the VM, including the env vars that hold test accounts and the bypass token. Record in the cloud only a preview you trust, with test credentials. Otherwise record on this machine as a normal user.
 
 ## Delivery from the cloud
 

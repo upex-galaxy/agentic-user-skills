@@ -19,7 +19,7 @@ const entry = (marketplace.plugins as Record<string, unknown>[]).find(p => p.nam
 const selected = manifest.skills as string[];
 
 /** Skills with a cli/ that were run from an installed plugin, locally and in a cloud session. */
-const VERIFIED_CLI = ['mkd'];
+const VERIFIED_CLI = ['explain', 'mkd'];
 
 /** Entries the plugin cannot publish, one line each. */
 function problems(list: string[]): string[] {
@@ -55,9 +55,8 @@ describe('upex-skills plugin', () => {
     expect(problems(selected)).toEqual([]);
   });
 
-  test('the check rejects a missing folder and an unverified cli/', () => {
+  test('the check rejects a missing folder', () => {
     expect(problems(['./no-such-skill'])).toEqual(['./no-such-skill: no skills/no-such-skill/SKILL.md']);
-    expect(problems(['./explain'])).toEqual(['./explain: bundles a cli/ that nobody has run from the plugin yet']);
   });
 
   test('the marketplace entry leaves the list to plugin.json', () => {

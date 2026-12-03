@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { findChrome, isHeadlessShell, launchChrome } from './chrome.ts';
+import { findChrome, isHeadlessShell, launchChrome, sandboxArgs } from './chrome.ts';
 
 const temps: string[] = [];
 const temp = (p: string) => {
@@ -19,6 +19,21 @@ const touch = (p: string) => {
   return p;
 };
 const CFT = 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+
+describe('sandbox', () => {
+  const cloud = { CLAUDE_CODE_REMOTE: 'true' };
+
+  test('only root in a Linux cloud session turns it off', () => {
+    expect(sandboxArgs('linux', 0, cloud)).toEqual(['--no-sandbox']);
+  });
+
+  test('never on a local machine, never for a normal user', () => {
+    expect(sandboxArgs('linux', 0, {})).toEqual([]);
+    expect(sandboxArgs('linux', 0, { CLAUDE_CODE_REMOTE: 'false' })).toEqual([]);
+    expect(sandboxArgs('linux', 1000, cloud)).toEqual([]);
+    expect(sandboxArgs('darwin', 0, cloud)).toEqual([]);
+  });
+});
 
 describe('chrome discovery order (fake directory tree)', () => {
   const none = { env: {}, systemPaths: [], which: () => null };
