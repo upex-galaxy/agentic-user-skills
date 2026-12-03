@@ -32,7 +32,7 @@
       "name": "upex-skills",
       "displayName": "UPEX Skills",
       "source": "./skills",
-      "description": "Selected instruction-only skills from UPEX Galaxy, for claude.ai and Claude Code cloud sessions.",
+      "description": "Selected skills from UPEX Galaxy, for claude.ai and Claude Code cloud sessions.",
       "author": {
         "name": "UPEX Galaxy"
       },

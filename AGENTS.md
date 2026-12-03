@@ -120,7 +120,8 @@ to `skills/<name>` here, so editing a skill at user level edits this repo.
   `README.md`, "Maintainer setup".
 - **claude.ai and cloud sessions = the `upex-skills` plugin.** Its root is `skills/` (marketplace
   `source: "./skills"`), and `skills/.claude-plugin/plugin.json` lists the published folders, one
-  `"./<name>"` line each. Publish instruction-only skills (no `cli/`, no symlinks). A push to `main`
+  `"./<name>"` line each. No symlinks; a skill with a `cli/` is published only after its CLI ran from an
+  installed plugin, locally and in a cloud session (`VERIFIED_CLI` in the test). A push to `main`
   publishes: leave `version` out of that manifest and its marketplace entry. Keep the list in
   `plugin.json` and the root at `skills/`: a claude.ai marketplace sync was reported to ignore the
   entry's `skills` array and to drop symlinks. A `plugin.json` at a root above `skills/` loads

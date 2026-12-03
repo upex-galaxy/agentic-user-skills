@@ -75,13 +75,15 @@ That is a different install path, in the same repo:
 
 ### Skills in claude.ai and cloud sessions
 
-claude.ai chat and Claude Code cloud sessions don't read the skills on your machine. The `upex-skills` plugin delivers selected instruction-only skills to your claude.ai account:
+claude.ai chat and Claude Code cloud sessions don't read the skills on your machine. The `upex-skills` plugin delivers selected skills to your claude.ai account:
 
 1. In claude.ai, open **Customize > Plugins > Add > Add marketplace** and enter `upex-galaxy/agentic-user-skills`.
 2. Turn on **Sync automatically** for that marketplace.
 3. Add **UPEX Skills**, then start a new session.
 
-It publishes the instruction-only skills listed in the `skills` array in [`skills/.claude-plugin/plugin.json`](skills/.claude-plugin/plugin.json). To publish another skill, add its `"./<name>"` line and push to `main`. The plugin sets no `version`, so Claude Code treats each new commit as an update. claude.ai may not pick up a push by itself: use **Check for updates** on the marketplace.
+It publishes the skills listed in the `skills` array in [`skills/.claude-plugin/plugin.json`](skills/.claude-plugin/plugin.json). To publish another skill, add its `"./<name>"` line and push to `main`. The plugin sets no `version`, so Claude Code treats each new commit as an update. claude.ai may not pick up a push by itself: use **Check for updates** on the marketplace.
+
+Two of them bundle a program: [`explain`](skills/explain/SKILL.md) (needs Bun and Chrome) and [`mkd`](skills/mkd/SKILL.md) (needs Bun). Both are tested from the plugin in Claude Code, on macOS and in a cloud session, whose image already has Bun and Chrome. In a cloud session, `mkd` answers through a claude.ai artifact (`--artifact`). Neither is tested in claude.ai chat, and a chat without code execution cannot run them.
 
 If a machine also has these skills installed at user level, Claude Code lists both copies (`/grill-me` and `/upex-skills:grill-me`). To keep only the local one, run `claude plugin disable upex-skills@synced`.
 
