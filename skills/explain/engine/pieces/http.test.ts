@@ -98,6 +98,14 @@ describe('http', () => {
     expect(() => make({ exchanges: [exchange], method: 'GET' })).toThrow('not both');
   });
 
+  test('a body that is not data is refused in words', () => {
+    const loop: any = {};
+    loop.self = loop;
+    for (const body of [() => 1, Symbol('x'), 10n, loop]) {
+      expect(() => make({ request: { body } })).toThrow('exchange 0 request: body cannot be printed as JSON');
+    }
+  });
+
   test('a line too long, or too many lines, is reported and never cut', () => {
     const long = 'x'.repeat(220);
     const wide = make({ request: { body: long } });
@@ -123,6 +131,39 @@ describe('http origin badge', () => {
     expect(() => make({ source: 'a verified run' })).toThrow('cannot claim');
     expect(() => make({ source: 'corrida comprobada' })).toThrow('cannot claim');
     expect(() => make({ source: 'verify.test.ts' })).not.toThrow();
+  });
+
+  test('claim words in either language are refused, longer words that contain them are not', () => {
+    const claims = ['verified', 'it verifies', 'proof', 'Proven', 'verificado', 'verificada', 'verificados', 'verificadas', 'probado', 'probados', 'comprobado', 'comprobadas', 'demostrado', 'veri\u200Bfied', 'pro\u00ADven', 'ver\u2060ificados'];
+    for (const source of claims) { expect(() => make({ source })).toThrow('cannot claim'); }
+    for (const source of ['proofread.md', 'waterproof.log', 'unverified notes', 'verify.test.ts', 'aprobado.txt']) { expect(() => make({ source })).not.toThrow(); }
+  });
+
+  test('invisible characters are stripped, and a source made only of them is empty', () => {
+    for (const source of ['\u200B', ' \u200B\u200D\uFEFF ', '\u2060\u00AD', '\u3164', '\u0000']) { expect(() => make({ source })).toThrow('source must name'); }
+    expect(texts(make({ source: 'orders\u200B.log\uFEFF' }).engine, 13)).toContain('transcribed from orders.log');
+  });
+
+  test('two cropped badges stack, identical ones merge, and the gate stays clean', () => {
+    const build = (second: any) => buildScene((s: any) => {
+      s.http({ id: 'one', ...short, area: { x: 80, y: 244, w: 860, h: 636 } });
+      s.http({ id: 'two', ...short, ...second, area: { x: 980, y: 244, w: 860, h: 636 } });
+      s.camera.focus({ x: 700, y: 600, w: 520, h: 200 }, 5, 1);
+      s.camera.reset(9, 1);
+    }, pieces, 14);
+    const times = [4, 5.5, 6, 7, 8, 9.5, 11];
+    const pins = (engine: any) => ['one', 'two'].map(id => records(engine, 7)[`${id}-origin-pin`]);
+
+    const stacked = build({ source: 'orders.log' });
+    const [a, b] = pins(stacked.engine);
+    expect([a.alpha, b.alpha]).toEqual([1, 1]);
+    expect(b.rect.y).toBeGreaterThanOrEqual(a.rect.y + a.rect.h);
+    expect(runQA(stacked.engine, times, { determinism: false }).errors).toEqual([]);
+
+    const merged = build({});
+    expect(pins(merged.engine).map(r => r.alpha)).toEqual([1, 0]);
+    expect(drawn(merged, 7).filter(x => x === 'illustrative example')).toHaveLength(3);
+    expect(runQA(merged.engine, times, { determinism: false }).errors).toEqual([]);
   });
 
   test('no option removes it: it is drawn from the first frame the piece is', () => {

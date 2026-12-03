@@ -24,11 +24,23 @@ function headerRows(headers, what) {
 }
 
 /** A string (split at newlines) or a list of strings is shown as written; anything else is printed as indented JSON. */
-function bodyRows(body) {
+function printed(body, what) {
+  let json;
+  try {
+    json = JSON.stringify(body, null, 2);
+  }
+  catch (error) {
+    throw new Error(`${what}: body cannot be printed as JSON (${error.message})`);
+  }
+  if (json === undefined) { throw new Error(`${what}: body cannot be printed as JSON (got a ${typeof body}); pass a string, a list of strings or plain data`); }
+  return json;
+}
+
+function bodyRows(body, what) {
   if (body === undefined || body === null || body === '') { return []; }
   const lines = typeof body === 'string'
     ? body.replace(/\n$/, '').split('\n')
-    : Array.isArray(body) && body.every(l => typeof l === 'string') ? body : JSON.stringify(body, null, 2).split('\n');
+    : Array.isArray(body) && body.every(l => typeof l === 'string') ? body : printed(body, what).split('\n');
   return lines.map((l, i) => ({ type: 'body', n: i + 1, text: l.replace(/\t/g, '  ') }));
 }
 
@@ -44,7 +56,7 @@ function normalize(o, id) {
     if (!Number.isInteger(status) || status < 100 || status > 599) { throw new Error(`${what}: response.status must be a number from 100 to 599 (got ${JSON.stringify(status)})`); }
     const side = (name, part, head) => {
       const headers = headerRows(part?.headers, `${what} ${name}`);
-      const body = bodyRows(part?.body);
+      const body = bodyRows(part?.body, `${what} ${name}`);
       return { name, x: i, at: part?.at, ...head, rows: [...headers, ...(headers.length && body.length ? [{ type: 'gap' }] : []), ...body] };
     };
     return {
