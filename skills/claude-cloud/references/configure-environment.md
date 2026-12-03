@@ -31,7 +31,8 @@ English guess after a slash. Match by role and by what the control does, not by 
    One browser per profile: `wake.sh` takes `<profile>.lock`, so do not run it while this session is open.
 5. A settings dialog that holds or will receive secrets stays open only while you work in it, never while you
    wait on another agent or the person. Before `scripts/fill-env-secrets.sh`, the focus must be in the
-   "Environment variables" textarea: the script refuses (exit 9) to paste anywhere else. Its exit codes are in
+   "Environment variables" textarea: the script refuses (exit 9) to paste anywhere else, and it replaces the lines
+   of the names it pastes. Its exit codes are in
    `environment-variables.md`.
 6. Work, then `playwright-cli -s="$S" close`. Snapshots land in `~/.claude-cloud/.playwright-cli/` and show
    signed-in pages. Never commit them. Delete them when you finish.
@@ -74,6 +75,10 @@ default with `/remote-env` or with the selector on claude.ai/code. Creating or e
 no credits. Running a session does.
 
 ## 4. Save and read back
+
+Closing a dialog with unsaved changes (Escape, for example) asks to confirm «Descartar» / "Discard" (seen on
+the creation dialog). Confirm it when you mean to drop the changes, as after a failed `fill-env-secrets.sh`; the
+dialog stays open until you do.
 
 Save the dialog. Close it and open the settings again, then read each field back: repo, network mode and
 domain list, the setup script, the variable **names** and the non-secret values. A field that did not come
