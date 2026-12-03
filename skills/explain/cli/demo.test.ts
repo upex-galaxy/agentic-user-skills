@@ -605,7 +605,7 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       expect(ok.state).toBe('Cumple');
       expect(ok.gate).toMatchObject({ present: true, passed: true, missing: [], stale: [], rounds: 1, open: ['minor: the stamp is a little big'] });
       expect(ok.commit).toBeNull();
-      expect(ok.warnings).toContain('demo.json has no "commit": this video cannot serve as PR evidence');
+      expect(ok.warnings).toContain('demo.json has no "commit": this video cannot be tied to a pull request commit');
       expect(ok.title).toBe(demo.title);
       expect(ok.preview).toBe('file:///release-demo/app');
       expect(ok.recordedAt!.from <= ok.recordedAt!.to).toBe(true);
@@ -624,7 +624,7 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       await freshReview();
       const failed = await deliverable(dir);
       expect(failed.ok).toBe(true);
-      expect(failed.state).toBe('No aprobado por la puerta');
+      expect(failed.state).toBe('No pasó la revisión del video');
       expect(failed.gate).toMatchObject({ passed: false, open: ['major: the cursor misses the button'] });
 
       // A hand-made scene is refused, or allowed and then every verdict says Revisar.
@@ -678,7 +678,7 @@ describe('deliverable: one answer for deliver and receipt (real Chrome)', () => 
       expect(d.ok).toBe(false);
       expect(d.gate).toMatchObject({ present: false, passed: false, missing: ['craft'], stale: ['craft'] });
       expect(d.problems.some(p => p.includes('the verdicts of craft are older than review/'))).toBe(true);
-      expect(d.state).toBe('No aprobado por la puerta');
+      expect(d.state).toBe('No pasó la revisión del video');
       await freshReview();
 
       // A review made before any export has no MP4 hash: it did not review a video, so it clears none.
@@ -1397,9 +1397,9 @@ describe('commit: the video belongs to the deployed commit demo.json names', () 
   test('evidence.md shows the commit (and repo), or says the video cannot serve as PR evidence', () => {
     const { demo, clips } = freshFolder();
     const scenes = [{ name: 'ac1', start: 6.5 }, { name: 'ac2', start: 20 }, { name: 'ac3', start: 80 }];
-    expect(evidenceText(demo, clips, scenes, [])).toContain('Commit: ninguno. Este video no sirve como evidencia de un PR.');
+    expect(evidenceText(demo, clips, scenes, [])).toContain('Commit: ninguno. Este video no se puede ligar a un commit de un PR.');
     expect(evidenceText({ ...demo, commit: SHA, repo: 'o/n' }, clips, scenes, [])).toContain(`Commit: ${SHA} (o/n)`);
-    expect(evidenceText({ ...demo, lang: 'en' }, clips, scenes, [])).toContain('Commit: none. This video cannot serve as PR evidence.');
+    expect(evidenceText({ ...demo, lang: 'en' }, clips, scenes, [])).toContain('Commit: none. This video cannot be tied to a pull request commit.');
   });
 
   test('demo warns once, without a commit, that the video cannot serve as PR evidence; with one it does not', async () => {
@@ -1408,7 +1408,7 @@ describe('commit: the video belongs to the deployed commit demo.json names', () 
     const err = spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect(await demoCommand([dir], {})).toBe(0);
-      const warns = err.mock.calls.map(c => String(c[0])).filter(m => m.includes('cannot serve as PR evidence'));
+      const warns = err.mock.calls.map(c => String(c[0])).filter(m => m.includes('cannot be tied to a pull request commit'));
       expect(warns).toHaveLength(1);
       expect(warns[0]).toContain('demo.json has no "commit"');
     }

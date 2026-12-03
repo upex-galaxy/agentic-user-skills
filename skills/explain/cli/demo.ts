@@ -49,7 +49,7 @@ export interface Demo {
   url: string
   viewport?: { w: number, h: number, dpr?: number }
   preset?: string
-  /** The commit deployed on the preview this video shows (hex SHA, 7 to 40 characters). Without it the video cannot serve as PR evidence. */
+  /** The commit deployed on the preview this video shows (hex SHA, 7 to 40 characters). Without it the video cannot be tied to a pull request commit. */
   commit?: string
   /** owner/name of the repository the commit belongs to. */
   repo?: string
@@ -409,7 +409,7 @@ const sameCommit = (a: string | null | undefined, b: string): boolean => typeof 
 const trimSlash = (s: string) => s.replace(/\/+$/, '');
 
 /**
- * A clip is only evidence for the flow and the app it was recorded from. For every criterion that has a clip.json:
+ * A clip only proves something about the flow and the app it was recorded from. For every criterion that has a clip.json:
  * it must carry a flowHash that matches the current flow file, a baseUrl that matches demo.json's url, and no
  * footage/<id>.fail.png newer than it (a later recording of that criterion failed, so the clip is from before the
  * failure). A missing clip is the coverage check's error. Returns one message per problem.
@@ -1129,7 +1129,7 @@ export function evidenceText(demo: Demo, clips: Record<string, ClipMeta | undefi
     demo.intent,
     '',
     demo.commit === undefined
-      ? (es ? 'Commit: ninguno. Este video no sirve como evidencia de un PR.' : 'Commit: none. This video cannot serve as PR evidence.')
+      ? (es ? 'Commit: ninguno. Este video no se puede ligar a un commit de un PR.' : 'Commit: none. This video cannot be tied to a pull request commit.')
       : `Commit: ${demo.commit}${demo.repo === undefined ? '' : ` (${demo.repo})`}`,
     ...(opts.handScene === true ? ['', es ? 'scene.js está hecha a mano: no sale de los clips (Revisar).' : 'scene.js was written by hand: it is not generated from the clips (Review).'] : []),
     '',
@@ -1288,14 +1288,14 @@ export interface GateVerdicts {
 }
 
 export interface Deliverable {
-  /** True when nothing blocks delivery. A gate that did not pass does not block: it sets state to "not approved". */
+  /** True when nothing blocks delivery. A gate that did not pass does not block: it sets the state to "did not pass the video review". */
   ok: boolean
   /** What blocks delivery, each with what to run. */
   problems: string[]
   warnings: string[]
   title: string
   lang: 'es' | 'en'
-  /** The commit demo.json names (with its repo), or null: then the video cannot serve as PR evidence. */
+  /** The commit demo.json names (with its repo), or null: then the video cannot be tied to a pull request commit. */
   commit: { repo: string | null, sha: string } | null
   /** The preview the clips were recorded against (origin and path only). */
   preview: string
@@ -1304,7 +1304,7 @@ export interface Deliverable {
   /** scene.js was written by hand and --allow-hand-scene let it through: every verdict says Revisar. */
   handScene: boolean
   criteria: CriterionRow[]
-  /** The total: Cumple/Meets when every criterion meets, Revisar/Review when one does not (or the scene is hand-made), "No aprobado por la puerta"/"Not approved by the gate" when the gate did not pass. */
+  /** The total: Cumple/Meets when every criterion meets, Revisar/Review when one does not (or the scene is hand-made), "No pasó la revisión del video"/"Did not pass the video review" when the gate did not pass. */
   state: string
   gate: GateVerdicts
 }
@@ -1367,7 +1367,7 @@ export async function deliverable(dir: string, opts: { allowHandScene?: boolean,
   else if (!guard.ok) { problems.push(guard.message ?? 'scene.js cannot be used'); }
   const handScene = hasScene && guard.ok && guard.handMade;
   if (handScene) { warnings.push('scene.js was written by hand: it is not generated from the clips, so every verdict says review'); }
-  if (demo.commit === undefined) { warnings.push('demo.json has no "commit": this video cannot serve as PR evidence'); }
+  if (demo.commit === undefined) { warnings.push('demo.json has no "commit": this video cannot be tied to a pull request commit'); }
   const reviewFile = join(root, 'review', 'review.json');
   if (!existsSync(reviewFile)) { problems.push(`no review/ in ${root}: run review ${root}, then the verifier gate (references/verifiers.md)`); }
   else { problems.push(...reviewProblems(root, demo, opts.mp4 ?? await exportedMp4(root))); }
@@ -1381,7 +1381,7 @@ export async function deliverable(dir: string, opts: { allowHandScene?: boolean,
   const times = problems.length === 0 ? await sceneTimings(root) : [];
   const criteria = criteriaRows(demo, clips, times, problems.length === 0 ? demoPlans(root, demo, clips, opts.flags ?? {}) : {}, { handScene });
   const stamps = demo.criteria.map(c => clips[c.id]?.recordedAt).filter((s): s is string => typeof s === 'string').sort();
-  const notApproved = demo.lang === 'es' ? 'No aprobado por la puerta' : 'Not approved by the gate';
+  const failedReview = demo.lang === 'es' ? 'No pasó la revisión del video' : 'Did not pass the video review';
   return {
     ok: problems.length === 0,
     problems,
@@ -1393,7 +1393,7 @@ export async function deliverable(dir: string, opts: { allowHandScene?: boolean,
     recordedAt: stamps.length > 0 ? { from: stamps[0], to: stamps[stamps.length - 1] } : null,
     handScene,
     criteria,
-    state: !gate.passed ? notApproved : criteria.some(r => r.review) ? w.review : w.meets,
+    state: !gate.passed ? failedReview : criteria.some(r => r.review) ? w.review : w.meets,
     gate,
   };
 }
@@ -1408,15 +1408,15 @@ export async function demoCommand(positional: string[], flags: Record<string, st
     const demo = loadDemo(dir);
     const clips = loadClips(dir, demo);
     const { errors: gaps, warnings } = checkCoverage(demo, clips, { allowAppErrors: flags['allow-app-errors'] === true });
-    // A clip that is stale (another flow, another app, a later failed recording) is not evidence: refuse it before anything is written.
+    // A clip that is stale (another flow, another app, a later failed recording) proves nothing: refuse it before anything is written.
     const errors = [...checkFreshness(dir, demo, clips), ...gaps];
     for (const w of warnings) { console.error(`explain: warning: ${w}`); }
     if (errors.length > 0) {
-      console.error(`explain: the footage cannot be approved:\n${errors.map(e => `  - ${e}`).join('\n')}`);
+      console.error(`explain: the footage cannot be used:\n${errors.map(e => `  - ${e}`).join('\n')}`);
       return 1;
     }
     const scene = join(dir, 'scene.js');
-    if (demo.commit === undefined) { console.error('explain: warning: demo.json has no "commit": this video cannot serve as PR evidence (add the SHA deployed on the preview)'); }
+    if (demo.commit === undefined) { console.error('explain: warning: demo.json has no "commit": this video cannot be tied to a pull request commit (add the SHA deployed on the preview)'); }
     if (flags.evidence === true) {
       const guard = guardScene(dir, { allowHandScene: flags['allow-hand-scene'] === true });
       if (!guard.ok) { throw new DemoError(guard.message ?? 'scene.js cannot be used'); }

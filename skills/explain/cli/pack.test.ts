@@ -125,6 +125,9 @@ describe('packDemo', () => {
     expect(order.every(i => i >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(md).toContain('never travels through git');
+    expect(md).toContain('did not pass the video review');
+    expect(md).toContain('Delivering the video approves nothing, and the session never approves.');
+    expect(md).not.toMatch(/approved by the gate|step to production|Write the evidence/);
     expect(md).toContain('bunx skills add upex-galaxy/agentic-user-skills --skill explain -g');
   });
 

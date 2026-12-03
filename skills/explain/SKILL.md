@@ -1,6 +1,6 @@
 ---
 name: explain
-description: "Animated explainer video (MP4 plus an HTML preview, optional sound effects and voice-over) from a topic, a PR or a document. Use when the user wants something animated: a video, an animation, an animated explainer or diagram, \"explicame X en un video\". Also a release demo: a recorded product demo of a preview deploy that proves every acceptance criterion, with zoom to each click, cut waits and a verifier gate. Not for plain text explanations, not for breaking down automated tests (test-automation explain mode), not for slides or a static diagram."
+description: "Animated explainer video (MP4 plus an HTML preview, optional sound effects and voice-over) from a topic, a PR or a document. Use when the user wants something animated: a video, an animation, an animated explainer or diagram, \"explicame X en un video\". Also a release demo: a recorded product demo of a preview deploy that shows every acceptance criterion, with zoom to each click, cut waits and a verifier gate. Not for plain text explanations, not for breaking down automated tests (test-automation explain mode), not for slides or a static diagram."
 license: MIT
 compatibility: [claude-code, opencode, cursor, codex]
 allowed-tools: Bash(bun:*), Bash(command:*), Bash(ffprobe:*), Bash(ffmpeg:*), Bash(gh:*)
@@ -15,7 +15,7 @@ You write one `scene.js`; the bundled CLI turns it into a self-contained `index.
 
 ## Read this first
 
-**A release demo** (a video of the real web on a preview, as evidence for the acceptance criteria of a release) has its own loop: open [references/release-demo.md](references/release-demo.md) and follow it instead of the Loop below. It reuses everything else in this file.
+**A release demo** (a video of the real web on a preview that shows each acceptance criterion; it helps whoever reviews, and does not replace tests or approve anything) has its own loop: open [references/release-demo.md](references/release-demo.md) and follow it instead of the Loop below. It reuses everything else in this file.
 
 Open only the reference the step needs:
 

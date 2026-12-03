@@ -147,8 +147,8 @@ export function renderBrief(b: BriefInput): string {
     ...voiceLines.slice(1),
     md`4. Build, check and export: Çexplain build "$DIR"Ç, Çexplain check "$DIR"Ç and Çexplain export "$DIR"Ç. Check must show no error; export refuses a headless shell.`,
     md`5. Take the review material from the exported MP4: Çexplain review "$DIR" --from-mp4Ç.`,
-    md`6. Run the verifier gate described in Ç$SKILL/references/verifiers.mdÇ on Ç$DIR/reviewÇ: up to 3 rounds of fix, export, review. After round 3, deliver the video marked "not approved by the gate" with every open finding listed first.`,
-    md`7. Write the evidence: Çexplain demo "$DIR" --evidenceÇ (it writes Çevidence.mdÇ with the minute each criterion is proven).`,
+    md`6. Run the verifier gate described in Ç$SKILL/references/verifiers.mdÇ on Ç$DIR/reviewÇ: up to 3 rounds of fix, export, review. After round 3, deliver the video marked "did not pass the video review" with every open finding listed first.`,
+    md`7. Write the proof list: Çexplain demo "$DIR" --evidenceÇ (it writes Çevidence.mdÇ with the minute each criterion is proven).`,
     '',
     '## Deliver',
     '',
@@ -162,7 +162,7 @@ export function renderBrief(b: BriefInput): string {
     md`- Publish with the destination's tool. Loom: ask the person for the visibility first, then use the Loom connector (the file goes up with curl, never through the model). With no connector in the session, use Ç--to localÇ and say where the files are. A claude.ai artifact is private and only the person can share it.`,
     md`- Then record it: Çexplain receipt "$DIR" --url <url> --to loom --visibility "<what the person chose>"Ç.`,
     '',
-    md`Reply with the link, the text of Çevidence.mdÇ and of Çdelivery.mdÇ, the gate verdict with its minor findings and the recording warnings. The owner approves the step to production, never the session.`,
+    md`Reply with the link, the text of Çevidence.mdÇ and of Çdelivery.mdÇ, the gate verdict with its minor findings and the recording warnings. Delivering the video approves nothing, and the session never approves.`,
     '',
   ].join('\n');
 }

@@ -76,8 +76,8 @@ describe('rules', () => {
     const [a, b] = state().criteria;
     expect(totalState([a, b], passed)).toBe('Cumple');
     expect(totalState([a, { ...b, state: 'Revisar' }], passed)).toBe('Revisar');
-    expect(totalState([a, b], { ...passed, passed: false })).toBe('No aprobado por la puerta');
-    expect(totalState([a, { ...b, state: 'Revisar' }], { ...passed, passed: false })).toBe('No aprobado por la puerta');
+    expect(totalState([a, b], { ...passed, passed: false })).toBe('No pasó la revisión del video');
+    expect(totalState([a, { ...b, state: 'Revisar' }], { ...passed, passed: false })).toBe('No pasó la revisión del video');
     expect(totalState([], passed)).toBe('Revisar');
   });
 
@@ -248,9 +248,25 @@ describe('delivery.md and the page', () => {
     expect(deliveryPage(receipt({ criteria: evil }))).not.toContain('<!--');
   });
 
-  test('without a commit the block says it is no evidence for a PR; English follows demo.json lang', () => {
+  test('an English delivery shows no Spanish word: the block, the page and a failed review', () => {
+    const r = receipt({ lang: 'en', title: 'Cursa', state: 'No pasó la revisión del video', gate: { passed: false, rounds: 3, open: ['major: x'] }, criteria: [{ id: 'ac1', text: 'Sign in', state: 'Cumple', minute: '00:01', t: 1 }], recordedAt: null, warnings: [] });
+    const shown = `${deliveryBlock(r)}\n${deliveryPage(r)}`;
+    expect(shown).toContain('state: Did not pass the video review');
+    expect(shown).toContain('<h2>Video review</h2><p class="meta">did not pass');
+    expect(shown).not.toMatch(/Cumple|Revisar|No pasó|revisión|[Ee]vidence video|\bGate\b|approved/);
+  });
+
+  test('the Spanish block and page name the video review, and neither calls the video evidence or an approval', () => {
+    const r = receipt({ state: 'No pasó la revisión del video', gate: { passed: false, rounds: 3, open: ['major: x'] } });
+    const shown = `${deliveryBlock(r)}\n${deliveryPage(r)}`;
+    expect(shown).toContain('estado: No pasó la revisión del video');
+    expect(shown).toContain('<h2>Revisión del video</h2><p class="meta">no pasó');
+    expect(shown).not.toMatch(/puerta|Puerta|aprobado|[Ee]videncia/);
+  });
+
+  test('without a commit the block says it cannot be tied to a PR; English follows demo.json lang', () => {
     expect(deliveryBlock(receipt({ commit: null }))).toContain('sha=none');
-    expect(deliveryBlock(receipt({ commit: null }))).toContain('sin commit: no sirve como evidencia de un PR');
+    expect(deliveryBlock(receipt({ commit: null }))).toContain('sin commit: no se puede ligar a un commit de un PR');
     const en = deliveryBlock(receipt({ lang: 'en', state: 'Revisar' }));
     expect(en).toContain('state: Review');
     expect(en).toContain('| Criterion | Minute | State |');
@@ -574,7 +590,7 @@ describe('deliver with ffmpeg', () => {
   maybeFfmpeg('without gate verdicts the total is not approved; without a commit the receipt warns; a tiny budget on a destination without a hard limit falls to 720p with a Loom warning', async () => {
     const { dir, mp4 } = await folder(true);
     const r = await deliverDemo(dir, { mp4, to: 'loom', maxMb: 0.001, inspect: async () => state({ commit: null, gate: { passed: false, rounds: null, open: ['no verdicts'] } }), ffmpeg: ffmpeg! });
-    expect(r.receipt.state).toBe('No aprobado por la puerta');
+    expect(r.receipt.state).toBe('No pasó la revisión del video');
     expect(r.receipt.gate).toEqual({ passed: false, rounds: null, open: ['no verdicts'] });
     expect(r.receipt.commit).toBeNull();
     expect(r.receipt.video.height).toBe(720);
@@ -583,6 +599,7 @@ describe('deliver with ffmpeg', () => {
     expect(warnings).toContain('over the 0.001 MB');
     expect(warnings).not.toContain('over the 0 MB');
     expect(warnings).toContain('no commit');
+    expect(warnings).not.toContain('evidence');
     expect(deliveryPage(r.receipt)).not.toContain('rounds');
   }, ciLimit(60_000, 3));
 

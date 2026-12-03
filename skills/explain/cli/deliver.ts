@@ -17,7 +17,7 @@ export class DeliverUsageError extends Error {}
 export const DESTINATIONS = ['artifact', 'loom', 'slack', 'local', 'other'] as const;
 export type Destination = typeof DESTINATIONS[number];
 export type CriterionState = 'Cumple' | 'Revisar';
-export type TotalState = CriterionState | 'No aprobado por la puerta';
+export type TotalState = CriterionState | 'No pasó la revisión del video';
 
 /** Largest file a claude.ai Artifact page carries, with a margin under the 15 MB limit. */
 export const ARTIFACT_MAX_BYTES = 14 * 1024 * 1024;
@@ -83,9 +83,9 @@ export interface Receipt {
 // Pure rules
 // ---------------------------------------------------------------------------
 
-/** The total state: not approved when the gate did not pass, review when any criterion needs it, else met. */
+/** The total state: failed video review when the gate did not pass, review when any criterion needs it, else met. */
 export function totalState(criteria: DeliveryCriterion[], gate: Gate): TotalState {
-  if (!gate.passed) { return 'No aprobado por la puerta'; }
+  if (!gate.passed) { return 'No pasó la revisión del video'; }
   return criteria.length > 0 && criteria.every(c => c.state === 'Cumple') ? 'Cumple' : 'Revisar';
 }
 
@@ -141,10 +141,11 @@ const MARK_CLOSE = '<!-- /explain:release-demo -->';
 const BLOCK = /<!-- explain:release-demo v1 sha=[^\s>]* -->[\s\S]*?<!-- \/explain:release-demo -->/;
 
 const WORDS = {
-  es: { title: 'Video de evidencia (release demo)', pending: '(sin publicar)', state: 'estado', commit: 'commit', noCommit: 'sin commit: no sirve como evidencia de un PR', notShared: 'enlace sin compartir: falta que la persona lo comparta y confirme que lo pueden abrir (receipt --shared)', crit: 'Criterio', minute: 'Minuto', st: 'Estado', preview: 'Preview', recorded: 'Grabado', delivered: 'Entregado', gate: 'Puerta', gateOk: 'aprobado', gateNo: 'no aprobado', rounds: 'rondas', open: 'Hallazgos abiertos', none: 'ninguno', warnings: 'Avisos de la grabación', chapters: 'Capítulos', literal: 'Texto literal', from: 'a' },
-  en: { title: 'Evidence video (release demo)', pending: '(not published yet)', state: 'state', commit: 'commit', noCommit: 'no commit: not valid as evidence for a PR', notShared: 'link not shared yet: the person must share it and confirm the reviewers can open it (receipt --shared)', crit: 'Criterion', minute: 'Minute', st: 'State', preview: 'Preview', recorded: 'Recorded', delivered: 'Delivered', gate: 'Gate', gateOk: 'passed', gateNo: 'not approved', rounds: 'rounds', open: 'Open findings', none: 'none', warnings: 'Recording warnings', chapters: 'Chapters', literal: 'Literal text', from: 'to' },
+  es: { title: 'Video de la release demo', pending: '(sin publicar)', state: 'estado', commit: 'commit', noCommit: 'sin commit: no se puede ligar a un commit de un PR', notShared: 'enlace sin compartir: falta que la persona lo comparta y confirme que lo pueden abrir (receipt --shared)', crit: 'Criterio', minute: 'Minuto', st: 'Estado', preview: 'Preview', recorded: 'Grabado', delivered: 'Entregado', gate: 'Revisión del video', gateOk: 'pasó', gateNo: 'no pasó', rounds: 'rondas', open: 'Hallazgos abiertos', none: 'ninguno', warnings: 'Avisos de la grabación', chapters: 'Capítulos', literal: 'Texto literal', from: 'a' },
+  en: { title: 'Release demo video', pending: '(not published yet)', state: 'state', commit: 'commit', noCommit: 'no commit: it cannot be tied to a pull request commit', notShared: 'link not shared yet: the person must share it and confirm the reviewers can open it (receipt --shared)', crit: 'Criterion', minute: 'Minute', st: 'State', preview: 'Preview', recorded: 'Recorded', delivered: 'Delivered', gate: 'Video review', gateOk: 'passed', gateNo: 'did not pass', rounds: 'rounds', open: 'Open findings', none: 'none', warnings: 'Recording warnings', chapters: 'Chapters', literal: 'Literal text', from: 'to' },
 } as const;
-const stateWord = (s: string, lang: 'es' | 'en') => lang === 'es' ? s : s === 'Cumple' ? 'Meets' : s === 'Revisar' ? 'Review' : 'Not approved by the gate';
+/** The word a person reads for a state. The stored values are the Spanish ones, whatever the video's language. */
+export const stateWord = (s: string, lang: 'es' | 'en') => lang === 'es' ? s : s === 'Cumple' ? 'Meets' : s === 'Revisar' ? 'Review' : 'Did not pass the video review';
 /** Text that goes into delivery.md or the page: one line, no table pipe, and no HTML comment marker (it would break the PR block). */
 const neutral = (s: string) => s.replace(/<!--/g, '&lt;!--').replace(/-->/g, '--&gt;');
 const cell = (s: string) => neutral(s.replace(/\|/g, '/').replace(/\s+/g, ' ').trim());
@@ -461,7 +462,7 @@ export async function deliverDemo(dirArg: string, opts: DeliverOptions): Promise
   // A destination with a hard limit never gets a file over it: say so and point to Loom instead of printing its steps.
   if (to === 'artifact' && bytes > budget) { throw new DeliverError(`${warnings.pop() ?? overBudget(bytes, budget, '')}\nNothing was delivered (the oversize file stays at ${part}). Deliver it with: explain deliver ${shq(dir)} --to loom`); }
   renameSync(part, out);
-  if (state.commit === null) { warnings.push('demo.json has no commit: the receipt is not valid as evidence for a pull request'); }
+  if (state.commit === null) { warnings.push('demo.json has no commit: the receipt cannot be tied to a pull request commit'); }
 
   const gate = state.gate;
   const receipt: Receipt = {
