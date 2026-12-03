@@ -35,6 +35,10 @@ Set these once per project, in the environment the session uses:
 
 A cloud session runs as root, and Chrome does not start as root with its sandbox on, so `explain` adds `--no-sandbox` (root with `CLAUDE_CODE_REMOTE=true` only). `record` then opens your preview, and every third-party script it loads, with no browser sandbox: a Chrome flaw in one of them reaches the VM, including the env vars that hold test accounts and the bypass token. Record in the cloud only a preview you trust, with test credentials. Otherwise record on this machine as a normal user.
 
+## What differs in a cloud export
+
+Measured on the default Claude Code cloud image: `export` writes limited-range `yuv420p`, converting each frame in the page (a 19 s video took 21 s). Its Chrome has no AAC encoder, so a video with sound carries Opus, which QuickTime may not play. Fine grid lines and glows come out softer than from macOS at the same bitrate.
+
 ## Delivery from the cloud
 
 The MP4 never comes back through git and never goes into a pull request as a file. The session runs `deliver` and publishes from inside the VM as [delivery.md](delivery.md) says (Loom through its MCP when the session has the connector; a Claude artifact from a cloud session is untested), then `receipt`. What comes back is text: the receipt, `evidence.md` and the verdicts.
