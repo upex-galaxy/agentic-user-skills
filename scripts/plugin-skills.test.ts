@@ -18,6 +18,9 @@ const marketplace = readJson('.claude-plugin/marketplace.json');
 const entry = (marketplace.plugins as Record<string, unknown>[]).find(p => p.name === 'upex-skills');
 const selected = manifest.skills as string[];
 
+/** Skills with a cli/ that were run from an installed plugin, locally and in a cloud session. */
+const VERIFIED_CLI = ['mkd'];
+
 /** Entries the plugin cannot publish, one line each. */
 function problems(list: string[]): string[] {
   return list.flatMap((item) => {
@@ -30,8 +33,8 @@ function problems(list: string[]): string[] {
       return [`${item}: no skills/${name}/SKILL.md`];
     }
     const found: string[] = [];
-    if (existsSync(join(dir, 'cli'))) {
-      found.push(`${item}: bundles cli/, so it is not an instruction-only skill`);
+    if (existsSync(join(dir, 'cli')) && !VERIFIED_CLI.includes(name)) {
+      found.push(`${item}: bundles a cli/ that nobody has run from the plugin yet`);
     }
     // claude.ai drops symbolic links when it syncs a marketplace.
     if (readdirSync(dir, { recursive: true, encoding: 'utf8' }).some(f => lstatSync(join(dir, f)).isSymbolicLink())) {
@@ -52,9 +55,9 @@ describe('upex-skills plugin', () => {
     expect(problems(selected)).toEqual([]);
   });
 
-  test('the check rejects a missing folder and a skill with a cli/', () => {
+  test('the check rejects a missing folder and an unverified cli/', () => {
     expect(problems(['./no-such-skill'])).toEqual(['./no-such-skill: no skills/no-such-skill/SKILL.md']);
-    expect(problems(['./mkd'])).toEqual(['./mkd: bundles cli/, so it is not an instruction-only skill']);
+    expect(problems(['./explain'])).toEqual(['./explain: bundles a cli/ that nobody has run from the plugin yet']);
   });
 
   test('the marketplace entry leaves the list to plugin.json', () => {

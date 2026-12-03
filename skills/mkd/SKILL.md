@@ -11,7 +11,7 @@ complementary_categories: [meta-skill]
 
 MKD renders a browser deck where the user works through items **one screen at a time** (Slack Catch-Up style): decisions with justified options, questions with controls, report sections to react to, answerable tables. The answers come back as a **Result JSON**, which is the **execution contract**: execute exactly what it says.
 
-No install step: the AI runs `bun "<skill-dir>/cli/index.ts" <specPath> [flags]` from the skill directory (`<repo>/.claude/skills/mkd` or `~/.claude/skills/mkd`). Output (decks, results, images) lands under `~/.mkd/`, so a repo gets **zero footprint**. If Bun is missing, tell the user to install it (`curl -fsSL https://bun.sh/install | bash`); never substitute Node.
+No install step: the AI runs `bun "<skill-dir>/cli/index.ts" <specPath> [flags]` from the skill directory (`<repo>/.claude/skills/mkd`, `~/.claude/skills/mkd`, or the base directory a plugin install shows). Output (decks, results, images) lands under `~/.mkd/`, so a repo gets **zero footprint**. If Bun is missing, tell the user to install it (`curl -fsSL https://bun.sh/install | bash`); never substitute Node.
 
 ## Use it when
 
