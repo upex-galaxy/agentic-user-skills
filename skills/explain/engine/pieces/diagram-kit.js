@@ -88,7 +88,7 @@ export const inflate = (r, d) => ({ x: r.x - d, y: r.y - d, w: r.w + d * 2, h: r
 export const lerpRect = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k });
 
 /**
- * A polyline that draws itself with the style's line. o: id, pts, at, dur, color, lw, head, dash, z.
+ * A polyline that draws itself with the style's line. o: id, pts, at, dur, color, lw, head, dash, alpha, z.
  * Dashed lines cannot draw on in every style, so they fade in over the same window instead.
  */
 export function lineItem(s, o) {
@@ -109,7 +109,7 @@ export function lineItem(s, o) {
     draw(api, t) {
       const p = k(t);
       if (p <= 0) { return; }
-      api.style.line(api, pts, { p: o.dash ? 1 : p, alpha: o.dash ? p : 1, color: o.color ?? 'dim', lw, head: o.head ?? true, dash: o.dash, seed: hash(id) });
+      api.style.line(api, pts, { p: o.dash ? 1 : p, alpha: (o.dash ? p : 1) * (o.alpha ?? 1), color: o.color ?? 'dim', lw, head: o.head ?? true, dash: o.dash, seed: hash(id) });
     },
     qa: (_api, t) => ({ rect: box, alpha: k(t), texts: [], overlap: true }),
   };
