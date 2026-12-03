@@ -2,7 +2,7 @@
 
 Every piece is a method on the scene builder `s` inside `build(s)`: `s.node({...})`. It returns its item. Times (`at`, `dur`, `until`, `step`) are seconds of scene-local time. Colors are palette tokens (`ink`, `dim`, `accent`, `accent2`, `good`, `warn`, `bad`, `panel`, `onPanel`, `onAccent`); code colors are the syntax tokens. Text is fitted: it shrinks to `defaults.minPx` of the preset, then `check` reports `text-overflow`.
 
-Runnable scenes for every family: `examples/pieces/*.scene.js`; all of them together: `examples/gallery.scene.js`. 63 pieces are listed here.
+Runnable scenes for every family: `examples/pieces/*.scene.js`; all of them together: `examples/gallery.scene.js`. 69 pieces are listed here.
 
 ## Placing a piece
 
@@ -12,14 +12,14 @@ Most new pieces take the first that applies:
 2. `in: '<id>'` (a registered id) with an optional `inset`. Hosting: `in: '<id>.body'` places a piece inside a browser or editor body, `in: 'ph.screen'` inside a phone. A hosted piece may overlap its host without a QA error.
 3. An `id` already registered by a layout (`s.row`, `s.grid`...): write the id only.
 
-Positioned base pieces (`node`, `label`, `code`) also take `place: { to: '<id>', side, gap }`. No position is a build error. Area pieces (`mindMap`, `flow`, `table`, `timeline`, `sequence`, `architecture`, `codeBlock`, `anatomy`, `stateMachine`, `folderTree`) default to the content area `s.area` (`{ x: 80, y: 244, w: 1760, h: 636 }`); leave `area` out in the usual case.
+Positioned base pieces (`node`, `label`, `code`) also take `place: { to: '<id>', side, gap }`. No position is a build error. Area pieces (`mindMap`, `flow`, `table`, `timeline`, `sequence`, `architecture`, `archDiff`, `erd`, `codeBlock`, `anatomy`, `stateMachine`, `folderTree`) default to the content area `s.area` (`{ x: 80, y: 244, w: 1760, h: 636 }`); leave `area` out in the usual case.
 
 Pieces that finish animating expose `end` (scene-local time when done). Some expose `marks` (named times): chain the next beat to them, for example `at: term.marks.test + 0.5`. Common to every new piece: `at` (appear), `until` (fade out), `z`.
 
 | Family | Pieces |
 |---|---|
 | Base and layout | `node`, `edge`, `label`, `group`, `code` |
-| Diagrams | `folderTree`, `mindMap`, `timeline`, `flow`, `table`, `sequence`, `architecture`, `codeBlock`, `anatomy`, `stateMachine` |
+| Diagrams | `folderTree`, `mindMap`, `timeline`, `flow`, `table`, `sequence`, `architecture`, `archDiff`, `erd`, `codeBlock`, `anatomy`, `stateMachine` |
 | Titles and HUD | `titleCard`, `heading`, `caption`, `sectionTag`, `sourceFooter`, `journeyRail` |
 | Icons | `icon` |
 | Screens | `editor`, `terminal`, `diffView` |
@@ -88,6 +88,32 @@ s.sequence({ actors: ['Client', 'API'], messages: [{ from: 'Client', to: 'API', 
 **`architecture`**: `zones` (`{ id, title, color, nodes: [text | { id, text, color, shape }] }`), `links` (`[from, to, label]` or `{ from, to, label, color, dash }`), `layout` (`layers`, `columns`; in `columns` the gaps grow to hold the link labels, which sit clear of the nodes), `area`, `at`, `zoneStep` (0.5), `nodeStep` (0.2), `linkStep` (0.5).
 ```js
 s.architecture({ layout: 'layers', zones: [{ id: 'client', title: 'Client', nodes: [{ id: 'web', text: 'Web app' }] }, { id: 'server', title: 'Server', nodes: [{ id: 'api', text: 'API' }] }], links: [['web', 'api', 'HTTPS']] });
+```
+
+**`archDiff`**: one architecture before and after a change, on a single layout, so what stays never moves. `zones` as in `architecture`, where a node also takes `status` (`new`, `changed`, `removed`, `existing`) and, when changed, `was` (its old text); `links` (`[from, to, label]` or `{ from, to, label, was, status, color, dash }`), `layout` (`layers`, `columns`), `area`, `at`, `zoneStep` (0.3), `nodeStep` (0.12), `linkStep` (0.3), `switchAt` (default 1.5 s after the before state is complete), `lang`, `labels` (`{ before, after, new, changed, removed }`; Spanish or English by the video's language). The scene shows the before state, then at `switchAt` removed parts are struck and stay faded, new ones appear and changed ones light up, each with a written tag, under a Before / After indicator. A link that touches a new or removed node takes that status; a zone whose nodes are all new or all removed follows them. Links are routed with right angles around every node and never along a node or zone border; labels are placed clear of nodes and of each other. Handle: `nodes`, `zones`, `routes`, `switchAt`, `marks.before | switch | after`, `end`. Node, zone, `<id>-phase` and `<id>-link-0-label` ids are registered. Limits, measured with `check` in the default area (nodes with names such as `Mail worker`, some changed, labelled links between zones):
+
+| Layout | `hologram`, `poster`, `studio` | `sketch` (bigger minimum text) |
+|---|---|---|
+| `layers` | up to 4 zones of 5 nodes | up to 3 zones of 5 nodes |
+| `columns` | up to 4 zones of 4 nodes | up to 4 zones of 3 nodes |
+
+A fully wired scene reads well up to about 3 zones of 4 nodes and 13 links; beyond that, show only the part that changes.
+```js
+s.archDiff({ zones: [{ id: 'api', title: 'API', nodes: [{ id: 'orders', text: 'Orders', status: 'changed' }, { id: 'queue', text: 'Queue', status: 'new' }] }, { id: 'data', title: 'Data', nodes: ['db', { id: 'cron', text: 'Cron', status: 'removed' }] }], links: [['orders', 'queue', 'publish'], ['orders', 'db', 'SQL'], ['cron', 'db', 'polls']], switchAt: 5 });
+```
+
+**`erd`**: data model with automatic layout. `entities` (`{ id, name, status, color, fields }`; a field is a name or `{ name, type, key: 'pk' | 'fk', status }`), `relations` (`{ from, to, cardinality: '1:1' | '1:N' | 'N:1' | 'N:M', label, status, color }` or `[from, to, cardinality, label]`; `from` may equal `to`), `highlights` (`[{ target: entity id | 'entity.field' | relation index, at, until, color }]`), `area`, `at`, `step` (0.45 per entity), `rowStep` (0.07), `relStep` (0.5), `px` (field text size, else the biggest that fits), `lang`, `labels` (`{ new, changed, removed }`). `status` is `new`, `changed`, `removed` or `existing`; a change is always written as a tag, and removed items are struck. Entities are arranged in columns (up to three stacked), relations are routed with right angles around every box with crow's foot (many) or double bar (one) ends, and labels are placed clear of the boxes. Entity ids and `<entity>.<field>` are registered. Handle: `entities`, `fields`, `routes`, `columns`, `px`, `crossings`, `end`.
+
+Limits, measured with `check` in the default area (fields with names such as `total_amount` and types such as `timestamptz`, a chain of relations):
+
+| Preset | Passes | Fails (`text-overflow`) |
+|---|---|---|
+| `hologram`, `poster`, `studio` | up to 6 entities of 10 fields (small text beyond 5 of 8) | |
+| `sketch` (bigger minimum text) | up to 3 entities of 10 fields; 4 to 6 entities of 5 fields | 4 to 6 entities of 6 or more fields |
+
+Aim for 5 entities of 8 fields at most (`sketch`: 5 of 5), list only the fields the change is about, and split a bigger model into two scenes.
+```js
+s.erd({ entities: [{ id: 'users', fields: [{ name: 'id', type: 'uuid', key: 'pk' }, { name: 'phone', type: 'text', status: 'new' }] }, { id: 'orders', status: 'changed', fields: [{ name: 'id', type: 'uuid', key: 'pk' }, { name: 'user_id', type: 'uuid', key: 'fk' }] }], relations: [{ from: 'users', to: 'orders', cardinality: '1:N', label: 'places' }] });
 ```
 
 **`codeBlock`**: window with line numbers. `lines`, `title`, `id`, `area`/`rect`, `at`, `dur`, `type` (`'type'`, `'appear'`, `false`), `typeAt`, `typeDur`, `lineStep` (0.22), `px`, `highlights` (`[{ lines: 2 | [2, 3], at, until, color }]`, 1-based), `pointer` (`{ line, text, at, until, color }`). For a live editor with edits use `editor`.

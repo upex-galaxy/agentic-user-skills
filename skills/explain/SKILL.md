@@ -73,12 +73,12 @@ Save the result in the folder with `new --preset ...` and `audio use <dir> --sou
 
 ## Arsenal
 
-67 pieces, one table by family; options, defaults and a runnable call for each are in [references/pieces.md](references/pieces.md). A piece may be hosted inside another with `in: '<id>.body'`; many expose `end` and `marks`.
+69 pieces, one table by family; options, defaults and a runnable call for each are in [references/pieces.md](references/pieces.md). A piece may be hosted inside another with `in: '<id>.body'`; many expose `end` and `marks`.
 
 | Family | Pieces |
 |---|---|
 | Base, layout | `node`, `edge`, `label`, `group`, `code`; `s.row`, `s.stack`, `s.grid`, `s.radial`, `s.tree` |
-| Diagrams | `flow`, `architecture`, `sequence`, `stateMachine`, `mindMap`, `timeline`, `table`, `folderTree`, `codeBlock`, `anatomy` |
+| Diagrams | `flow`, `architecture`, `archDiff` (before and after a change), `erd` (data model), `sequence`, `stateMachine`, `mindMap`, `timeline`, `table`, `folderTree`, `codeBlock`, `anatomy` |
 | Titles, HUD | `titleCard`, `heading`, `caption`, `sectionTag`, `sourceFooter`, `journeyRail` |
 | Icons | `icon` (22 kinds) |
 | Screens | `editor`, `terminal`, `diffView` |

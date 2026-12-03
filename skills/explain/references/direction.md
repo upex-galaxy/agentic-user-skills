@@ -63,6 +63,7 @@ Place with the layout helpers, not typed coordinates: a helper registers each re
 - **Diagram left, text right.** `s.row([{ id: 'diagram', w: 980, h: 600 }, { id: 'point', w: 620, h: 600 }], { gap: 100 })`; the diagram fills `area: s.reg.get('diagram')` (or a `stack` of nodes inside it); `s.kineticText({ rect: s.reg.get('point'), text: '...' })`.
 - **Before and after.** `s.splitScreen({ id: 'split', left: { label: 'Antes' }, right: { label: 'Después' } })` registers `split.left` and `split.right`; place each side's piece `in:` its half, or in a sub-rect of `s.reg.get('split.left')` when a verdict (a stamp, a chip) needs the bottom of the half.
 - **Ladder or steps.** Four to six ordered steps: `s.flow({ steps, layout: 'snake', cols: 3 })` (six steps in one row come out thin); levels of a scale: `s.stack(levels.map(...), { area, gap: 20 })` and one `s.node` per level, the important one in `accent` with a `pulse` (motion helpers take a flow step id such as `'pasos-2'`).
+- **A change with no screen (backend only).** One scene per question, no coordinates and no `raw`: what moved in the system with `archDiff` (`examples/pieces/archdiff.scene.js`), what changed in the data with `erd` (`examples/pieces/erd.scene.js`), how one request now travels with `sequence`.
 
 ## Transitions
 
