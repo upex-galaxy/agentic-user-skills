@@ -133,7 +133,7 @@ const railsOf = rects => rects.flatMap(r => [
   { horiz: false, c: r.x + r.w, a: r.y, b: r.y + r.h },
 ]);
 
-function zoneItem(s, { z, rect, titleRect, fit, align, color, shown }) {
+function zoneItem({ z, rect, titleRect, fit, align, color, shown }) {
   return {
     kind: 'group',
     id: z.id,
@@ -427,7 +427,7 @@ export const archDiff = (s, o) => {
       p: ease.out(prog(t, z.status === 'new' ? switchAt + 0.3 : at0 + zoneStep * i, 0.6)),
       gone: z.status === 'removed' ? ease.inOut(prog(t, switchAt, 0.8)) : 0,
     });
-    s.add(zoneItem(s, { z, rect, titleRect: titles[i]?.rect, fit: titles[i]?.fit, align, color: z.color ?? 'dim', shown }));
+    s.add(zoneItem({ z, rect, titleRect: titles[i]?.rect, fit: titles[i]?.fit, align, color: z.color ?? 'dim', shown }));
   });
   all.forEach((n, i) => {
     const rect = s.reg.add(n.id, L.nodes[n.id]);
