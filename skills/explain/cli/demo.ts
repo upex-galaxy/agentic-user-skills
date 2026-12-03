@@ -323,6 +323,7 @@ export async function recordDemo(dir: string, demo: Demo, opts: RecordDemoOption
       const r = await recordClip(withCommit({
         dir,
         clip: c.id,
+        lang: demo.lang,
         flow: merged,
         flowDir: join(flowPath, '..'),
         url: base,
