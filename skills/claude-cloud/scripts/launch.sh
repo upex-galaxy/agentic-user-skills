@@ -52,14 +52,19 @@ mkdir -p "$L"
 cd "$W" || { echo "The worktree $W does not exist" >&2; exit 1; }
 git fetch -q origin
 
+# Measured 2026-11-25/12-01: a session started from the terminal has no origin, so its first push gets a 403, and auto mode
+# denies add_repo unless the prompt authorizes it; without a git identity its commits are authored as the cloud default.
+IDENT=$(git config user.name >/dev/null 2>&1 && git config user.email >/dev/null 2>&1 && printf 'Before your first commit run: git config user.name "%s" && git config user.email "%s". ' "$(git config user.name)" "$(git config user.email)")
+PUSHFIX='If push gives 403 or origin is missing, use add_repo for '"$(git remote get-url origin 2>/dev/null | sed -E 's#^.*github.com[:/]##; s#\.git$##')"' with push access, then push only your branch. Do not open a pull request (gh pr uses GraphQL and the proxy rejects it).'
+
 prompt_for() {  # $1 unit, $2 branch
   if [ -n "${CLAUDE_CLOUD_PROMPT_FILE:-}" ] && [ -f "$CLAUDE_CLOUD_PROMPT_FILE" ]; then
     sed -e "s|{UNIT}|$1|g" -e "s|{BRANCH}|$2|g" -e "s|{UNIDAD}|$1|g" -e "s|{RAMA}|$2|g" \
         -e "s|{RUNBOOK}|$CLAUDE_CLOUD_RUNBOOK|g" "$CLAUDE_CLOUD_PROMPT_FILE"
     return
   fi
-  printf '%s %s. You are on branch %s. Read ALL of %s and follow it to the letter (the unit is %s). %s Time every step. Commit and push ONLY to branch %s (switch to it if you start on another one; if it already has work from an earlier session, continue from there), with the exact trailers the runbook asks for and no attribution to Claude and no Co-Authored-By. Work without asking questions: nobody will answer.' \
-    "$TASK" "$1" "$2" "$CLAUDE_CLOUD_RUNBOOK" "$1" "$EXTRA" "$2"
+  printf '%s %s. You are on branch %s. Read ALL of %s and follow it to the letter (the unit is %s). %s%s %s Time every step. Commit and push ONLY to branch %s (switch to it if you start on another one; if it already has work from an earlier session, continue from there), with the exact trailers the runbook asks for and no attribution to Claude and no Co-Authored-By. Work without asking questions: nobody will answer.' \
+    "$TASK" "$1" "$2" "$CLAUDE_CLOUD_RUNBOOK" "$1" "$IDENT" "$PUSHFIX" "$EXTRA" "$2"
 }
 
 for u in "$@"; do
