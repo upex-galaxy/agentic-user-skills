@@ -299,6 +299,8 @@ The default prompt that `launch.sh` builds says:
 - the branch and the runbook (read all of it and follow it to the letter);
 - "commit and push ONLY to this branch (switch to it if you start on another one)";
 - the runbook's exact trailers, with no `Co-Authored-By` and no attribution to Claude;
+- the launching checkout's `git config user.name` and `user.email`, to run before the first commit (without it the cloud authors commits as its own default);
+- "if push gives 403 or origin is missing, use `add_repo` for this repo with push access, then push only your branch", and "do not open a pull request";
 - "work without asking questions: nobody will answer".
 
 **Correcting a running session**:
@@ -350,6 +352,7 @@ purpose.
 
 | Trap | What happens | What to do |
 |---|---|---|
+| A terminal session cannot push | Measured 2026-11-25 on two sessions: `claude --cloud` often uploads a bundle (no `origin`, no GitHub binding), so the first push gets a 403 (`not in this session's authorized repository set`). The session did the work and sat waiting 2.5 h, because auto mode denies `add_repo` unless the prompt authorizes it. A follow-up `claude -p "<owner approves add_repo with push, push only the branch>" --cloud <id>` unblocked it in minutes (doc: the proxy only issues push credentials for repositories attached to the session) | `launch.sh` now puts the authorization (`PUSHFIX`) and the git identity (`IDENT`) in the default prompt. A session started from claude.ai/code has the repo attached and does not hit this |
 | The session starts on a `claude/*` branch | A session can start on `claude/<unit>-cloud-…`, at the same commit as the unit's branch | The prompt tells it to switch to its own branch before committing |
 | A session gets stuck silently | A session stops pushing for hours. **Stuck is not dead**: after "the session process restarted" it can sit idle a long time, then resume alone and push. If it was relaunched in the meantime, both push to the same branch and collide, and the second one leaves its version in `session-2/` | `queue.sh` marks it stuck after **60 min with no delivery and no push** (it counts from the last push, so the runbook pushes the log at the start of each long step), wakes it from the web UI with `wake.sh` and sends it **one** automatic message (`claude -p … --cloud <session_id>`, id from `sessions.txt`) so it resumes from its branch and pushes its log; this goes to `queue.log` and `messages.txt`. The stuck session keeps its slot until `CLAUDE_CLOUD_ABANDON_MIN` (240). `CLAUDE_CLOUD_RELAUNCH=1` relaunches once per unit, only if there was no push `CLAUDE_CLOUD_GRACE_MIN` (30) after the message; if you relaunch, archive the old one in claude.ai/code |
 | Delivered is not correct | The queue counts a branch with the marker as delivered. A unit can leave a perfect marker with wrong content (segments in the wrong order, for example) | In the pilot, check the content (samples at several points, not only the start) before launching the rest, and put that check in the runbook |
