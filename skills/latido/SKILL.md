@@ -83,8 +83,8 @@ profile's `settings.json`.
 - Never install the hooks into a settings file without the user's explicit yes for that file. Show the dry run first.
 - Pilot first: two or three real sessions in the allowlist, then compare with `/usage` (the `Prompt cache (main)` line: misses
   and `warm`) and `latido.sh report`. A session id is in the Claude Code footer or in `/status`.
-- Hooks load when a session starts: a session already open needs a restart (or `/resume`) to pick them up. The allowlist and
-  the `off` switch apply at once, with no restart.
+- Claude Code's settings watcher picks up hook edits in sessions already open, so no restart is needed; confirm with the
+  first `turn` line in that session's log. The allowlist and the `off` switch apply at once.
 - If a ping ever runs tools or writes more than a line, shorten `LATIDO_MESSAGE` or turn latido off and report it.
 
 ## Measure
