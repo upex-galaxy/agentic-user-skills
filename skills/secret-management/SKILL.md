@@ -1,6 +1,6 @@
 ---
 name: secret-management
-description: Keep secrets out of chat, files and AI context. Use when a token, API key or password is pasted in chat, a .env holds real values, a project needs its secrets set up, teammates need the same variables, a key must be rotated, CI needs secrets, or someone asks how to stop an AI from reading secrets. Spanish triggers include "variables de entorno" with secrets, "gestionar secretos", "no pegues el token", "rotar la clave". 1Password is the worked tool, the principles fit any secret manager. Skip Docker, Python venv and other environment talk that involves no secret.
+description: Keep secrets out of chat, files and AI context. Use when a token, API key or password is pasted in chat, a .env holds real values, a project needs its secrets set up, teammates need the same variables, a key must be rotated, CI or a cloud agent session needs secrets, or someone asks how to stop an AI from reading secrets. Spanish triggers include "variables de entorno" with secrets, "gestionar secretos", "no pegues el token", "rotar la clave". 1Password is the worked tool, the principles fit any secret manager. Skip Docker, Python venv and other environment talk that involves no secret.
 license: MIT
 metadata:
   author: UPEX Galaxy
@@ -34,6 +34,8 @@ depend on the tool.
    old key at the provider. Rotation is not done until the old key is dead.
 8. **Keep production out of an agent's reach.** An agent that can run a CLI can use the token the CLI
    resolves. Production secrets stay in a vault that people and local tools used by agents cannot open.
+   A token placed in a cloud agent environment is within the agent's reach, and so is everything the token
+   can read: give it the smallest scope, read-only, and no production.
 9. **Deny rules are best-effort, not a control.** A rule that blocks `op read` matches only the start of the
    command, and a full path, `env op read` or a script that shells out gets around it. The real limits are
    non-production data and narrow scopes.
@@ -48,6 +50,7 @@ depend on the tool.
 | Existing project with `.env` files and copied keys | `references/audit-and-migration.md`, and `scripts/scan-plaintext.sh` |
 | Every agent command asks for approval, or a CLI is slow because it re-reads a secret | `references/agent-cache-pattern.md` |
 | Secrets for GitHub Actions or another CI | `references/ci.md` |
+| Secrets for cloud agent sessions | `references/cloud-agents.md` |
 | "Why this way?", threat model, what an AI can and cannot do | `references/principles.md` |
 | A concrete example of a CLI that resolves a token | `references/worked-example.md` |
 | Rotating a key | `references/1password-setup.md`, section "Rotate", and rule 7 above |
