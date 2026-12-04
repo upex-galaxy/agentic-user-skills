@@ -1,11 +1,12 @@
 # Configure the cloud environment yourself
 
 Procedure for a session that needs variables and a setup script in its Claude Code cloud environment and
-sets them up on its own. Do not ask the person to click through claude.ai. Steps 1 to 4 do the work, step 5
-reads it back. The variable rules are in `environment-variables.md`, the first-run test is in
+sets them up on its own. Do not ask the person to click through claude.ai, except for the account steps listed
+in `environment-variables.md`. Steps 1 to 4 do the work, step 5 reads it back. The variable rules are in `environment-variables.md`, the first-run test is in
 `verify-and-diagnose.md`.
 
-Everything here is what a first run and a live test measured on 2026-12-02. The claude.ai UI changes: when a
+The UI route is what a first run and a live test measured on 2026-12-02; facts marked (doc) come from the
+official documentation. The claude.ai UI changes: when a
 label or a control is not where this says, work from the snapshot and trust it over this file.
 
 **Labels follow the account's language.** The names below are the Spanish ones a live test saw, with the
@@ -53,26 +54,91 @@ English guess after a slash. Match by role and by what the control does, not by 
 | Field | Set | Where the value comes from |
 |---|---|---|
 | Repo | The repo the work runs in | The git remote of the project |
-| Network | «Limitado con gestores de paquetes» / package managers only (the default) covers installs. Add a **custom list** («Dominios permitidos» / allowed domains, one domain per line) for the few extra domains the work needs. **Full** only when a binary comes from a domain you cannot list | The project's real needs, not a guess |
+| Network access | **Limited** with **Allow package managers** (the default) covers installs. Add the extra domains under «Dominios permitidos» / "Allowed domains", one per line, `*.` matches subdomains (doc). **Full** only when a domain cannot be listed; **None** blocks installs (doc) | The project's real needs, not a guess |
 | Setup script | The rendered template (below), pasted with `fill` or uploaded with «Elegir archivo» / "Choose file" | `scripts/render-setup.sh` |
 | Environment variables | The non-secret ones, `NAME=value` per line | `environment-variables.md` |
-| Network secrets | Secrets, in the native section (preferred over the variables field) | `environment-variables.md` |
+| Network secrets | API keys that travel in a header. The person adds them | `environment-variables.md` |
 
-Render the setup script from the names the project's code reads, normally the names in `.env.example`:
+### Setup script
 
 ```bash
-bash scripts/render-setup.sh --names-file .env.example --name <project>   # prints ~/.claude-cloud/setup/<project>.sh
+bash scripts/render-setup.sh --name <project>        # dependencies only; prints ~/.claude-cloud/setup/<project>.sh
+bash scripts/render-setup.sh --op --name <project>   # also installs the pinned 1Password CLI
 ```
 
-`--names A,B,C` takes names directly. The script holds names only. It installs bun when missing, runs
-`bun install --frozen-lockfile`, and writes `.env` only if none exists, copying the listed variables that the
-environment carries and skipping empty ones. It prints counts, never values. The result is cached about 7
-days. Changing the script or a variable rebuilds it. Paste the rendered file's text into the field with
-`fill`: it holds no secret.
+The setup script runs before the environment's variables exist (doc), so it reads none and writes no `.env`.
+It installs the lockfile's dependencies (falling back from bun to npm or pnpm, with a warning) and records
+each result in `/var/tmp/claude-cloud-setup.status`, which the session hook prints. It exits 0 even when an
+install fails, because a non-zero exit can stop the session from starting (doc). The result is cached about 7
+days and rebuilt when the script or the allowed hosts change (doc). Paste the rendered file's text into the
+field with `fill`: it holds no secret.
 
-Setting the default environment: `claude --cloud --environment` only takes self-hosted `ccpool_` ids. Pick the
-default with `/remote-env` or with the selector on claude.ai/code. Creating or editing an environment spends
-no credits. Running a session does.
+### 1Password domains
+
+With `--op` or any `op` command, set **Limited**, keep package managers checked and add:
+
+```text
+*.1password.com
+*.1passwordservices.com
+*.1passwordusercontent.com
+cache.agilebits.com
+```
+
+For a European or Canadian account, replace `.com` with `.eu` or `.ca` in the first and third. These come from
+1Password's firewall list (https://support.1password.com/ports-domains/), and none of them appears in the
+cloud's default allowlist. The minimum set `op` needs is **not measured** and not documented.
+
+### The session hook
+
+Copy `scripts/session-start-template.sh` to `scripts/cloud-session-start.sh` in the repo, commit it, and
+register it in the repo's `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [{ "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/scripts/cloud-session-start.sh" }]
+      }
+    ]
+  },
+  "env": { "CLAUDE_CLOUD_SERVICES": "postgresql redis" }
+}
+```
+
+Leave `env` out when the repo needs no service or other setting; the script's header lists them. The hook
+exits at once unless `CLAUDE_CODE_REMOTE=true`. It runs in a session with one repository, not in one with
+several or in a project's cloud threads (doc). Claude Code cancels it after 600 s unless the hook entry sets
+`timeout` (doc).
+
+### Secrets in commands: `op run`
+
+Commit a `.env.op` that holds references, never values:
+
+```text
+DATABASE_URL=op://<dev vault>/<item>/<field>
+```
+
+```bash
+op run --env-file .env.op -- <command>
+op run --environment <environment-id> -- <command>   # a 1Password Environment instead; CLI 2.41.0 or later
+```
+
+`op run` gives the values to that command's process only and masks them in its output. Tell the session to
+wrap the commands that need them (in the repo's `CLAUDE.md` or the runbook). Add `.env.op` to the repo
+with `git add -f` if `.gitignore` covers `.env*`.
+
+### The environment id
+
+`/remote-env`, run by the person in a local Claude Code session, saves the picked environment's id as
+`remote.defaultEnvironmentId` in the user settings (`$CLAUDE_CONFIG_DIR/settings.json`, default
+`~/.claude/settings.json`) (doc). Copy that id into the repo's `.claude/settings.json` to tie the repo to it,
+and run `/remote-env` again if the user-level default should stay on another one. `claude --cloud
+--environment` takes only self-hosted `ccpool_` ids (doc). `bash scripts/task.sh --check` shows which id
+applies in a repo.
+
+Creating or editing an environment spends no credits. Running a session does.
 
 ## 4. Save and read back
 
