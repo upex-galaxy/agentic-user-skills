@@ -1,6 +1,6 @@
 # Provider: JITSO (`jitso` mode)
 
-Read `providers/orca.md` first: JITSO rides on the same Orca runtime, mailbox, wake and mail rules. This file holds only what differs. Direct-mode launches and the messaging below were measured on a real Orca; a fleet run with a conductor on the current JITSO was not. JITSO may not be installed; `native` stays the default until JITSO passes an attended real Orca run.
+Read `providers/orca.md` first: JITSO rides on the same Orca runtime, mailbox, wake and mail rules. This file holds only what differs. Direct-mode launches and the messaging below were measured on a real Orca; a fleet run with a conductor on the current JITSO was not. Cloud launches, the report channel and `jitso cost` (JITSO v0.12 and v0.13) are written from JITSO's own docs and source, not run from this skill. JITSO may not be installed; `native` stays the default until JITSO passes an attended real Orca run.
 
 ## Gate
 
@@ -20,9 +20,20 @@ jitso launch --build <id> --brief .jitso/briefs/<name>.md --mode fleet --run <ru
 
 Omit `--parent` for a top conductor (one a human started). A launched conductor passes its own launch id. The conductor still creates and verifies the worktree (`conductor-cycle.md` section 2) and passes it with `--worktree`. A clean dry run does not promise the real launch works.
 
+## Cloud session (JITSO v0.12)
+
+`jitso launch --cloud --build <id> --brief <file> --mode direct` runs the session as a Claude Code cloud session, off this machine's CPU and memory: for a heavy job. It is direct mode only (no `--run`, no `--task`, no mailbox, no `worker_done`), so it is never a fleet worker.
+
+- It clones the pushed commit of a GitHub branch. An unpushed or ahead branch is refused (exit 3): push it (JITSO never pushes) or pass `--allow-unpushed` to launch from the last pushed commit. `--allow-unpushed` without `--cloud` is refused.
+- Only a Claude build without `user:` items, `subagents`, `tools` or `agents_md: exclude` can run there. The owner's settings and the guard stay behind, so only what is committed reaches it.
+- The results are the commits it pushes (the branch the brief names, else `jitso/<id>`) and its last message, which is its report. Name the branch in the brief.
+- The card prints the session address. With a warning that none appeared, check claude.ai/code before launching again: a session may exist.
+- A follow-up is `claude -p "<message>" --cloud <session id or address>`, the one `claude --cloud` line the guard lets through.
+- `jitso close <launch id>` ends the registry entry and gives no cost. Only claude.ai/code stops the session. `jitso reap` leaves it running.
+
 ## Composing a build
 
-A build's `harness:` is `claude`, `codex`, `opencode` or `pi`. The others honor less than Claude Code, and `jitso build validate` rejects a build that asks for what its harness cannot give: codex takes no subagents, `tools` or `user:` items and keeps the owner's own Codex MCP servers (the launch prints a note); opencode takes no subagents, `tools` or `agents_md: exclude`; pi takes no MCP server at all. Only a claude launch reports tokens at `jitso close`.
+A build's `harness:` is `claude`, `codex`, `opencode` or `pi`. The others honor less than Claude Code, and `jitso build validate` rejects a build that asks for what its harness cannot give: codex takes no subagents, `tools` or `user:` items and keeps the owner's own Codex MCP servers (the launch prints a note); opencode takes no subagents, `tools` or `agents_md: exclude`; pi takes no MCP server at all. Only a local claude launch reports tokens and a USD estimate at `jitso close`.
 
 Run `jitso arsenal` to see what a build may name; `--all` adds what a restricting allowlist leaves out. An absent or empty list is open. A conductor composes just in time: `jitso build draft -` (`id`, `model`, `effort` are enough) and launches the draft; `jitso build save <id>` is optional and asks nothing. User skills and MCP servers are `user:<name>`, restricted by `~/.jitso/jitso.yaml` when it lists any. OAuth servers are refused, and a literal secret in a user server's env, headers or args refuses the launch. Since JITSO v0.11 a Claude build may name a claude.ai connector as `cloud:<name>` (for example `cloud:supabase`); that worker reads the user settings layer, the only way connectors load, with the owner's plugins, user CLAUDE.md, user skills, user agents and every other MCP server cut. About 25 claude.ai skills, built-in plugin servers and the owner's `language` still reach it. A connector that `claude mcp list` does not show in that folder refuses the launch (exit 3) and names the ones available. Other harnesses refuse `cloud:`.
 
@@ -42,19 +53,39 @@ Before a real launch a top conductor tells the human the build and the brief, un
 
 The session name is `--name`, else the build id (suffixed while another live launch holds it): pass `--name <label>`, read the result on the card. The tab is titled `<name> [jitso:<id>]`; Claude Code may rewrite the live title to the name alone, so identify a worker by launch id or handle. The roster maps `<label>` to the launch id (`Launch id` column); the dispatch id still comes from `worker-list`.
 
+## The report (JITSO v0.12)
+
+`jitso launch` appends its own rules to `brief.md`, and they name the report file: `report.md` in the launch folder, as an absolute path. In `jitso` mode that file replaces `<scope path>/reports/<label>.md` of `templates/COMMON.md` and `templates/W-brief.md`: write the brief with their report sections and point its report path at the `report.md` the JITSO rules name, so the worker reads one path.
+
+| Session | Channel |
+|---|---|
+| fleet worker | writes `report.md`, then sends one `worker_done` (outcome, files, `--report-path`) with a body of at most three sentences. Questions go as `orca orchestration ask`, also at once when a file the brief names cannot be read |
+| direct | writes `report.md` and says its path in its last message |
+| cloud | ends with the report as its last message |
+
+`SendMessage` is for peers, never for a fleet worker's questions or final report. `report.md` is the one file a session may edit under `.jitso/launches/`. `jitso close` records its path as `report_path` in the end event when the file exists. Read the report before closing.
+
 ## Who is running and who talked
 
 | Command | What it gives |
 |---|---|
-| `jitso fleet [--json] [--all]` | read only: every session Orca lists, this project first (launch id, name, state, handle, parent, repo, title). A worker finds a named peer and its own row here |
+| `jitso fleet [--json] [--all]` | read only: every session Orca lists, this project first (launch id, name, state, handle, parent, repo, title). A worker finds a named peer here, and its own row marked `(you)` (`"self": true` in `--json`). A cloud launch shows state `cloud` and its address |
 | `jitso link <from> <to>` | records that one session talked to another; each side is a launch id, a terminal handle, a live session name or an exact tab title |
 | `jitso graph [--port <n>] [--json]` | for the human: a live view on `127.0.0.1` of sessions, hierarchy and who talked to whom, from any folder. It never reads message text |
 
-Every launched `brief.md` ends with the rule: find the peer with `jitso fleet`; between two Claude Code sessions use `SendMessage` to the session name, then run `jitso link`; otherwise, or when the message is held, declined or undelivered, `orca orchestration send --to <handle> --from <own handle>`, answered with `reply`. A Claude launch carries the owner's user settings, `crossSessionInbound` among them (see What travels); a session launched before JITSO v0.9 holds peer messages until it is relaunched. Orca warns that a terminal mailbox is lost if that terminal closes. A hand-opened session gets no rule: give it this section.
+A launched session has its launch id in `JITSO_LAUNCH_ID` (JITSO v0.12), and `fleet` finds its own row by that or by `ORCA_TERMINAL_HANDLE`; a cloud session has no `jitso` at all.
+
+Every local `brief.md` ends with the rule: find the peer with `jitso fleet`; between two Claude Code sessions use `SendMessage` to the session name, then run `jitso link`; otherwise, or when the message is held, declined or undelivered, `orca orchestration send --to <handle> --from "$ORCA_TERMINAL_HANDLE"`, answered with `reply`. A Claude launch carries the owner's user settings, `crossSessionInbound` among them (see What travels); a session launched before JITSO v0.9 holds peer messages until it is relaunched. Orca warns that a terminal mailbox is lost if that terminal closes. A hand-opened session gets no rule: give it this section.
 
 ## Close
 
-Instead of `worker-release`: `jitso close <launch id>` after integration is verified. It closes that terminal, confirms it is gone, then writes the end event; if it is still listed, nothing is written: retry. A Claude worker shows the owner's statusline since v0.10, but its cost of record is the `tokens:` line `jitso close` prints for a claude launch (also in the end event): tokens only, no dollar figure. Then the orphan audit and worktree removal as usual. At the end of the fleet run `jitso reap --run <run>`: it ends launches whose terminal is gone and prints every worker no launch explains (a native start).
+Instead of `worker-release`: `jitso close <launch id>` after integration is verified. It closes that terminal, confirms it is gone, then writes the end event; if it is still listed, nothing is written: retry. A Claude worker shows the owner's statusline since v0.10, but its cost of record is what `jitso close` prints for a local claude launch (see Cost). Then the orphan audit and worktree removal as usual. At the end of the fleet run `jitso reap --run <run>`: it ends launches whose terminal is gone and prints every worker no launch explains (a native start).
+
+## Cost
+
+`jitso close` prints the `tokens:` line and, since JITSO v0.12, a `cost:` line: `~US$ <x.xx>` estimated at API list prices of a stated date, which is not the plan's bill. A launch with a parent or children adds a `tree <root>:` total over its ended launches, and says how many still run. Copy both lines into the roster. `cost: unknown (...)` and a cloud launch's "not available" are the answer: record them as printed. The end event keeps `usd_estimate` and `prices_as_of` under `tokens`. The owner may override the built-in prices in `~/.jitso/jitso.yaml` (`prices:`).
+
+`jitso close` prices launches only. For the conductor's own session and its subagents, `jitso cost <transcript path|session id|launch id>` (JITSO v0.13) prints the same two lines for any Claude Code transcript, subagent transcripts included. It writes nothing and does not call Orca; an id or path with no readable transcript exits 3.
 
 ## Re-sync
 
