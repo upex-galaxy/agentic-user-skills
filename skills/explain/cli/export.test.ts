@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { NO_AUDIO_CODEC, pickAudioCodec } from '../engine/export.js';
 import { audioBlock } from './build.ts';
 import { findChrome } from './chrome.ts';
-import { exportLimit, exportVideo, parseAudioReport, readPageAudio, stills } from './export.ts';
+import { colorQuery, exportLimit, exportVideo, parseAudioReport, readPageAudio, stills } from './export.ts';
 import { audioLine, verifyVideo } from './index.ts';
 
 const temps: string[] = [];
@@ -64,6 +64,20 @@ describe('headless export', () => {
   }, 90_000);
 
   if (!chrome) { test.skip('needs a Chrome/Chromium binary (set EXPLAIN_CHROME)', () => {}); }
+});
+
+describe('color range', () => {
+  test('only Linux asks the page to convert the frames', () => {
+    expect(colorQuery('linux')).toEqual({ yuv: 'convert' });
+    expect(colorQuery('darwin')).toEqual({});
+  });
+
+  (chrome ? test : test.skip)('the converted path exports limited-range yuv420p', async () => {
+    const out = join(temp('explain-'), 'converted.mp4');
+    const html = await buildTestPage(1);
+    await exportVideo({ html, out, duration: 1, fps: 30, timeoutMs: 120_000, platform: 'linux' });
+    if (Bun.which('ffprobe')) { expect(await verifyVideo(out)).toEqual({ line: 'ffprobe: h264 yuv420p 1920x1080 30.00 fps OK', ok: true }); }
+  }, 150_000);
 });
 
 describe('audio track plumbing', () => {

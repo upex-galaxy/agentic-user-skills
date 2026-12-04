@@ -5,6 +5,7 @@ declare module '*/math.js';
 declare module '*/core.js';
 declare module '*/clock.js';
 declare module '*/camera.js';
+declare module '*/yuv.js';
 declare module '*/layout.js';
 declare module '*/text.js';
 declare module '*/qa.js';

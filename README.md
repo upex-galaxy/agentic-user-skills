@@ -83,7 +83,7 @@ claude.ai chat and Claude Code cloud sessions don't read the skills on your mach
 
 It publishes the skills listed in the `skills` array in [`skills/.claude-plugin/plugin.json`](skills/.claude-plugin/plugin.json). To publish another skill, add its `"./<name>"` line and push to `main`. The plugin sets no `version`, so Claude Code treats each new commit as an update. claude.ai may not pick up a push by itself: use **Check for updates** on the marketplace.
 
-One of them bundles a program: [`mkd`](skills/mkd/SKILL.md) (needs Bun). It ran from an installed plugin in Claude Code on macOS and in a cloud session, whose image already has Bun; in a cloud session it renders the page for a claude.ai artifact (`--artifact`). Listing it also shows it in claude.ai chat, where it is not tested, and a chat without code execution cannot run it.
+Two of them bundle a program: [`explain`](skills/explain/SKILL.md) (needs Bun and Chrome) and [`mkd`](skills/mkd/SKILL.md) (needs Bun). Both ran from an installed plugin in Claude Code on macOS and in a cloud session, whose image already has Bun and Chrome. In a cloud session, `mkd` renders the page for a claude.ai artifact (`--artifact`), and Chrome runs `explain` without its sandbox ([why that matters](skills/explain/references/render-remote.md)). Listing them also shows them in claude.ai chat, where they are not tested, and a chat without code execution cannot run them.
 
 If a machine also has these skills installed at user level, Claude Code lists both copies (`/grill-me` and `/upex-skills:grill-me`). To keep only the local one, run `claude plugin disable upex-skills@synced`.
 
