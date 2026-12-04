@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-// Offline checks for the claude-cloud environment scripts: the setup template, its renderer and the
-// secrets variant. Every value below is invented. Needs bash.
+// Offline checks for the claude-cloud environment scripts: the setup template, its renderer, the session
+// hook and the secrets variant. Every value below is invented. Needs bash and git.
 import { describe, expect, test } from 'bun:test';
 
 const DIR = resolve(import.meta.dir, '../skills/claude-cloud/scripts');
@@ -85,27 +85,150 @@ function sh(file: string, args: string[], env: Record<string, string> = {}, cwd 
   return { code: run.status, out: run.stdout, err: run.stderr };
 }
 
+// A PATH with only the given fakes and the system tools, so no real bun, npm, op or claude can answer.
+function fakes(name: string, tools: Record<string, string>) {
+  const dir = join(root, 'fakes', name);
+  mkdirSync(dir, { recursive: true });
+  for (const [tool, body] of Object.entries(tools)) {
+    script(join(dir, tool), `echo "${tool} $*" >> "$CALLS"\n${body}`);
+  }
+  return { dir, calls: join(dir, 'calls.log') };
+}
+
+function run(file: string, args: string[], fake: { dir: string, calls: string }, cwd: string, env: Record<string, string> = {}) {
+  writeFileSync(fake.calls, '');
+  const r = spawnSync('bash', [file, ...args], {
+    encoding: 'utf8',
+    cwd,
+    timeout: 30_000,
+    env: { PATH: `${fake.dir}:/usr/bin:/bin`, HOME: home, CALLS: fake.calls, ...env },
+  });
+  return { code: r.status, out: r.stdout, err: r.stderr, calls: readFileSync(fake.calls, 'utf8') };
+}
+
+function project(name: string, files: Record<string, string>) {
+  const dir = join(root, 'projects', name);
+  mkdirSync(join(dir, '.claude'), { recursive: true });
+  spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+  for (const [file, body] of Object.entries(files)) {
+    writeFileSync(join(dir, file), body);
+  }
+  return dir;
+}
+
+const render = (args: string[]) => sh('render-setup.sh', args, { CLAUDE_CLOUD_HOME: join(root, 'cc') });
+
 describe('render-setup.sh + setup-template.sh', () => {
-  test('renders names only, under the claude-cloud home', () => {
-    const r = sh('render-setup.sh', ['--names', 'APP_URL,API_KEY', '--name', 't'], { CLAUDE_CLOUD_HOME: join(root, 'cc') });
+  test('renders without variable names; op is off unless asked', () => {
+    const r = render(['--name', 't']);
     expect(r.code).toBe(0);
     expect(r.out.trim()).toBe(join(root, 'cc/setup/t.sh'));
-    expect(readFileSync(r.out.trim(), 'utf8')).toContain('NAMES="APP_URL API_KEY"');
+    expect(readFileSync(r.out.trim(), 'utf8')).toContain('OP_VERSION=""');
+    expect(readFileSync(render(['--op', '--name', 'o']).out.trim(), 'utf8')).toContain('OP_VERSION="v2.43.0"');
+    expect(readFileSync(render(['--op-version', 'v2.41.0', '--name', 'v']).out.trim(), 'utf8')).toContain('OP_VERSION="v2.41.0"');
+    expect(render(['--op-version', 'latest']).code).toBe(1);
   });
-  test('rejects a name that is not UPPER_SNAKE_CASE', () => {
-    expect(sh('render-setup.sh', ['--names', 'bad-name'], { CLAUDE_CLOUD_HOME: join(root, 'cc') }).code).toBe(1);
+  test('an old invocation with names still renders and says the names are ignored', () => {
+    for (const args of [['--names', 'APP_URL,API_KEY'], ['--names-file', '/no/such/file'], ['--names']]) {
+      const r = render([...args]);
+      expect(r.code).toBe(0);
+      expect(r.err).toContain('ignored: --names');
+      expect(readFileSync(r.out.trim(), 'utf8')).not.toContain('API_KEY');
+    }
   });
-  test('the rendered script writes .env once, skips empty names, prints no values', () => {
-    const repo = join(root, 'repo');
-    mkdirSync(repo, { recursive: true });
-    spawnSync('git', ['init', '-q'], { cwd: repo });
-    const rendered = sh('render-setup.sh', ['--names', 'APP_URL,API_KEY,EMPTY', '--name', 'run'], { CLAUDE_CLOUD_HOME: join(root, 'cc') }).out.trim();
-    const run = () => spawnSync('bash', [rendered], { encoding: 'utf8', cwd: repo, env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, APP_URL: 'https://example.test', API_KEY: 'fake-secret-123', EMPTY: '' } });
-    const first = run();
-    expect(first.stdout).toContain('.env written with 2 variables');
-    expect(first.stdout + first.stderr).not.toContain('fake-secret-123');
-    expect(readFileSync(join(repo, '.env'), 'utf8')).toBe('APP_URL=\'https://example.test\'\nAPI_KEY=\'fake-secret-123\'\n');
-    expect(run().stdout).toContain('left untouched');
+  test('the template writes no .env and fetches no installer', () => {
+    const body = readFileSync(join(DIR, 'setup-template.sh'), 'utf8');
+    expect(body).not.toContain('bun.sh');
+    expect(body).not.toMatch(/>\s*\.env/);
+  });
+
+  const setup = (fake: ReturnType<typeof fakes>, cwd: string, args: string[] = [], env: Record<string, string> = {}) => {
+    const rendered = render([...args, '--name', 'run']).out.trim();
+    const status = join(fake.dir, 'status');
+    const r = run(rendered, [], fake, cwd, { CLAUDE_CLOUD_SETUP_STATUS: status, ...env });
+    return { ...r, status: readFileSync(status, 'utf8') };
+  };
+
+  test('installs with bun and records it', () => {
+    const r = setup(fakes('bun-ok', { bun: 'exit 0', npm: 'exit 0' }), project('bun', { 'package.json': '{}', 'bun.lock': '' }));
+    expect(r.code).toBe(0);
+    expect(r.calls).toBe('bun install --frozen-lockfile\n');
+    expect(r.status).toBe('deps: ok (bun)\nfinished\n');
+  });
+  test('bun fails: falls back to npm without writing a lockfile, and says so', () => {
+    const r = setup(fakes('bun-bad', { bun: 'exit 1', npm: 'exit 0' }), project('fallback', { 'package.json': '{}', 'bun.lock': '' }));
+    expect(r.calls).toContain('npm install --no-package-lock');
+    expect(r.status).toContain('deps: WARNING installed with npm');
+    expect(existsSync(join(root, 'projects/fallback/.env'))).toBe(false);
+  });
+  test('every manager fails: loud, recorded, still exit 0', () => {
+    const r = setup(fakes('all-bad', { bun: 'exit 1', npm: 'exit 1', pnpm: 'exit 1' }), project('broken', { 'package.json': '{}' }));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('FAILED');
+    expect(r.status).toContain('deps: FAILED');
+    expect(r.status).toContain('finished WITH FAILURES');
+  });
+  test('--op installs the pinned CLI from cache.agilebits.com, and records a failed download', () => {
+    const opBin = join(root, 'opbin');
+    mkdirSync(opBin, { recursive: true });
+    const ok = fakes('op-ok', { curl: 'exit 0', unzip: `printf '#!/bin/sh\\n' > "${opBin}/op"; chmod +x "${opBin}/op"` });
+    const empty = project('nodeps', {});
+    const r = setup(ok, empty, ['--op'], { CLAUDE_CLOUD_OP_BIN_DIR: opBin });
+    expect(r.calls).toContain('https://cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_linux_amd64_v2.43.0.zip');
+    expect(r.status).toContain('op: ok (v2.43.0)');
+    const bad = setup(fakes('op-bad', { curl: 'exit 22', unzip: 'exit 0' }), empty, ['--op'], { CLAUDE_CLOUD_OP_BIN_DIR: opBin });
+    expect(bad.code).toBe(0);
+    expect(bad.status).toContain('op: FAILED to install v2.43.0');
+  });
+});
+
+describe('session-start-template.sh', () => {
+  const hook = join(DIR, 'session-start-template.sh');
+  const repo = project('hook', {
+    '.env.op': 'DB_URL=op://dev/db/url\nexport API_KEY="op://dev/api/key"\nPLAIN=fake-plain-999\n',
+  });
+  const fake = fakes('hook', {
+    op: 'case "$1" in\n  whoami) echo "fake-account-detail"; exit ' + '$' + '{OP_RC:-0} ;;\n  run) while [ "$1" != -- ]; do shift; done; shift; exec "$@" ;;\nesac',
+    service: 'exit 0',
+  });
+  const status = join(root, 'hook-status');
+  writeFileSync(status, 'deps: ok (bun)\nfinished\n');
+  const base = { CLAUDE_CODE_REMOTE: 'true', CLAUDE_PROJECT_DIR: repo, CLAUDE_CLOUD_SETUP_STATUS: status, CLAUDE_CLOUD_AUTH_INSTALL_LOG: join(root, 'auth.log'), OP_SERVICE_ACCOUNT_TOKEN: 'fake-token-123' };
+
+  test('does nothing outside a cloud session', () => {
+    const r = run(hook, [], fake, repo, { ...base, CLAUDE_CODE_REMOTE: '', CLAUDE_CLOUD_SERVICES: 'postgresql' });
+    expect(r.code).toBe(0);
+    expect(r.out + r.calls).toBe('');
+  });
+  test('reports status and names, never values; starts no service by default', () => {
+    const r = run(hook, [], fake, repo, { ...base, CLAUDE_CLOUD_EXPECT_NAMES: 'APP_URL MISSING', APP_URL: 'fake-value-456' });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('setup deps: ok (bun)');
+    expect(r.out).toContain('APP_URL is set');
+    expect(r.out).toContain('MISSING is NOT set');
+    expect(r.out).toContain('.env.op references: DB_URL API_KEY');
+    expect(r.out).toContain('op signed in');
+    for (const secret of ['fake-value-456', 'fake-token-123', 'fake-plain-999', 'fake-account-detail', 'op://']) {
+      expect(r.out + r.err).not.toContain(secret);
+    }
+    expect(r.calls).not.toContain('service');
+  });
+  test('runs the credentialed install under op run, keeps its output out of the context, starts opted-in services', () => {
+    const r = run(hook, [], fake, repo, { ...base, CLAUDE_CLOUD_AUTH_INSTALL: 'echo fake-install-output', CLAUDE_CLOUD_SERVICES: 'postgresql redis' });
+    expect(r.calls).toContain('op run --env-file .env.op -- bash -c');
+    expect(r.out).toContain('credentialed install ok');
+    expect(r.out).not.toContain('fake-install-output');
+    expect(r.calls).toContain('service postgresql start');
+    expect(r.calls).toContain('service redis-server start');
+  });
+  test('a failed sign-in or a missing token is visible and skips the install, still exit 0', () => {
+    for (const extra of [{ OP_RC: '1' }, { OP_SERVICE_ACCOUNT_TOKEN: '' }] as Record<string, string>[]) {
+      const r = run(hook, [], fake, repo, { ...base, ...extra, CLAUDE_CLOUD_AUTH_INSTALL: 'true' });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain('op FAILED');
+      expect(r.out).toContain('credentialed install skipped');
+      expect(r.calls).not.toContain('op run');
+    }
   });
 });
 
