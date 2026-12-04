@@ -1,0 +1,38 @@
+{
+  "es": {
+    "back": "Atrás",
+    "next": "Siguiente",
+    "reveal": "Mostrar más",
+    "more": "Ver más",
+    "close": "Cerrar",
+    "map": "Mapa",
+    "mapTitle": "Mapa de la página",
+    "here": "estás aquí",
+    "seen": "ya la viste",
+    "source": "Fuente",
+    "theme": "Cambiar tema",
+    "screens": "Pantallas",
+    "position": "{n} de {total}",
+    "below": "Sigue abajo",
+    "steps": "Paso {n} de {total}",
+    "noscript": "Esta página necesita JavaScript."
+  },
+  "en": {
+    "back": "Back",
+    "next": "Next",
+    "reveal": "Show more",
+    "more": "Read more",
+    "close": "Close",
+    "map": "Map",
+    "mapTitle": "Page map",
+    "here": "you are here",
+    "seen": "visited",
+    "source": "Source",
+    "theme": "Switch theme",
+    "screens": "Screens",
+    "position": "{n} of {total}",
+    "below": "More below",
+    "steps": "Step {n} of {total}",
+    "noscript": "This page needs JavaScript."
+  }
+}

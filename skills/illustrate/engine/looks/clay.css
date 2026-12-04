@@ -1,0 +1,9 @@
+/* clay: warm paper, brick accent, book serif headings over a system sans. */
+:root {
+  --bg: light-dark(#faf5ee, #17120f); --card: light-dark(#fffdfa, #221b17); --ink: light-dark(#241a14, #f6eee6);
+  --mute: light-dark(#5e4d42, #cdbcae); --line: light-dark(#e3d5c6, #473a31); --acc: light-dark(#a63d17, #ff9e74);
+  --soft: light-dark(#fbe7dc, #43271b); --ok: light-dark(#27693f, #7fd19a); --warn: light-dark(#7d5200, #eec067);
+  --bad: light-dark(#a8203a, #ff93a0); --on-acc: light-dark(#ffffff, #241a14);
+  --head: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+  --text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

@@ -53,6 +53,7 @@ Skills marked Manual only run when you type their command. Each adapted skill ke
 | [`secret-management`](skills/secret-management/SKILL.md) | — | **Keeps secrets out of chat, files and AI context**: the rules a session follows whenever a secret is near, what to do when a value is pasted in chat, and a 1Password setup for teams, agents and CI built on references instead of values. Ships a script that lists `file:KEY` pairs that look like plaintext secrets and never prints a value. Own skill. MIT. |
 | [`cli-accounts`](skills/cli-accounts/SKILL.md) | — | **Personal and work accounts for command-line tools**, selected by folder with direnv, so agents in different repos run at the same time without switching. Ships a read-only audit that checks every work repo, worktree and Orca folder resolves the work profile and `$HOME` resolves none. Your paths live in `~/.cli-accounts/config`. Needs bash, git and direnv. Own skill. MIT. |
 | [`wake-on`](skills/wake-on/SKILL.md) | — | **Watches something until it changes and wakes the session**, at zero model tokens while waiting: a PR review, a CI run, or anything a shell command prints. A watcher survives any number of events, reports its own failure, and ends when you say so or when the PR it watches is merged or closed. Bash only (`gh` and `jq` for the GitHub presets); state under `~/.wake-on/`. Own skill. MIT. |
+| [`wake-sessions`](skills/wake-sessions/SKILL.md) | — | **Wakes up Claude Code sessions in Orca tabs** that dropped or got stuck after a reboot or a long pause: a read-only dry run maps each tab to its session with its evidence, context size and account, then the safe ones are resumed one canary first, asked what is still pending and mapped to a close. Ships `scripts/survey.py` (Python 3 standard library only, writes nothing); needs the `orca` CLI. Own skill. MIT. |
 | [`claude-cloud`](skills/claude-cloud/SKILL.md) | — | **Runs Claude Code cloud sessions in parallel**, one per unit of work: launch, wake from the web UI so the session gets the claude.ai connectors, queue, watch, harvest through git, and a table of measured traps. Bash scripts; needs `claude`, `git`, `playwright-cli`, Chrome and `python3`, plus a signed-in Playwright profile in `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE`. State under `~/.claude-cloud/`. Own skill. MIT. |
 | [`playwright-profiles`](skills/playwright-profiles/SKILL.md) | — | **Keeps browser logins across `playwright-cli` runs** without exposing cookies: dedicated profiles per account and role, human login, one writer at a time, safe handoffs to workers. Headless by default; each machine notes beside a profile when it needs a visible window. Needs `playwright-cli`. Own skill. MIT. |
 
@@ -75,13 +76,15 @@ That is a different install path, in the same repo:
 
 ### Skills in claude.ai and cloud sessions
 
-claude.ai chat and Claude Code cloud sessions don't read the skills on your machine. The `upex-skills` plugin delivers selected instruction-only skills to your claude.ai account:
+claude.ai chat and Claude Code cloud sessions don't read the skills on your machine. The `upex-skills` plugin delivers selected skills to your claude.ai account:
 
 1. In claude.ai, open **Customize > Plugins > Add > Add marketplace** and enter `upex-galaxy/agentic-user-skills`.
 2. Turn on **Sync automatically** for that marketplace.
 3. Add **UPEX Skills**, then start a new session.
 
-It publishes the instruction-only skills listed in the `skills` array in [`skills/.claude-plugin/plugin.json`](skills/.claude-plugin/plugin.json). To publish another skill, add its `"./<name>"` line and push to `main`. The plugin sets no `version`, so Claude Code treats each new commit as an update. claude.ai may not pick up a push by itself: use **Check for updates** on the marketplace.
+It publishes the skills listed in the `skills` array in [`skills/.claude-plugin/plugin.json`](skills/.claude-plugin/plugin.json). To publish another skill, add its `"./<name>"` line and push to `main`. The plugin sets no `version`, so Claude Code treats each new commit as an update. claude.ai may not pick up a push by itself: use **Check for updates** on the marketplace.
+
+Two of them bundle a program: [`explain`](skills/explain/SKILL.md) (needs Bun and Chrome) and [`mkd`](skills/mkd/SKILL.md) (needs Bun). Both ran from an installed plugin in Claude Code on macOS and in a cloud session, whose image already has Bun and Chrome. In a cloud session, `mkd` renders the page for a claude.ai artifact (`--artifact`), and Chrome runs `explain` without its sandbox ([why that matters](skills/explain/references/render-remote.md)). Listing them also shows them in claude.ai chat, where they are not tested, and a chat without code execution cannot run them.
 
 If a machine also has these skills installed at user level, Claude Code lists both copies (`/grill-me` and `/upex-skills:grill-me`). To keep only the local one, run `claude plugin disable upex-skills@synced`.
 
@@ -167,7 +170,7 @@ agentic-user-skills/
 ## Conventions
 
 - **Decoupled CLIs.** Any bundled CLI imports **runtime built-ins only** (Bun / `node:` built-ins) — zero external npm deps, relative imports only. This is what lets a skill travel via `bunx skills add` and stay independently extractable.
-- **Python exception.** `content-teardown` bundles one Python 3 script (standard library only, no pip install) because its job is to orchestrate `yt-dlp`, `ffmpeg` and `gallery-dl`. `recursive-self-improvement` does the same with `scripts/rsi.py` for transcript scoring, hashing and diffs. Bun stays the rule for any CLI that ships TypeScript.
+- **Python exception.** `content-teardown` bundles one Python 3 script (standard library only, no pip install) because its job is to orchestrate `yt-dlp`, `ffmpeg` and `gallery-dl`. `recursive-self-improvement` does the same with `scripts/rsi.py` for transcript scoring, hashing and diffs. `wake-sessions` does it with `scripts/survey.py`, a read-only reader of Orca, process and transcript state. Bun stays the rule for any CLI that ships TypeScript.
 - **Shell skills.** `secret-management`, `cli-accounts`, `wake-on` and `claude-cloud` bundle bash scripts, because their job is to drive other command-line tools (`gh`, `direnv`, `git`, `claude`, `playwright-cli`). They run straight from the skill directory.
 - **Zero host footprint.** A bundled tool writes its output (caches, results, artifacts) under the user's home (e.g. `~/.mkd/`), never the consumer repo's cwd.
 - **Plugins fail silent.** A plugin hook runs on every turn, so it must never interrupt the session. Any failure path — missing config, dead endpoint, absent dependency — exits 0 without output.

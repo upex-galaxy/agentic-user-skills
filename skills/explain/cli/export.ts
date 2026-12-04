@@ -6,6 +6,11 @@ import { findChrome, isHeadlessShell } from './chrome.ts';
 import { withErrorProbe } from './headless.ts';
 import { BadRequest, runSession } from './session.ts';
 
+/** Chrome on Linux encodes a canvas as full range, so the export page converts the frames there. */
+export function colorQuery(platform: string = process.platform): Record<string, string> {
+  return platform === 'linux' ? { yuv: 'convert' } : {};
+}
+
 /** The page's mix report (engine/audio.js) plus the codec the page chose, as POSTed to /__audio. */
 export interface ExportAudio {
   codec: string
@@ -85,7 +90,7 @@ export function stillName(index: number, scene: string, lt: number): string {
   return `${String(index + 1).padStart(2, '0')}-${slug}@${Math.round(lt * 100) / 100}.png`;
 }
 
-export async function exportVideo(opts: { html: string, out: string, duration: number, fps?: number, bitrate?: number, timeoutMs?: number, assetsDir?: string, launch?: (url: string) => ChromeHandle }): Promise<ExportResult> {
+export async function exportVideo(opts: { html: string, out: string, duration: number, fps?: number, bitrate?: number, timeoutMs?: number, assetsDir?: string, launch?: (url: string) => ChromeHandle, platform?: string }): Promise<ExportResult> {
   if (!opts.launch) {
     const binary = findChrome();
     if (binary && isHeadlessShell(binary)) {
@@ -96,7 +101,7 @@ export async function exportVideo(opts: { html: string, out: string, duration: n
   let bytes = 0;
   let audio: ExportAudio | undefined;
   const hasAudio = readPageAudio(opts.html) !== null;
-  const query: Record<string, string> = { export: '1' };
+  const query: Record<string, string> = { export: '1', ...colorQuery(opts.platform) };
   if (opts.bitrate) { query.bitrate = String(Math.round(opts.bitrate)); }
   const session = await runSession({
     html: withErrorProbe(opts.html),

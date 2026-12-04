@@ -1,7 +1,7 @@
 # 1Password setup for a project that has nothing yet
 
 Contents: accounts, install and app integration, two accounts, vaults and sharing, items and references,
-loading methods, rotation, and a table of when to use each method.
+loading methods, rotation, personal projects, and the official Claude plugin.
 
 Source: the official documentation at `https://www.1password.dev/` and hands-on use on macOS.
 Anything the documentation does not state is marked "check the official docs". Each step says who does it:
@@ -187,3 +187,24 @@ work account, and keep work secrets in work
 vaults only. The built-in Private vault works for you alone (`op://Private/<item>/<field>`). A service
 account cannot read it, so give CI a custom vault. Whether a given feature exists on a personal plan:
 check the official docs.
+
+## 10. The official Claude plugin and MCP server
+
+The [1Password Developer Tools plugin for Claude Code](https://www.1password.dev/environments/claude-plugin)
+adds a skill and the configuration of the
+[1Password Environments MCP server](https://www.1password.dev/environments/mcp-server).
+
+**It is for the local machine.** The server runs as part of the desktop app, asks for approval on screen and
+supports local clients only (`stdio`); the server and mounted `.env` files are Mac and Linux only. That it
+cannot work inside a cloud VM is an inference from those requirements. For cloud sessions use
+`cloud-agents.md`.
+
+Through the MCP server an agent lists, creates and renames Environments, lists secret names, adds secrets
+and mounts a local `.env`. The server never returns stored values.
+
+**Do not use its import of an existing `.env` file.** The plugin's skill reads the file to get names and
+values and passes the values to 1Password, so they enter the model's context even though they are not
+printed. That conflicts with rule 3 of `SKILL.md`. The person imports in the app instead (section 8). If
+the plugin's import already ran, **rotate every imported secret**, which 1Password also asks for anything
+that was stored in plaintext. Once you approve access, an agent can read a mounted `.env` too (section 6).
+

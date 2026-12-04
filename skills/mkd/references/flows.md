@@ -1,6 +1,6 @@
 # MKD flows: exact steps per environment
 
-Read the section for the flow `SKILL.md` picked. `<skill-dir>` is the skill's install directory (`<repo>/.claude/skills/mkd` or `~/.claude/skills/mkd`). Specs live at `~/.mkd/spec-<name>.json`; output lands under `~/.mkd/`.
+Read the section for the flow `SKILL.md` picked. `<skill-dir>` is the skill's install directory (`<repo>/.claude/skills/mkd`, `~/.claude/skills/mkd`, or the base directory a plugin install shows). Specs live at `~/.mkd/spec-<name>.json`; output lands under `~/.mkd/`.
 
 ## Artifact mode (Claude Code with artifact tools)
 
