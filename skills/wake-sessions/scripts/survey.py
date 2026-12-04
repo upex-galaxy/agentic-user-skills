@@ -20,6 +20,8 @@ import sys
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 RESUME_HEAD = "Resume this session with"
 RESUME_CMD = re.compile(r"claude\b.*?(?:--resume|\s-r)[ =]+(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+# Claude prints the settings a resume needs in front of the command, e.g. CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1.
+RESUME_ENV = re.compile(r"((?:\bCLAUDE_[A-Z0-9_]+=[\w.-]+\s+)+)claude\b")
 STATUS_ID = re.compile(r"Session ID:\s*(" + UUID + ")")
 # Footers of pickers and dialogs. A working turn shows "esc to interrupt", which stays out.
 MENU = re.compile(r"Enter to (?:resume|confirm|select|continue)|Esc to (?:cancel|close|exit)|Do you want to proceed\?")
@@ -53,7 +55,7 @@ def lines_of(tail):
 
 
 def resume_line(tail):
-    """(value, fresh) from the last "Resume this session with" block, else (None, False).
+    """(value, fresh, env prefix) from the last "Resume this session with" block, else (None, False, "").
 
     Fresh means nothing happened in the shell afterwards: at most the prompt follows the command.
     """
@@ -65,9 +67,10 @@ def resume_line(tail):
             found = RESUME_CMD.search(line)
             if found:
                 value = next(group for group in found.groups() if group)
-                return value, len(lines) - offset - 1 <= 1
-        return None, False
-    return None, False
+                env = RESUME_ENV.search(line)
+                return value, len(lines) - offset - 1 <= 1, env.group(1) if env else ""
+        return None, False, ""
+    return None, False, ""
 
 
 def has_menu(tail):
@@ -197,7 +200,7 @@ def judge(sources):
 
 def gather_sources(store, folder, tail, titles, message):
     sources = {}
-    value, fresh = resume_line(tail)
+    value, fresh, _ = resume_line(tail)
     if value:
         ids = {value} if re.fullmatch(UUID, value) and store.paths(value) else store.by_title(folder, clean_title(value))
         sources["resume-line" if fresh else "old-resume-line"] = ids
@@ -271,7 +274,9 @@ def owners(session, names, live, commands):
         if "--fork-session" in command:
             continue
         for value in wanted:
-            if re.search(r"(?:--resume|--session-id|\s-r)[ =]+" + re.escape(value) + r"(?:\s+-|$)", command):
+            # A name may hold spaces, so it must end the command or meet a flag. An id ends at any space.
+            end = r"(?:\s|$)" if value == session else r"(?:\s+-|$)"
+            if re.search(r"(?:--resume|--session-id|\s-r)[ =]+" + re.escape(value) + end, command):
                 found.add(pid)
     return sorted(found)
 
@@ -303,6 +308,8 @@ def decide(row, warn, handoff):
     state = row["state"]
     if row.get("self"):
         return "this session"
+    if state == "chat":
+        return "leave: Orca chat, not a tab to resume"
     if state in ("menu", "waiting"):
         return "tell the owner: waiting on a human"
     if state.startswith("alive"):
@@ -317,7 +324,9 @@ def decide(row, warn, handoff):
         return "do not resume: already open in pid " + ", ".join(map(str, row["owners"]))
     elif row["problem"]:
         return "do not resume: " + row["problem"]
-    elif (row["context"] or 0) >= handoff:
+    elif row["context"] is None:
+        return "do not resume: context size unknown"
+    elif row["context"] >= handoff:
         return "hand off to a new session instead of --resume"
     else:
         action = "would resume"
@@ -344,6 +353,7 @@ def survey(selector, store, live, commands, args):
         if pane not in seen:
             terminal = {"worktreePath": (agent.get("worktreeId") or "").split("::", 1)[-1], "ptyId": None}
             rows.append(row_for(store, live, commands, terminal, pane, agent, []))
+    rows += [chat_row(a) for a in agents if a.get("kind") == "chat"]
     claimed = {}
     for row in rows:
         if row["session"] and row["verdict"] == "certain":
@@ -358,17 +368,33 @@ def survey(selector, store, live, commands, args):
     return rows
 
 
+def blank_row(title, handle, pane, folder, pty):
+    return {"title": title, "handle": handle, "pane": pane, "folder": folder, "pty": pty, "state": None,
+            "session": None, "verdict": "none", "evidence": [], "context": None, "model": None, "mode": None,
+            "env": "", "account": None, "problem": None, "owners": [], "notes": [], "self": False}
+
+
+def chat_row(agent):
+    """An Orca chat has no tab to type into. It is listed so the map and the shared checkout are complete."""
+    session = agent.get("orcaSessionId")
+    folder = (agent.get("worktreeId") or "").split("::", 1)[-1]
+    row = blank_row(agent.get("title") or "(untitled chat)", f"orca_session_id:{session}",
+                    agent.get("paneKey") or str(session), folder, False)
+    row.update(state="chat", verdict="orca chat", evidence=[f"state {agent.get('state') or 'unknown'}"],
+               self=bool(session) and session == os.environ.get("ORCA_AGENT_SESSION_ID"))
+    return row
+
+
 def row_for(store, live, commands, terminal, pane, agent, tail):
     folder = terminal.get("worktreePath") or ""
     handle = terminal.get("handle")
     title = terminal.get("paneTitle") or terminal.get("title") or (agent or {}).get("title") or "(untitled)"
     mine = [p for p in live if (p["pane"] == pane or (handle and p["handle"] == handle)) and p["kind"] == "interactive"]
-    row = {"title": title, "handle": handle, "pane": pane, "folder": folder, "pty": bool(terminal.get("ptyId")),
-           "session": None, "verdict": "none", "evidence": [], "context": None, "model": None, "mode": None,
-           "account": None, "problem": None, "owners": [], "notes": [],
-           "self": bool(handle) and handle == os.environ.get("ORCA_TERMINAL_HANDLE")}
+    row = blank_row(title, handle, pane, folder, bool(terminal.get("ptyId")))
+    row["self"] = bool(handle) and handle == os.environ.get("ORCA_TERMINAL_HANDLE")
     harness = terminal.get("agentIdentity") or (agent or {}).get("agent")
-    value, _ = resume_line(tail)
+    value, fresh, env = resume_line(tail)
+    row["env"] = env if fresh else ""
     if mine:
         proc = mine[0]
         status = proc["status"]
@@ -456,7 +482,7 @@ def render(report):
         for number, row in enumerate(block["rows"], 1):
             extra = list(row["notes"])
             if row["action"].startswith("would resume"):
-                extra.append(f"command: claude --resume {row['session']}   (last model {row['model']}, permission mode {row['mode']})")
+                extra.append(f"command: {row['env']}claude --resume {row['session']}   (last model {row['model']}, permission mode {row['mode']})")
             out += [f"- #{number}: {note}" for note in extra]
         for folder, info in block["checkouts"].items():
             line = f"- checkout `{folder}`: branch `{info['branch']}`, {info['dirty']} uncommitted paths, {info['sessions']} tabs share it"
@@ -483,10 +509,11 @@ def self_check():
     uid = "11111111-2222-3333-4444-555555555555"
     other = "99999999-2222-3333-4444-555555555555"
     exited = ["Resume this session with:", f"claude --resume {uid}", "me@host repo %"]
-    assert resume_line(exited) == (uid, True)
-    assert resume_line([*exited, "$ ls", "a b", "me@host repo %"]) == (uid, False)
-    assert resume_line(["Resume this session with:", 'claude --resume "my name"']) == ("my name", True)
-    assert resume_line(["nothing here"]) == (None, False)
+    assert resume_line(exited) == (uid, True, "")
+    assert resume_line([*exited, "$ ls", "a b", "me@host repo %"]) == (uid, False, "")
+    assert resume_line(["Resume this session with:", 'claude --resume "my name"']) == ("my name", True, "")
+    assert resume_line(["Resume this session with:", f"CLAUDE_CODE_X=1 claude --resume {uid}"]) == (uid, True, "CLAUDE_CODE_X=1 ")
+    assert resume_line(["nothing here"]) == (None, False, "")
     assert has_menu(["  Space to preview · Enter to", "  resume · Esc to close"])
     assert has_menu(["Type to search · Enter to resume · Esc to close"])
     assert has_menu(["Do you want to proceed?", "❯ 1. Yes", "  2. No"])
@@ -503,6 +530,7 @@ def self_check():
     assert env == {"ORCA_PANE_KEY": "a:b", "ORCA_TERMINAL_HANDLE": "term_x"}
     commands = [(7, f"claude --effort high --resume {uid}"), (8, "claude --resume my tab"), (9, "claude --resume my tab-2")]
     assert owners(uid, ["my tab"], [], commands) == [7, 8]
+    assert owners(uid, [], [], [(3, f"claude --resume {uid} go on")]) == [3]
     base = {"state": "exited", "verdict": "certain", "owners": [], "problem": None, "context": 10}
     assert decide(base, 500, 700) == "would resume"
     assert decide(dict(base, context=600), 500, 700) == "would resume; warn: large context"
@@ -510,6 +538,10 @@ def self_check():
     assert decide(dict(base, verdict="doubt"), 500, 700).startswith("do not resume")
     assert decide(dict(base, owners=[7]), 500, 700).startswith("do not resume")
     assert decide(dict(base, state="menu"), 500, 700).startswith("tell the owner")
+    assert decide(dict(base, context=None), 500, 700).startswith("do not resume")
+    assert decide(dict(base, problem="account mismatch"), 500, 700) == "do not resume: account mismatch"
+    chat = chat_row({"orcaSessionId": uid, "worktreeId": "r::/tmp/x", "state": "done"})
+    assert chat["folder"] == "/tmp/x" and decide(chat, 500, 700).startswith("leave")
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, uid + ".jsonl")

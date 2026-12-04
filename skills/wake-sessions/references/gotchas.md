@@ -9,9 +9,11 @@ once or reproduced. Orca behaviour changes between versions: check `orca skills 
 |---|---|---|
 | 2026-12-03 | `orca terminal send` to a tab created seconds before failed with `agent_session_ownership_unknown` | create the tab with the command in it: `terminal create --command` worked |
 | 2026-12-04 (once, Orca 1.4.281) | a sleeping tab came back by itself during a survey: another session had mailed it with `orchestration send`, and Orca relaunched `claude --resume` and typed the "you have a message" note. The `orca-cli` guide says a sleeping terminal agent cannot be messaged | treat mail to a sleeping tab as a resume: run the checks first, and survey again before resuming anything |
+| 2026-12-04 (once, Orca 1.4.281) | `terminal send` without `--enter` to an asleep tab was accepted, and within seconds Orca opened a new shell and ran `claude --resume <id>` with its own flags. The typed text showed nowhere | type without `--enter`, read the screen, then decide. A send with `--enter` could submit the command to the agent as a prompt |
+| 2026-12-04 (once, Orca 1.4.281) | after that wake, `orchestration send` answered "has typed text that is not sent yet; delivery is held" although the input box was empty. Ctrl+U released it and the mail arrived | read the `warnings` of the send; clear only text you typed |
+| 2026-12-04 (Claude Code 2.1.336) | the resume line read `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 claude --resume <id>`, and the session said it resumes only with that mode on | copy the prefix with the command |
 
-Not exercised yet: `terminal send` into a tab with no live process, and `orca worktree activate` as a
-way to wake sleeping agents.
+Not exercised yet: `orca worktree activate` as a way to wake sleeping agents.
 
 ## Mapping a tab to a session
 
