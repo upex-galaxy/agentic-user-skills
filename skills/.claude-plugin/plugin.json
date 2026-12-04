@@ -2,7 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "upex-skills",
   "displayName": "UPEX Skills",
-  "description": "Selected instruction-only skills from UPEX Galaxy, for claude.ai and Claude Code cloud sessions.",
+  "description": "Selected skills from UPEX Galaxy, for claude.ai and Claude Code cloud sessions.",
   "author": {
     "name": "UPEX Galaxy",
     "url": "https://github.com/upex-galaxy"
@@ -14,10 +14,12 @@
     "./blast-radius",
     "./diagnosing-bugs",
     "./domain-modeling",
+    "./explain",
     "./grill-me",
     "./grill-with-docs",
     "./grilling",
     "./humanizer",
+    "./mkd",
     "./research",
     "./retro",
     "./teach",

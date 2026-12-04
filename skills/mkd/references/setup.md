@@ -30,6 +30,7 @@ bun "<skill-dir>/cli/index.ts" <specPath> [flags]
 | --- | --- |
 | Project | `<repo>/.claude/skills/mkd` |
 | User (global) | `~/.claude/skills/mkd` |
+| Plugin (`upex-skills`, claude.ai and cloud sessions) | the skill's base directory, as the harness shows it when the skill loads |
 
 Installed via the skills CLI: `bunx skills add <repo-or-url> mkd` (project) or
 `bunx skills add --global <repo-or-url> mkd` (user level).

@@ -4,8 +4,9 @@
 // Every POST carries the per-run token the CLI put in the page URL (?token=) as the x-explain-token header.
 // A page with audio (sound effects or narration) gets an AAC (else Opus) track built from the page mix, and the export
 // POSTs the mix report to /__audio before the MP4.
-import { AudioBufferSource, BufferTarget, CanvasSource, getFirstEncodableAudioCodec, Mp4OutputFormat, Output } from '../vendor/mediabunny.min.mjs';
+import { AudioBufferSource, BufferTarget, CanvasSource, getFirstEncodableAudioCodec, Mp4OutputFormat, Output, VideoSample, VideoSampleSource } from '../vendor/mediabunny.min.mjs';
 import { pageMix } from './page-audio.js';
+import { i420Reader } from './yuv.js';
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
@@ -55,15 +56,18 @@ function mixBuffer({ left, right }, length) {
  * MP4 bytes (ArrayBuffer) of the canvas animation. With page audio (`engine` + `audio`), adds a 48 kHz stereo track of
  * exactly frames / fps seconds; `onAudio({ codec, ...report })` then receives the codec and the mix report.
  */
-export async function encodeMp4({ canvas, render, duration, fps = 30, bitrate = DEFAULT_BITRATE, engine, prepare = engine?.prepare, audio, onAudio }) {
+export async function encodeMp4({ canvas, render, duration, fps = 30, bitrate = DEFAULT_BITRATE, engine, prepare = engine?.prepare, audio, onAudio, convertYuv = false }) {
   if (typeof VideoEncoder === 'undefined') { throw new TypeError('WebCodecs VideoEncoder is not available in this browser'); }
   const codec = await pickAvcCodec(bitrate, fps);
   const mixed = audio ? pageMix(engine, audio) : null;
   const audioCodec = mixed ? await pickAudioCodec() : null;
   if (audioCodec === 'opus') { console.warn('Exporting Opus audio: QuickTime may not play Opus inside MP4.'); }
   const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
-  // CanvasSource wraps VideoFrame(canvas): RGB canvas converts to limited-range BT.709 yuv420p.
-  const source = new CanvasSource(canvas, { codec: 'avc', bitrate, fullCodecString: codec, keyFrameInterval: 2 });
+  // CanvasSource wraps VideoFrame(canvas): on macOS the RGB canvas converts to limited-range BT.709 yuv420p. Chrome on
+  // Linux encodes it as full range, so there (convertYuv) the page converts each frame itself.
+  const encoding = { codec: 'avc', bitrate, fullCodecString: codec, keyFrameInterval: 2 };
+  const read = convertYuv ? i420Reader(canvas) : null;
+  const source = read ? new VideoSampleSource(encoding) : new CanvasSource(canvas, encoding);
   output.addVideoTrack(source, { frameRate: fps });
   const sound = mixed ? new AudioBufferSource({ codec: audioCodec, bitrate: AUDIO_BITRATE }) : null;
   if (sound) { output.addAudioTrack(sound); }
@@ -79,7 +83,14 @@ export async function encodeMp4({ canvas, render, duration, fps = 30, bitrate = 
   for (let i = 0; i < frames; i++) {
     await prepare?.(i / fps);
     render(i / fps);
-    await source.add(i / fps, 1 / fps);
+    if (read) {
+      const sample = new VideoSample(read(i / fps, 1 / fps));
+      await source.add(sample);
+      sample.close();
+    }
+    else {
+      await source.add(i / fps, 1 / fps);
+    }
   }
   await output.finalize();
   return output.target.buffer;
@@ -141,7 +152,7 @@ export async function runExport({ canvas, render, duration, fps = 30, bitrate = 
       canvas.width = WIDTH;
       canvas.height = HEIGHT;
       let report = null;
-      const buffer = await encodeMp4({ canvas, render, prepare, duration, fps, bitrate, engine, audio, onAudio: (r) => { report = r; } });
+      const buffer = await encodeMp4({ canvas, render, prepare, duration, fps, bitrate, engine, audio, convertYuv: params.get('yuv') === 'convert', onAudio: (r) => { report = r; } });
       if (report) { await post('/__audio', JSON.stringify(report), 'application/json'); }
       await post('/__export', buffer, 'video/mp4');
     }

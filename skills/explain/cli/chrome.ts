@@ -106,6 +106,14 @@ function sweepProfiles(root: string): void {
   }
 }
 
+/**
+ * Chrome refuses to start as root on Linux while its sandbox is on. Only a Claude Code cloud session
+ * (`CLAUDE_CODE_REMOTE=true`) gets the sandbox turned off: a throwaway VM, never the user's own machine.
+ */
+export function sandboxArgs(platform: string = process.platform, uid = process.getuid?.(), env: Record<string, string | undefined> = process.env): string[] {
+  return platform === 'linux' && uid === 0 && env.CLAUDE_CODE_REMOTE === 'true' ? ['--no-sandbox'] : [];
+}
+
 export interface LaunchOptions {
   /** Extra Chrome arguments, placed after the default ones and before the URL. */
   args?: string[]
@@ -120,6 +128,7 @@ export function launchChrome(url: string, binary = findChrome(), options: Launch
   const profile = join(root, `p-${process.pid}-${Date.now()}`);
   const args = [
     '--headless=new',
+    ...sandboxArgs(),
     '--no-first-run',
     '--no-default-browser-check',
     // Without these, Chrome for Testing on macOS waits on the keychain and never loads the page.
