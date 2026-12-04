@@ -2,6 +2,7 @@
 # launch.sh <unit> [<unit>...]
 # Launches one Claude Code cloud session per unit, on its branch <CLAUDE_CLOUD_BRANCH_PREFIX><unit>.
 # `claude --cloud` needs a TTY: `script -q` provides one and leaves the output in a log.
+# For ONE task without a runbook or a state folder, use task.sh.
 # The session clones the remote on the branch the worktree is on, so the branch must be pushed.
 # As soon as it has the URL, it writes it to sessions.txt and calls wake.sh: a message written from the
 # claude.ai web UI is what attaches the connectors (Loom, for example) to the session; `claude --cloud`
@@ -52,10 +53,9 @@ mkdir -p "$L"
 cd "$W" || { echo "The worktree $W does not exist" >&2; exit 1; }
 git fetch -q origin
 
-# Measured 2026-11-25/12-01: a session started from the terminal has no origin, so its first push gets a 403, and auto mode
-# denies add_repo unless the prompt authorizes it; without a git identity its commits are authored as the cloud default.
-IDENT=$(git config user.name >/dev/null 2>&1 && git config user.email >/dev/null 2>&1 && printf 'Before your first commit run: git config user.name "%s" && git config user.email "%s". ' "$(git config user.name)" "$(git config user.email)")
-PUSHFIX='If push gives 403 or origin is missing, use add_repo for '"$(git remote get-url origin 2>/dev/null | sed -E 's#^.*github.com[:/]##; s#\.git$##')"' with push access, then push only your branch. Do not open a pull request (gh pr uses GraphQL and the proxy rejects it).'
+# The identity and push-authorization sentences (why: defaults.sh, part 5). A fleet unit never opens a PR.
+IDENT=$(claude_cloud_ident_sentence)
+PUSHFIX="$(claude_cloud_push_sentence) $CLAUDE_CLOUD_NO_PR_SENTENCE"
 
 prompt_for() {  # $1 unit, $2 branch
   if [ -n "${CLAUDE_CLOUD_PROMPT_FILE:-}" ] && [ -f "$CLAUDE_CLOUD_PROMPT_FILE" ]; then
@@ -76,10 +76,8 @@ for u in "$@"; do
   # earlier attempts keep their logs; the legacy .intentoN name is counted too so numbers never repeat
   [ -f "$log" ] && mv "$log" "$L/$u.attempt$(ls "$L/$u".attempt*.log "$L/$u".intento*.log 2>/dev/null | wc -l | tr -d ' ' | awk '{print $1+1}').log"
   p=$(prompt_for "$u" "$branch")
-  (script -q "$log" claude --permission-mode "$MODE" --cloud "$p" </dev/null >/dev/null 2>&1 &)
-  # "Created cloud session" is the Claude Code CLI's own output; do not translate it
-  for _ in $(seq 1 30); do sleep 3; grep -a -q "Created cloud session" "$log" 2>/dev/null && break; done
-  url=$(LC_ALL=C tr -d '\r' < "$log" 2>/dev/null | grep -a -o 'https://claude.ai/code/session_[A-Za-z0-9]*' | head -1)
+  claude_cloud_launch_tty "$log" --permission-mode "$MODE" --cloud "$p"
+  url=$CLAUDE_CLOUD_URL
   [ -n "$url" ] || echo "$u: no URL after 90 s, see $log" >&2
   echo "$u ${url:-NO-URL} $(date +%s)" | tee -a "$S"
   if [ -n "$url" ] && [ "$WAKE" != 0 ]; then

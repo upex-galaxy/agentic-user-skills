@@ -1,4 +1,4 @@
-# Which variables the agent sets, and the secrets variant
+# Which variables the agent sets, the secrets routes and the secrets variant
 
 claude.ai warns that anyone who can use the environment can read its "Environment variables" field. That
 sets the rule.
@@ -9,15 +9,65 @@ sets the rule.
 |---|---|---|
 | Not secret | Public base URLs, feature flags, `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS`, `CLAUDE_CODE_SUBAGENT_MODEL`, public client ids, `NEXT_PUBLIC_*`-style values | The agent, by itself |
 | Secret | API keys, tokens, service-role keys, passwords, client secrets, webhook URLs that carry a token | The secrets variant (below) after the person's yes, or the person by hand |
+| `OP_SERVICE_ACCOUNT_TOKEN` | The token of a **read-only** 1Password service account, scoped to a development vault or Environment, never production | A secret: the same rule as the row above |
 
 When unsure, treat it as secret. The agent never reads a real `.env` to decide: it works from names
 (`.env.example`) and from the person's answer.
 
-Default for secrets: **do not put them in the environment at all.** Prefer a claude.ai connector or a secret
-manager the session reaches by itself (`secret-management`). When a secret must be in the environment, the
-native «Secretos de red» / "Network secrets" section of the dialog is the preferred place: claude.ai
-recommends it for API tokens. The variables field below is the fallback. The secrets variant is for the case where the
-person decides the project needs them in the field and accepts that it is visible.
+## Secrets: order of preference
+
+A claude.ai connector that already covers the service needs no secret at all. Otherwise:
+
+| Order | Route | Use it for | What the session can read |
+|---|---|---|---|
+| 1 | **Network secret** («Secretos de red» / "Network secrets") | API keys that travel in a request header | Not the key: the proxy adds it after the request leaves the VM (doc) |
+| 2 | **1Password service account**, with `op run` | Everything a network secret cannot carry: database URLs, signing keys, values a program reads itself | The token, and so every secret the account can read |
+| 3 | **Plain variable** in the field | No 1Password, or one or two cheap development keys | The value |
+
+**The service account token is readable by the agent in the VM**, and by anyone who uses the environment.
+`op` hides nothing from the agent. What it adds is one source, a narrow scope, expiry, revocation and a usage
+record. So: read-only, development only, never production. If it leaks, revoke it and rotate every secret it
+could read.
+
+A network secret is never attached to requests to GitHub, to `api.anthropic.com` and the public package
+registries, to requests of the setup script, or to Claude Code's telemetry (doc). It needs an Anthropic-hosted
+environment and an API reachable from the internet (doc).
+
+## Steps for the person
+
+These touch accounts, so the person does them. The agent gives the steps, and does only what this skill
+already permits: network access and domains, the setup script and non-secret variables
+(`configure-environment.md`), and the secrets variant after a yes.
+
+1. **Create the service account, with an expiry.** Make a development vault first if none exists (a service
+   account cannot reach the Personal, Private, Employee or default Shared vault). Access cannot be changed
+   later: a new vault means a new account.
+   - For a vault, in your own terminal:
+     `op service-account create <repo>-cloud-dev --expires-in 90d --vault <dev vault>:read_items`
+   - For a 1Password Environment: on 1Password.com, **Developer** > **Directory** > **Other** (under
+     Infrastructure Secrets Management) > **Create a Service Account**; do not let it create vaults; select the
+     development Environment (read only). If the wizard offers no expiry, set one when you rotate the token
+     ("Expire existing token").
+2. **Save the token in 1Password.** It is shown once. Do not paste it in a chat.
+3. **Add the token to the environment.** At claude.ai/code, open the environment's settings >
+   **Environment variables**, add the line `OP_SERVICE_ACCOUNT_TOKEN=<token>`, then **Save changes**. Or keep
+   it in a local file and say yes to the secrets variant below.
+4. **Add the network secrets.** Same dialog > **Network secrets** > **Add secret**: type **Bearer** for a key
+   in a header, **Allowed websites** (the API's hosts), the header name and prefix (`Authorization` and
+   `Bearer`, or for example `X-Api-Key` with no prefix), the key as the value, **Add**. The value cannot be
+   viewed again; to change it, delete and add. On Team and Enterprise, the Admin and User roles get a shorter
+   form with one host, and only an Owner adds secrets to a shared environment (doc).
+5. **Allow the 1Password domains.** **Network access** > **Limited**, package managers checked, plus the list
+   in `configure-environment.md`, "1Password domains".
+6. **Install the Claude GitHub App** on the repository:
+   https://github.com/apps/claude/installations/new. In an organization, an owner may have to approve it.
+7. **Tie the repo to the environment.** Run `/remote-env`, pick it, and copy `remote.defaultEnvironmentId`
+   from your user settings into the repo's `.claude/settings.json`.
+8. **Check the plan's limits.** Service account reads are limited per hour and per day: 1,000 an hour per token
+   and 1,000 a day per account on Individual and Families, 1,000 and 5,000 on Teams, 10,000 and 50,000 on
+   Business.
+
+Before company secrets go into an environment or a vault, the person confirms the company allows it.
 
 ## The secrets variant
 
