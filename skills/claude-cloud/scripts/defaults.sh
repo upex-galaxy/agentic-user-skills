@@ -1,6 +1,6 @@
 # defaults.sh · shared setup for the claude-cloud scripts. Load it with `source`; do not run it.
 #
-# It does four things:
+# It does five things:
 #   1. Maps the deprecated CF_* variables to their CLAUDE_CLOUD_* names (claude_cloud_compat_env).
 #      After this file runs, scripts read only the new names.
 #   2. Computes the defaults that depend on the repo you are in:
@@ -10,6 +10,8 @@
 #        CLAUDE_CLOUD_STATE_DIR_DEFAULT   $HOME/.claude-cloud/state (only wake.sh falls back to it)
 #   3. Checks the required Playwright profile (claude_cloud_require_profile).
 #   4. Resolves the state file names, new or legacy (claude_cloud_state_files).
+#   5. Holds what launch.sh and task.sh share: the git identity and push sentences of the prompt, and the
+#      launch under a TTY.
 # Everything can be overridden with a CLAUDE_CLOUD_* variable.
 
 # 1 · Deprecated CF_* names. One line per old variable that is set; the new name wins when both are set.
@@ -124,3 +126,31 @@ claude_cloud_state_files() {
 CLAUDE_CLOUD_DELIVERY_PATTERN_DEFAULT='(^|/)(delivery|entrega)\.json$'
 CLAUDE_CLOUD_CONNECTOR_WAIT_PATTERN_DEFAULT='waiting for connector|esperando conector'
 CLAUDE_CLOUD_LOG_FILE_PATTERN='(^|/)(cloud-log|nube-log)\.md$'
+
+# 5 · Shared by launch.sh and task.sh.
+# Measured 2026-11-25/12-01: a session started from the terminal has no origin, so its first push gets a 403, and auto mode
+# denies add_repo unless the prompt authorizes it; without a git identity its commits are authored as the cloud default.
+claude_cloud_ident_sentence() {
+  git config user.name >/dev/null 2>&1 && git config user.email >/dev/null 2>&1 &&
+    printf 'Before your first commit run: git config user.name "%s" && git config user.email "%s". ' "$(git config user.name)" "$(git config user.email)"
+}
+claude_cloud_push_sentence() {
+  printf 'If push gives 403 or origin is missing, use add_repo for %s with push access, then push only your branch.' \
+    "$(git remote get-url origin 2>/dev/null | sed -E 's#^.*github.com[:/]##; s#\.git$##')"
+}
+CLAUDE_CLOUD_NO_PR_SENTENCE='Do not open a pull request (gh pr uses GraphQL and the proxy rejects it).'
+
+# claude_cloud_launch_tty <log> <claude arguments...>
+# `claude --cloud` needs a TTY: `script -q` (macOS form) provides one and leaves the output in <log>.
+# Waits up to CLAUDE_CLOUD_URL_WAIT_SEC (90) and sets CLAUDE_CLOUD_URL, empty when no URL appeared.
+claude_cloud_launch_tty() {
+  local log=$1 waited=0
+  shift
+  (script -q "$log" claude "$@" </dev/null >/dev/null 2>&1 &)
+  # "Created cloud session" is the Claude Code CLI's own output; do not translate it
+  while [ "$waited" -lt "${CLAUDE_CLOUD_URL_WAIT_SEC:-90}" ]; do
+    sleep 3; waited=$((waited + 3))
+    grep -a -q "Created cloud session" "$log" 2>/dev/null && break
+  done
+  CLAUDE_CLOUD_URL=$(LC_ALL=C tr -d '\r' < "$log" 2>/dev/null | grep -a -o 'https://claude.ai/code/session_[A-Za-z0-9]*' | head -1)
+}

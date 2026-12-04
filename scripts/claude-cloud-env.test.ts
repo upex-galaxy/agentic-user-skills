@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // Offline checks for the claude-cloud environment scripts: the setup template, its renderer, the session
-// hook and the secrets variant. Every value below is invented. Needs bash and git.
+// hook, the single-task launcher and the secrets variant. Every value below is invented. Needs bash, git
+// and python3.
 import { describe, expect, test } from 'bun:test';
 
 const DIR = resolve(import.meta.dir, '../skills/claude-cloud/scripts');
@@ -229,6 +230,83 @@ describe('session-start-template.sh', () => {
       expect(r.out).toContain('credentialed install skipped');
       expect(r.calls).not.toContain('op run');
     }
+  });
+});
+
+describe('task.sh', () => {
+  const task = join(DIR, 'task.sh');
+  const fake = fakes('task', {
+    script: 'log=$2; shift 2; "$@" > "$log"',
+    claude: 'printf \'Created cloud session x\\r\\nView: https://claude.ai/code/session_FAKE123\\r\\n\'',
+  });
+  const origin = join(root, 'origin.git');
+  spawnSync('git', ['init', '-q', '--bare', origin]);
+  const repo = project('task', { '.gitignore': '.claude/\n' });
+  const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=Test Person', '-c', 'user.email=t@example.test', ...args], { cwd: repo, encoding: 'utf8' }).stdout.trim();
+  git('add', '.gitignore');
+  git('commit', '-qm', 'init');
+  git('remote', 'add', 'origin', origin);
+  const config = join(root, 'claude-config');
+  mkdirSync(config, { recursive: true });
+  writeFileSync(join(config, 'settings.json'), '{"remote":{"defaultEnvironmentId":"env_user"},"env":{"X":"fake-setting-value"}}');
+  const env = { CLAUDE_CONFIG_DIR: config, CLAUDE_CLOUD_HOME: join(root, 'cc-task') };
+
+  test('refuses an unpushed branch and a branch ahead of origin', () => {
+    const unpushed = run(task, ['do it'], fake, repo, env);
+    expect(unpushed.code).toBe(3);
+    expect(unpushed.err).toContain('not on origin');
+    git('push', '-q', 'origin', 'main');
+    git('switch', '-qc', 'work');
+    git('push', '-q', 'origin', 'work');
+    git('commit', '-qm', 'ahead', '--allow-empty');
+    const ahead = run(task, ['do it'], fake, repo, env);
+    expect(ahead.code).toBe(3);
+    expect(ahead.calls).toBe('');
+    git('push', '-q', 'origin', 'work');
+  });
+  test('--check reports the environment: user, then project, then local settings', () => {
+    const check = () => run(task, ['--check'], fake, repo, env);
+    expect(check().out).toContain('environment: env_user');
+    writeFileSync(join(repo, '.claude/settings.json'), '{"remote":{"defaultEnvironmentId":"env_project"}}');
+    expect(check().out).toContain('environment: env_project');
+    writeFileSync(join(repo, '.claude/settings.local.json'), '{"remote":{"defaultEnvironmentId":"env_local"}}');
+    const r = check();
+    expect(r.out).toContain('environment: env_local');
+    expect(r.out + r.err).not.toContain('fake-setting-value');
+    expect(r.calls).toBe('');
+  });
+  test('launches without a Playwright profile, records the URL, keeps the branch, forbids a PR', () => {
+    const r = run(task, ['--model', 'some-model', 'Fix the date test'], fake, repo, env);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('session: https://claude.ai/code/session_FAKE123');
+    expect(r.out).toContain('--cloud session_FAKE123');
+    expect(r.calls).toContain('claude --permission-mode auto --model some-model --cloud Fix the date test');
+    expect(r.calls).toContain('Commit and push ONLY to branch work');
+    expect(r.calls).toContain('Do not open a pull request');
+    expect(r.calls).toContain('use add_repo');
+    expect(readFileSync(join(root, 'cc-task/tasks/tasks.txt'), 'utf8')).toContain('work https://claude.ai/code/session_FAKE123');
+    expect(git('symbolic-ref', '--short', 'HEAD')).toBe('work');
+  });
+  test('on the default branch it pushes elsewhere; --allow-pr points at gh api', () => {
+    git('switch', '-q', 'main');
+    const r = run(task, ['--dry-run', '--allow-pr', 'do it'], fake, repo, env);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/Commit and push ONLY to branch cloud\/\d{8}-\d{6}/);
+    expect(r.out).toContain('into main');
+    expect(r.out).toContain('gh api repos/{owner}/{repo}/pulls');
+    expect(r.out).not.toContain('Do not open a pull request');
+    expect(r.calls).toBe('');
+  });
+  test('--wake without a profile exits 6 before creating a session', () => {
+    const r = run(task, ['--wake', 'do it'], fake, repo, env);
+    expect(r.code).toBe(6);
+    expect(r.calls).toBe('');
+  });
+  test('no URL: exit 4, recorded as NO-URL', () => {
+    const silent = fakes('task-silent', { script: 'exit 0', claude: 'exit 0' });
+    const r = run(task, ['do it'], silent, repo, { ...env, CLAUDE_CLOUD_URL_WAIT_SEC: '3' });
+    expect(r.code).toBe(4);
+    expect(readFileSync(join(root, 'cc-task/tasks/tasks.txt'), 'utf8')).toContain('NO-URL');
   });
 });
 
