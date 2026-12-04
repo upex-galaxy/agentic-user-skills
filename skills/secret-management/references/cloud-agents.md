@@ -85,25 +85,11 @@ person's, and no value or token goes through chat.
    An account on `.eu` or `.ca` uses that variant of `*.1password.com`. None of these is in Claude's
    default list. 1Password's firewall list also names `*.1passwordusercontent.com`: add it if a request is
    blocked. The minimum set for `op` alone is **undocumented**.
-8. **Setup script**: paste the block below, then save.
+8. **Setup script**: render it with the `claude-cloud` skill (`scripts/render-setup.sh --op`, which pins
+   the `op` version), paste it, then save. Service accounts need CLI 2.18.0 or later and
+   `op run --environment` needs 2.41.0 or later.
 9. Commit the repo files below, start a new session and ask it to run one command through `op run`. Judge
    by exit code. Then run `op service-account ratelimit` to see what that start cost.
-
-Setup script, with the version pinned (2.43.0 was the latest stable on 2026-12-04; service accounts need
-2.18.0 or later and `op run --environment` needs 2.41.0 or later):
-
-```bash
-#!/bin/bash
-set -euo pipefail
-v=v2.43.0
-curl -sSfo /tmp/op.zip "https://cache.agilebits.com/dist/1P/op2/pkg/$v/op_linux_amd64_$v.zip"
-unzip -od /usr/local/bin/ /tmp/op.zip op
-rm /tmp/op.zip
-op --version
-```
-
-A script that exits non-zero shows up as a failed or incomplete session start, which is what you want when
-`op` is missing.
 
 ## Files in the repo
 
@@ -119,38 +105,11 @@ op run --env-file=.env.op -- <command>          # vault items
 op run --environment <environment-id> -- <command>   # a 1Password Environment, by ID
 ```
 
-A `SessionStart` hook reports whether the token works. In `.claude/settings.json`:
-
-```json
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "matcher": "startup|resume",
-        "hooks": [{ "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/scripts/cloud-secrets-check.sh" }]
-      }
-    ]
-  }
-}
-```
-
-`scripts/cloud-secrets-check.sh`:
-
-```bash
-#!/bin/bash
-[ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || exit 0   # cloud sessions only
-if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
-  echo "secrets: OP_SERVICE_ACCOUNT_TOKEN is not set"
-elif op user get --me >/dev/null 2>&1; then
-  echo "secrets: ready, run commands as: op run --env-file=.env.op -- <command>"
-else
-  echo "secrets: op cannot sign in (token, expiry, allowed domains or rate limit)"
-fi
-```
-
-It prints a status line and no value. Keep resolved values out of `$CLAUDE_ENV_FILE`: writing them there
-puts them in a file. Repo hooks do not run in a session with several repositories, nor in a project's cloud
-thread, so a command must still work when run through `op run` by hand.
+A `SessionStart` hook reports whether the token works, printing a status line and no value. The
+`claude-cloud` skill ships it (`scripts/session-start-template.sh`) with its registration in
+`.claude/settings.json`. Keep resolved values out of `$CLAUDE_ENV_FILE`: writing them there puts them in a
+file. Repo hooks do not run in a session with several repositories, nor in a project's cloud thread, so a
+command must still work when run through `op run` by hand.
 
 ## Rate limits
 
@@ -183,6 +142,6 @@ keys, network secrets alone expose less than `op` does.
 
 ## Unverified
 
-- `op` through Claude's security proxy, the domain list in step 7, and the setup script and hook above.
+- `op` through Claude's security proxy and the domain list in step 7.
 - The cost of `op run` against the rate limits.
 - What a client does when it insists on a key variable and the key is a network secret.
