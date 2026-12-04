@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Checks that every work repo, worktree and Orca folder resolves the work
 # profile, and that $HOME resolves none of it. Prints variable names only.
+# Then reports, per Claude profile (~/.claude and the work Claude dir), whether
+# settings.json sets the cloud session settings: yes or no, never a value. A
+# missing one does not change the exit code.
 # Usage: audit.sh [path/to/profile/.envrc]
 #        audit.sh --config    print the settings in effect and exit
 #        audit.sh --help
@@ -8,7 +11,7 @@
 #   CLI_ACCOUNTS_WORK_DIR    folder with the work repos and the profile (.envrc). ~/Desktop/projects/work
 #   ORCA_ROOT                Orca worktree dir. ~/orca/workspaces
 #   CLI_ACCOUNTS_GITCONFIG   work git config (reported by --config). ~/.gitconfig-work
-#   CLI_ACCOUNTS_CLAUDE_DIR  work Claude Code config dir (reported by --config). ~/.claude-work
+#   CLI_ACCOUNTS_CLAUDE_DIR  work Claude Code config dir. ~/.claude-work
 # Config file: ~/.cli-accounts/config (CLI_ACCOUNTS_CONFIG points elsewhere). KEY=VALUE lines, never executed.
 set -uo pipefail
 
@@ -28,6 +31,31 @@ setting() {  # $1 name, $2 default
 
 work_dir=$(setting CLI_ACCOUNTS_WORK_DIR "$HOME/Desktop/projects/work")
 orca_root=$(setting ORCA_ROOT "$HOME/orca/workspaces")
+claude_dir=$(setting CLI_ACCOUNTS_CLAUDE_DIR "$HOME/.claude-work")
+
+# Prints yes, no or unknown for one string setting. The value never leaves jq.
+is_set() {  # $1 settings file, $2 jq path
+  local out
+  [ -f "$1" ] || { echo "no (no settings.json)"; return; }
+  command -v jq >/dev/null 2>&1 || { echo "unknown (jq not found)"; return; }
+  out=$(jq -r "if (($2) | type == \"string\" and length > 0) then \"yes\" else \"no\" end" "$1" 2>/dev/null) || out=
+  case "$out" in
+    yes|no) echo "$out" ;;
+    *) echo "unknown (settings.json could not be read as a JSON object)" ;;
+  esac
+}
+
+cloud_report() {
+  local label dir
+  echo "cloud session settings (information only):"
+  for label in personal work; do
+    dir=$HOME/.claude
+    [ "$label" = work ] && dir=$claude_dir
+    echo "  $label  $dir"
+    echo "    CLAUDE_CLOUD_PLAYWRIGHT_PROFILE: $(is_set "$dir/settings.json" '.env.CLAUDE_CLOUD_PLAYWRIGHT_PROFILE')"
+    echo "    remote.defaultEnvironmentId: $(is_set "$dir/settings.json" '.remote.defaultEnvironmentId')"
+  done
+}
 
 case "${1:-}" in
   -h|--help) sed -n '2,/^set /p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
@@ -36,7 +64,7 @@ case "${1:-}" in
     echo "CLI_ACCOUNTS_WORK_DIR=$work_dir"
     echo "ORCA_ROOT=$orca_root"
     echo "CLI_ACCOUNTS_GITCONFIG=$(setting CLI_ACCOUNTS_GITCONFIG "$HOME/.gitconfig-work")"
-    echo "CLI_ACCOUNTS_CLAUDE_DIR=$(setting CLI_ACCOUNTS_CLAUDE_DIR "$HOME/.claude-work")"
+    echo "CLI_ACCOUNTS_CLAUDE_DIR=$claude_dir"
     exit 0 ;;
 esac
 
@@ -96,4 +124,5 @@ else
 fi
 
 echo "profile variables: $(echo $vars)"
+cloud_report
 exit $failed

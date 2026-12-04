@@ -58,6 +58,9 @@ Orca folder resolves the same variables as the profile, and that `$HOME` resolve
 each CLI who it is, from one work folder and one personal folder:
 `direnv exec <folder> gh api user -q .login`, `direnv exec <folder> slack auth list`.
 
+The audit ends with the cloud settings of the personal (`~/.claude`) and work Claude profiles, yes or no
+per name. A missing one is information, not a failure.
+
 Done when the audit exits 0 and every CLI names the expected account in both folders.
 
 ## Add a CLI
