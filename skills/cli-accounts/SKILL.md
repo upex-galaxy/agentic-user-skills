@@ -84,12 +84,30 @@ A repo inside the work folder is already covered. Create `<orca-root>/<repo>/.en
 line above, run `direnv allow` on that folder, then run the review. A work repo cloned anywhere else
 gets neither the profile nor the git identity, so move it inside.
 
+## Cloud sessions
+
+**The folder you launch from decides the claude.ai account** of a `claude --cloud` session: that folder's
+profile picks the Claude config dir. Each account has its own cloud environments, its own default
+environment (`remote.defaultEnvironmentId`) and needs its own Playwright profile
+(`CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` in the `env` block of that config dir's `settings.json`).
+`scripts/audit.sh` reports whether each of the two is set.
+
+- A repo's project settings override the default environment. An ID that belongs to the other account
+  should be expected to fail there (inferred, not tested).
+- The cloud VM has no direnv profile: a session gets its variables from its cloud environment.
+- Before launching, check which config dir the folder resolves: `direnv exec <folder> printenv CLAUDE_CONFIG_DIR`.
+  Empty or exit 1 means the personal default.
+
+Environments, launching and the Playwright login belong to the `claude-cloud` skill.
+
 ## Traps
 
 - A process keeps the variables it started with. An agent launched in a personal folder that `cd`s
   into a work repo stays personal. Launch it in the right folder, or run
   `direnv exec <folder> <command>`. Restart open sessions after changing the profile.
 - Non-interactive shells, cron jobs and GUI apps skip the direnv hook. Use `direnv exec` there.
+- A bot or app that bypasses direnv can launch a cloud session in the wrong claude.ai account. Check with
+  `direnv exec <folder> printenv CLAUDE_CONFIG_DIR`, and launch from that folder through `direnv exec`.
 - A `.envrc` inside a repo or worktree replaces the profile unless it calls `source_up`.
 - An edited `.envrc` stays blocked until `direnv allow`.
 - The default `gh` dir also lists the work account, so `gh auth switch` there changes which account
