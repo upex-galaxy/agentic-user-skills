@@ -47,3 +47,23 @@ environment spends no credits. This test runs a session, so it does. Tell the pe
 
 Read the failure from the session output, change one field, and run the test again. Do not widen the network to
 Full to make a failure go away before you know which domain it needs.
+
+## What a pilot measured
+
+One session on a real VM, 2026-12-04, launched with `task.sh --model` set to a small model, fake values only,
+on an existing environment with no setup script:
+
+| Measured | Result |
+|---|---|
+| Repo `SessionStart` hook and repo settings `env` block | Both applied: the hook's lines arrived as session context and the fake variable was set |
+| PostgreSQL and Redis through `CLAUDE_CLOUD_SERVICES` | Both started |
+| The rendered setup script, run by hand inside the session | Finished in 4 s: installed `op` 2.43.0 from `cache.agilebits.com` and the dependencies with `bun`, no fallback needed |
+| `https://my.1password.com/` and `https://cache.agilebits.com/` | HTTP 200 from that environment. Its network level was not read |
+| `op` with a malformed token | Rejected locally, before any request: this proves the binary runs, nothing about sign-in |
+| Push from a `task.sh` session, `gh api` on a pull request | First push worked with no 403; `gh api` answered |
+| Commits made in the cloud | No attribution trailers |
+
+Still unmeasured: the setup script in the environment's own field (its order and cache), variables from the
+environment's field, a real service account token, `op run` through the proxy, the minimum domain list,
+network secrets and the rate-limit cost.
+

@@ -230,8 +230,9 @@ environment (irreversible). The same folder holds the rest:
 
 You set the non-secret variables yourself. A secret goes in only through `scripts/fill-env-secrets.sh`, after
 the person is warned that the field is visible to everyone who can use the environment and says yes in this
-session, or the person types it. The setup and hook templates have not run on a real VM yet: run the
-first-run test before relying on them.
+session, or the person types it. A pilot ran the templates on a real VM
+(`references/verify-and-diagnose.md`, "What a pilot measured"). Run the first-run test on every new
+environment.
 
 ## 4. The method, in eight steps
 
