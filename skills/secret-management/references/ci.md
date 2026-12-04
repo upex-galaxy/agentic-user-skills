@@ -1,11 +1,12 @@
 # CI
 
-Contents: the documented pattern for GitHub Actions, the service account, rate limits, and what is not
-documented.
+Contents: the documented pattern for GitHub Actions, the service account, rate limits (also for agent
+sessions), and what is not documented.
 
 Source: the 1Password documentation for service accounts and GitHub Actions
 (`https://www.1password.dev/ci-cd/github-actions`) and the README of `1password/load-secrets-action`.
-This file covers GitHub Actions only. For another CI system, check the official docs.
+This file covers GitHub Actions only. For another CI system, check the official docs. For cloud agent
+sessions, read `cloud-agents.md`.
 
 ## The pattern
 
@@ -60,13 +61,26 @@ and the token it prints never goes into chat.
 
 ## Rate limits
 
-| Limit | Teams | Business |
-|---|---|---|
-| Reads per hour, per service-account token | 1,000 | 10,000 |
-| Writes per hour, per service-account token | 100 | 1,000 |
-| Per day, per account (reads and writes together) | 5,000 | 50,000 |
+| Limit | Individual and Families | Teams | Business |
+|---|---|---|---|
+| Reads per hour, per service-account token | 1,000 | 1,000 | 10,000 |
+| Writes per hour, per service-account token | 100 | 100 | 1,000 |
+| Per day, per account (reads and writes together) | 1,000 | 5,000 | 50,000 |
 
 Going over returns HTTP 429. Load fewer references per run, or wait for the window to reset.
+
+### Agent sessions spend the same quota
+
+The daily limit is per 1Password account, shared by every service account in it. **A fleet of agent sessions
+that resolve secrets on many commands can exhaust it**, and CI then fails too until the 24-hour window
+resets. Another service account gives a new hourly limit and the same daily one.
+
+- `op service-account ratelimit` shows used and remaining requests for the account set in
+  `OP_SERVICE_ACCOUNT_TOKEN`, or for one named as an argument.
+- Some commands cost several requests: `op read` costs 3 reads, 1 with item and vault IDs. The cost of
+  `op run` is not documented, so measure it.
+- `--expires-in` (seconds, minutes, hours, days or weeks) on `op service-account create` gives a token that
+  ends by itself. Give a token that an agent can reach an expiry.
 
 ## Rules for CI
 
