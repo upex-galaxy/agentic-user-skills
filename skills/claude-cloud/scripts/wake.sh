@@ -45,7 +45,7 @@
 #   CLAUDE_CLOUD_WAKE_COMPOSER_SEC    max wait for the composer. Default: 30
 #   CLAUDE_CLOUD_WAKE_LOCK_SEC        max wait for the lock. Default: 300
 #   CLAUDE_CLOUD_WAKE_COMPOSER        forces one composer locator (tried first)
-#   CLAUDE_CLOUD_WAKE_KEY             key that sends. Default: Meta+Enter
+#   CLAUDE_CLOUD_WAKE_KEY             key that sends. Default: Meta+Enter on macOS, Control+Enter elsewhere
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/defaults.sh"
@@ -61,7 +61,7 @@ LOCK_SEC=${CLAUDE_CLOUD_WAKE_LOCK_SEC:-300}
 COMPOSERS=("${CLAUDE_CLOUD_WAKE_COMPOSER:-getByRole('textbox', { name: 'Instrucciones' })}" "getByRole('textbox').last()" "locator('[contenteditable=\"true\"]').last()")
 COMPOSER=${COMPOSERS[0]}
 # Enter sends and, with the session mid-turn, interrupts it; ⌘↵ puts the message in the queue
-KEY=${CLAUDE_CLOUD_WAKE_KEY:-Meta+Enter}
+KEY=${CLAUDE_CLOUD_WAKE_KEY:-$(claude_cloud_mod_key)+Enter}
 LOGIN_RE='/login|/magic-link|accounts\.google\.com'
 CHALLENGE_RE='just a moment|un momento|checking your browser|attention required'
 DEFAULT_MESSAGE=${CLAUDE_CLOUD_WAKE_MESSAGE:-'Message from the coordinator, written from the web UI so this session gets the claude.ai connectors. Use ToolSearch to look for the connector your runbook names. If it appears, write the time and the tools you saw in the log file your runbook names, commit and push the log, and continue the runbook from the first unfinished step. If you already delivered and pushed, do nothing else. Do not split the output into parts.'}

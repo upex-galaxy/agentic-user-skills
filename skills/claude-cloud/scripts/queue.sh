@@ -10,7 +10,7 @@
 # of life (the last push to its branch, or the launch if that is later). Stuck is not dead: the worker
 # process can restart and leave the session idle for hours, and a message wakes it up. So the first time a
 # session gets stuck, the queue
-# sends it ONE automatic message (`script -q <log> claude -p "<msg>" --cloud <session_id>`, with the id
+# sends it ONE automatic message (`claude_cloud_script <log> claude -p "<msg>" --cloud <session_id>`, with the id
 # taken from the URL in sessions.txt) so it resumes from the state of its branch, pushes its log and goes
 # on. One per session, recorded in messages.txt and queue.log. A stuck session keeps its slot (a long
 # render can pass the hour with no push) until CLAUDE_CLOUD_ABANDON_MIN with no sign of life; only then is
@@ -91,7 +91,7 @@ launch_epoch() {  # third column of the last line; if there is none, the log's m
   local e; e=$(grep -v '^#' "$S" | awk -v u="$1" '$1 == u {x = $3} END {print x}')
   if [ -n "$e" ]; then echo "$e"; return; fi
   local f="$L/$1.log"
-  [ -f "$f" ] && { stat -f %m "$f" 2>/dev/null || stat -c %Y "$f"; } || echo 0
+  [ -f "$f" ] && { stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"; } || echo 0
 }
 session_of() {  # session_… of the last URL recorded for the unit (empty if it was NO-URL)
   grep -v '^#' "$S" | awk -v u="$1" '$1 == u {x = $2} END {print x}' | grep -o 'session_[A-Za-z0-9]*' | head -1
@@ -137,7 +137,7 @@ nudge() {  # $1 unit, $2 session_id, $3 minutes with no sign of life. One messag
   local u="$1" sid="$2" min="$3" mlog="$L/$1.message.log" txt
   txt=$(printf '%s' "$MESSAGE" | sed -e "s|{UNIT}|$u|g" -e "s|{BRANCH}|$P$u|g" -e "s|{UNIDAD}|$u|g" -e "s|{RAMA}|$P$u|g" -e "s|{MIN}|$min|g")
   rm -f "$mlog"
-  (script -q "$mlog" claude -p "$txt" --cloud "$sid" </dev/null >/dev/null 2>&1 &)
+  (claude_cloud_script "$mlog" claude -p "$txt" --cloud "$sid" </dev/null >/dev/null 2>&1 &)
   local ok=no
   # "Sent to cloud session" is the Claude Code CLI's own output; do not translate it
   for _ in $(seq 1 20); do sleep 3; grep -a -q "Sent to cloud session" "$mlog" 2>/dev/null && { ok=yes; break; }; done
