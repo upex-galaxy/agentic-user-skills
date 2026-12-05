@@ -309,8 +309,10 @@ main { display: block; }
   backdrop-filter: blur(10px);
   border: 1px solid var(--line);
   box-shadow: 0 8px 26px rgb(0 0 0 / .16);
+  width: max-content;
   max-width: calc(100vw - 24px);
 }
+.dock .btn { white-space: nowrap; }
 .dock-hint {
   font-size: 13px;
   color: var(--mute);

@@ -35,13 +35,20 @@ function create(slug: string | undefined, preset: string, look?: string): string
   const template = join(SKILL_DIR, 'examples', `${preset}.page.js`);
   const src = existsSync(template) ? template : join(SKILL_DIR, 'examples', 'concept.page.js');
   copyFileSync(src, file);
+  let content = readFileSync(file, 'utf8');
+  // One starting page serves every structure: its preset and the four roles are renamed in order.
+  if (src !== template) {
+    const roles = new Map(PRESETS.concept.roles.map((role, n) => [role, PRESETS[preset].roles[n]]));
+    content = content
+      .replace(/preset:\s*'[^']*'/, `preset: '${preset}'`)
+      .replace(/role:\s*'([^']*)'/g, (all, role: string) => (roles.has(role) ? `role: '${roles.get(role)}'` : all));
+  }
   if (resolvedLook) {
-    const content = readFileSync(file, 'utf8');
-    const updated = /look:\s*'[^']*'/.test(content)
+    content = /look:\s*'[^']*'/.test(content)
       ? content.replace(/look:\s*'[^']*'/, `look: '${resolvedLook}'`)
       : content.replace(/(preset:\s*'[^']*',)/, `$1\n  look: '${resolvedLook}',`);
-    writeFileSync(file, updated);
   }
+  writeFileSync(file, content);
   return file;
 }
 

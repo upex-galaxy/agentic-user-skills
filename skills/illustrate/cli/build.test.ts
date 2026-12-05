@@ -167,6 +167,13 @@ describe('output', () => {
     expect(isInside(defaultOutDir(join(temp, 'x', 'page.js')), temp)).toBe(false);
   });
 
+  test.each(['system', 'procedure', 'pitch'])('new --preset %s starts from a page that builds', async (preset) => {
+    const home = join(temp, `home-${preset}`);
+    const made = await run(['new', 'x', '--preset', preset], home, temp);
+    const built = await run(['build', join(made.stdout, '..')], home, temp);
+    expect(built.code).toBe(0);
+  });
+
   test('new, presets, and build land under ILLUSTRATE_HOME and leave cwd alone', async () => {
     const home = join(temp, 'cli-home');
     const cwd = mkdtempSync(join(temp, 'cwd-'));

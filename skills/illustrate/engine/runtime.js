@@ -24,7 +24,8 @@ function scopeSvg(svg, idx) {
       .replace(new RegExp(`(\\sid=")${esc}(")`, 'g'), `$1${newId}$2`)
       .replace(new RegExp(`(\\sdata-travel=")${esc}(")`, 'g'), `$1${newId}$2`)
       .replace(new RegExp(`(url\\(#)${esc}(\\))`, 'g'), `$1${newId}$2`)
-      .replace(new RegExp(`(\\s(?:xlink:)?href="#)${esc}(")`, 'g'), `$1${newId}$2`);
+      .replace(new RegExp(`(\\s(?:xlink:)?href="#)${esc}(")`, 'g'), `$1${newId}$2`)
+      .replace(/(\saria-(?:labelledby|describedby)=")([^"]*)(")/g, (_, a, list, b) => `${a}${list.split(' ').map(x => (x === oldId ? newId : x)).join(' ')}${b}`);
   }
   return out;
 }
@@ -348,6 +349,10 @@ export function boot(page, t) {
     const changed = to !== cur;
     cur = to;
     const v = views[to];
+    // A button left focused on another screen would take the next Space or Enter out of sight.
+    const focused = document.activeElement;
+    const owner = focused?.closest?.('.screen');
+    if (owner && owner !== v.el) { focused.blur(); }
     v.seen = true;
     if (!v.autoPlayed) {
       v.autoPlayed = true;
@@ -358,6 +363,7 @@ export function boot(page, t) {
     }
     else if (changed) {
       animate(v);
+      startAutoReveal(v); // finishes a reveal the keys interrupted
     }
     updateChrome();
     if (push && location.hash !== `#${v.spec.id}`) {
@@ -385,7 +391,8 @@ export function boot(page, t) {
     scrollUnlockTimer = setTimeout(() => { scrollLock = false; }, instant || reduced.matches ? 80 : 620);
 
     activate(to, { push });
-    v.el.scrollIntoView({ behavior: instant || reduced.matches ? 'auto' : 'smooth', block: 'start' });
+    // 'instant', since 'auto' would follow the stylesheet's smooth scrolling.
+    v.el.scrollIntoView({ behavior: instant || reduced.matches ? 'instant' : 'smooth', block: 'start' });
     if (focus) { heading(v.el)?.focus({ preventScroll: true }); }
   }
 
@@ -521,10 +528,6 @@ export function boot(page, t) {
         goTo(n, { focus: true });
       }
     }
-    else if (e.key.toLowerCase() === 'm') {
-      e.preventDefault();
-      map.close();
-    }
   });
 
   // Top progress trail
@@ -608,6 +611,7 @@ export function boot(page, t) {
     // Allow toggling keys/map/panel closed even when open
     if (e.key === '?') { e.preventDefault(); openKeys(); return; }
     if (e.key.toLowerCase() === 'm' && !panel.open && !keysDialog?.open) { e.preventDefault(); openMap(); return; }
+    if (panel.open && e.key.toLowerCase() === 'd') { e.preventDefault(); panel.close(); return; }
     if (panel.open || map.open || keysDialog?.open) { return; }
 
     const svgButton = e.target instanceof SVGElement && e.target.matches('[data-do], [data-open], [data-jump]');

@@ -2,7 +2,7 @@
 
 A good `illustrate` page does not merely decorate existing prose — it **improves the explanation itself**. Use this protocol before writing `page.js`.
 
-*(Pedagogical principles here — mission grounding, working-memory protection, and active retrieval over passive fluency — are inspired by the MIT-licensed `teach` skill.)*
+*(Pedagogical principles here — mission grounding, working-memory protection, and active retrieval over passive fluency — are adapted from the `teach` skill of [mattpocock/skills](https://github.com/mattpocock/skills), MIT, (c) 2026 Matt Pocock.)*
 
 ## 1. Audit and sharpen the source material
 
