@@ -77,7 +77,7 @@ abrir() {
   local f="$1"
   if   command -v open     >/dev/null 2>&1; then open "$f"
   elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$f"
-  elif command -v explorer.exe >/dev/null 2>&1; then explorer.exe "$(cygpath -w "$f" 2>/dev/null || echo "$f")"
+  elif command -v explorer.exe >/dev/null 2>&1; then explorer.exe "$(wslpath -w "$f" 2>/dev/null || cygpath -w "$f" 2>/dev/null || echo "$f")"
   else return 1
   fi
 }

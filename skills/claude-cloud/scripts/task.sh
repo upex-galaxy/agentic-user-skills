@@ -136,7 +136,7 @@ recorded in $record
 How to follow it (a cloud session has no Orca mailbox: no worker_done, no ask):
   branch   git fetch origin $push && git log --oneline origin/$push
   web      $url
-  message  script -q /dev/null claude -p "<message>" --cloud $id   (one way: it sends, it shows no output)
+  message  script -q /dev/null claude -p "<message>" --cloud $id   (one way: it sends, it shows no output; Linux, WSL: script -q -c 'claude -p "<message>" --cloud $id' /dev/null)
 EOT
 
 if [ "$wake" = 1 ]; then

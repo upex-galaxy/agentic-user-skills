@@ -181,7 +181,7 @@ def gdl_auth(a):
 
 def do_images(a, url, d, m):
     if not shutil.which("gallery-dl"):
-        return {"ok": False, "error": "gallery-dl not installed (brew install gallery-dl)"}
+        return {"ok": False, "error": "gallery-dl not installed (brew install gallery-dl, or pip install gallery-dl)"}
     idir = d / "images"
     cmd = ["gallery-dl", "--write-metadata", "-d", str(idir)] + gdl_auth(a)
     r = run(cmd + [url], timeout=600)

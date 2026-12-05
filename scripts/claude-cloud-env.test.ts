@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 
 const DIR = resolve(import.meta.dir, '../skills/claude-cloud/scripts');
+// The key the scripts press for a Command shortcut: Meta on macOS, Control elsewhere.
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const root = mkdtempSync(join(tmpdir(), 'claude-cloud-env-'));
 const bin = join(root, 'bin');
 const home = join(root, 'home');
@@ -22,7 +24,7 @@ function script(path: string, body: string) {
 // Fake clipboard and fake playwright-cli: they record what they receive so the test can look for leaks.
 script(join(bin, 'fakeclip'), 'echo called >> "$ROOT/clip-calls.txt"\ncat > "$ROOT/clip.txt"');
 // A minimal page for PW_DOM=1: one textarea in a dialog, kept in dom.json between calls. It runs the script's own
-// eval code, so the replace-by-name and read-back logic is what gets tested. Meta+V inserts the fake clipboard
+// eval code, so the replace-by-name and read-back logic is what gets tested. Control+V (Meta+V on macOS) inserts the fake clipboard
 // at the cursor. PW_DOM_FROZEN=1: the app puts the old value back. PW_DOM_DOUBLE=1: the paste lands twice.
 writeFileSync(join(bin, 'fakedom.js'), `
 const fs = require('node:fs')
@@ -47,7 +49,7 @@ if (args.includes('eval')) {
   s.returned.push(out)
   console.log(JSON.stringify(out))
 }
-else if (args.at(-1) === 'Meta+V') {
+else if (args.at(-1) === '${MOD}+V') {
   const clip = fs.readFileSync(process.env.ROOT + '/clip.txt', 'utf8').repeat(process.env.PW_DOM_DOUBLE ? 2 : 1)
   s.value = s.value.slice(0, s.cursor) + clip + s.value.slice(s.cursor)
 }
@@ -55,7 +57,7 @@ else if (args.at(-1) === 'Backspace') s.value = ''
 fs.writeFileSync(file, JSON.stringify(s))
 `);
 // The fake page is driven by env vars. Each eval carries a marker comment the script sends:
-// focus-check, strip-names, strip-check, read-back, locate, verify. PW_PRESS_FAIL=Meta+A makes that key press fail.
+// focus-check, strip-names, strip-check, read-back, locate, verify. PW_PRESS_FAIL=<mod>+A makes that key press fail.
 /* eslint-disable no-template-curly-in-string -- shell expansions, not JS templates */
 script(join(bin, 'playwright-cli'), [
   'echo "$*" >> "$ROOT/pw-args.txt"',
@@ -271,7 +273,8 @@ describe('launch.sh and queue.sh waking default', () => {
 describe('task.sh', () => {
   const task = join(DIR, 'task.sh');
   const fake = fakes('task', {
-    script: 'log=$2; shift 2; "$@" > "$log"',
+    // BSD form: script -q <log> <command…>. util-linux form (Linux, WSL): script -q -c '<command>' <log>.
+    script: 'if [ "$2" = -c ]; then bash -c "$3" > "$4"; else log=$2; shift 2; "$@" > "$log"; fi',
     claude: 'printf \'Created cloud session x\\r\\nView: https://claude.ai/code/session_FAKE123\\r\\n\'',
   });
   const origin = join(root, 'origin.git');
@@ -368,7 +371,7 @@ describe('fill-env-secrets.sh', () => {
     expect(r.out + r.err).not.toContain('fake-secret-123');
     expect(readFileSync(join(root, 'clip.txt'), 'utf8')).toBe('');
     const pwArgs = readFileSync(join(root, 'pw-args.txt'), 'utf8');
-    expect(pwArgs).toContain('press Meta+V');
+    expect(pwArgs).toContain(`press ${MOD}+V`);
     expect(pwArgs).not.toContain('fake-secret-123');
   });
 
@@ -410,7 +413,7 @@ describe('fill-env-secrets.sh', () => {
     const r = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|1' }));
     expect(r.code).toBe(2);
     expect(r.err).toContain('names missing');
-    expect(pwArgs()).toContain('press Meta+A');
+    expect(pwArgs()).toContain(`press ${MOD}+A`);
     expect(pwArgs()).toContain('press Backspace');
     expect(readFileSync(join(root, 'clip.txt'), 'utf8')).toBe('');
     expect(r.out + r.err).not.toContain('fake-secret-123');
@@ -420,7 +423,7 @@ describe('fill-env-secrets.sh', () => {
     reset();
     const r = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|0' }));
     expect(r.code).toBe(2);
-    expect(pwArgs()).not.toContain('Meta+A');
+    expect(pwArgs()).not.toContain(`${MOD}+A`);
   });
   test('failed paste, cleanup impossible: exits 10 and tells the person to check, clipboard cleared', () => {
     reset();
@@ -428,7 +431,7 @@ describe('fill-env-secrets.sh', () => {
     expect(r.code).toBe(10);
     expect(r.err).toContain('ask the person to check');
     expect(readFileSync(join(root, 'clip.txt'), 'utf8')).toBe('');
-    const r2 = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|1', PW_PRESS_FAIL: 'Meta+A' }));
+    const r2 = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|1', PW_PRESS_FAIL: `${MOD}+A` }));
     expect(r2.code).toBe(10);
   });
 
@@ -500,5 +503,38 @@ describe('fill-env-secrets.sh', () => {
     page('');
     expect(sh('fill-env-secrets.sh', ['--env-file', join(root, 'fake.env'), '--names', 'API_KEY,API_KEY'], env({ PW_DOM: '1' })).code).toBe(0);
     expect(dom().value).toBe('API_KEY=fake-secret-123\n');
+  });
+});
+
+describe('portable helpers in defaults.sh', () => {
+  const sourced = (body: string, env: Record<string, string> = {}) => {
+    const r = spawnSync('bash', ['-c', `source "${join(DIR, 'defaults.sh')}"\n${body}`], { encoding: 'utf8', timeout: 30_000, env: { PATH: '/usr/bin:/bin', HOME: home, ...env } });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  test('claude_cloud_mod_key is Meta on macOS and Control elsewhere', () => {
+    expect(sourced('claude_cloud_mod_key').out.trim()).toBe(MOD);
+  });
+  test('claude_cloud_sha256 prints the bare hex digest', () => {
+    const f = join(root, 'sum.txt');
+    writeFileSync(f, 'abc');
+    expect(sourced(`claude_cloud_sha256 "${f}"`).out.trim()).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  });
+  test('claude_cloud_sha256 falls back to sha256sum when shasum is missing', () => {
+    const only = join(root, 'only-sha256sum');
+    mkdirSync(only, { recursive: true });
+    const real = spawnSync('sh', ['-c', 'command -v sha256sum'], { encoding: 'utf8' }).stdout.trim();
+    if (!real) { return; } // macOS has no sha256sum: nothing to fall back to
+    for (const t of ['bash', 'awk']) { spawnSync('ln', ['-sf', spawnSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).stdout.trim(), join(only, t)]); }
+    spawnSync('ln', ['-sf', real, join(only, 'sha256sum')]);
+    const f = join(root, 'sum2.txt');
+    writeFileSync(f, 'abc');
+    const r = spawnSync(join(only, 'bash'), ['-c', `source "${join(DIR, 'defaults.sh')}"\nclaude_cloud_sha256 "${f}"`], { encoding: 'utf8', env: { PATH: only, HOME: home } });
+    expect(r.stdout.trim()).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  });
+  test('claude_cloud_script gives the command a terminal, keeps arguments with spaces, and writes the log', () => {
+    const log = join(root, 'script.log');
+    const r = sourced(`claude_cloud_script "${log}" bash -c 'test -t 1 && echo tty; echo "arg=$1"' _ 'a b' </dev/null >/dev/null 2>&1\ncat "${log}"`);
+    expect(r.out).toContain('tty');
+    expect(r.out).toContain('arg=a b');
   });
 });

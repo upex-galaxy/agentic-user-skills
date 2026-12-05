@@ -57,7 +57,8 @@
 #      half edited: close the dialog WITHOUT saving, open it again and retry, or edit those lines by hand
 # The clipboard is cleared on every exit after the script touched it.
 #
-# macOS: uses pbcopy. CLAUDE_CLOUD_CLIP_CMD overrides it (a command that reads stdin).
+# Clipboard tool: pbcopy (macOS), clip.exe (WSL, Windows), wl-copy, xclip or xsel (Linux). CLAUDE_CLOUD_CLIP_CMD overrides it
+# (a command that reads stdin). The paste key is Meta+V on macOS, Control+V elsewhere.
 # --dry-run builds and counts the payload, skips the gate, the clipboard and the browser, prints names only.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -102,7 +103,16 @@ fi
 
 claude_cloud_require_profile || exit 6
 session=${session:-$CLAUDE_CLOUD_PW_SESSION}
-clip=${CLAUDE_CLOUD_CLIP_CMD:-pbcopy}
+if [ -z "${CLAUDE_CLOUD_CLIP_CMD:-}" ]; then
+  if command -v pbcopy >/dev/null 2>&1; then CLAUDE_CLOUD_CLIP_CMD=pbcopy
+  elif command -v clip.exe >/dev/null 2>&1; then CLAUDE_CLOUD_CLIP_CMD=clip.exe
+  elif command -v wl-copy >/dev/null 2>&1; then CLAUDE_CLOUD_CLIP_CMD=wl-copy
+  elif command -v xclip >/dev/null 2>&1; then CLAUDE_CLOUD_CLIP_CMD="xclip -selection clipboard"
+  elif command -v xsel >/dev/null 2>&1; then CLAUDE_CLOUD_CLIP_CMD="xsel --clipboard --input"
+  else CLAUDE_CLOUD_CLIP_CMD=pbcopy; fi
+fi
+clip=$CLAUDE_CLOUD_CLIP_CMD
+mod=$(claude_cloud_mod_key)
 command -v "${clip%% *}" >/dev/null 2>&1 || { echo "no clipboard tool (${clip%% *}); paste these $count variables by hand instead" >&2; exit 8; }
 
 cat >&2 <<MSG
@@ -168,7 +178,7 @@ recover_failed_paste() {
   case "$loc" in
     *'|1')
       echo "<${loc%%|*}> holds some of these names; emptying that element. If it is the field, its other lines go too: close the dialog without saving" >&2
-      pw press Meta+A >/dev/null 2>&1 && pw press Backspace >/dev/null 2>&1 || cleared=fail
+      pw press "$mod+A" >/dev/null 2>&1 && pw press Backspace >/dev/null 2>&1 || cleared=fail
       ;;
   esac
   verdict=$(pw --raw eval "(()=>{/*verify*/const N=$names_js;let t=document.body?document.body.innerText:'';document.querySelectorAll('textarea,input,[contenteditable]').forEach(x=>{t+='\\n'+(x.value!==undefined&&x.value!==''?x.value:x.textContent)});return N.some(n=>t.includes(n+'='))?'dirty':'clean'})()" 2>/dev/null | tr -d '"')
@@ -186,7 +196,7 @@ fail_paste() {
   exit 2
 }
 
-pw press Meta+V >/dev/null 2>&1 || fail_paste "paste key failed (is session $session open and the field focused?)"
+pw press "$mod+V" >/dev/null 2>&1 || fail_paste "paste key failed (is session $session open and the field focused?)"
 clear_clip
 
 # Read back counts per NAME only: each pasted name must be set exactly once in the field.

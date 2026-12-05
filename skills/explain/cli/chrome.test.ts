@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { ciLimit } from '../engine/ci-limit.ts';
-import { findChrome, isHeadlessShell, launchChrome, sandboxArgs } from './chrome.ts';
+import { findChrome, isHeadlessShell, launchChrome, sandboxArgs, systemChromePaths } from './chrome.ts';
 
 const temps: string[] = [];
 const temp = (p: string) => {
@@ -68,6 +68,19 @@ describe('chrome discovery order (fake directory tree)', () => {
     const custom = temp('explain-pw-');
     const pinned = touch(join(custom, 'chromium-2000/chrome-linux/chrome'));
     expect(findChrome({ ...none, home, env: { PLAYWRIGHT_BROWSERS_PATH: custom } })).toBe(pinned);
+  });
+
+  test('the Windows layouts: installer paths from the environment, and the Playwright cache under LOCALAPPDATA', () => {
+    const paths = systemChromePaths('win32', { 'PROGRAMFILES': 'P1', 'PROGRAMFILES(X86)': 'P2', 'LOCALAPPDATA': 'L3' }, 'H');
+    expect(paths).toHaveLength(3);
+    for (const [i, root] of ['P1', 'P2', 'L3'].entries()) { expect(paths[i].startsWith(root)).toBe(true); expect(paths[i].endsWith('chrome.exe')).toBe(true); }
+    expect(systemChromePaths('linux')).toEqual([]);
+    expect(systemChromePaths('darwin', {}, '/h')).toHaveLength(2);
+    const local = temp('explain-localappdata-');
+    const exe = touch(join(local, 'ms-playwright/chromium-1300/chrome-win/chrome.exe'));
+    expect(findChrome({ ...none, home: temp('explain-chrome-'), env: { LOCALAPPDATA: local } })).toBe(exe);
+    const shell = touch(join(local, 'ms-playwright/chromium_headless_shell-1300/chrome-headless-shell-win64/chrome-headless-shell.exe'));
+    expect(isHeadlessShell(shell)).toBe(true);
   });
 
   test('headless shell detection', () => {

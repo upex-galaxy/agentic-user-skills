@@ -140,13 +140,41 @@ claude_cloud_push_sentence() {
 }
 CLAUDE_CLOUD_NO_PR_SENTENCE='Do not open a pull request (gh pr uses GraphQL and the proxy rejects it).'
 
+# claude_cloud_script <log> <command> [args...]
+# Runs the command on a pseudo-terminal and leaves its output in <log>. `script` has two forms:
+# BSD (macOS) takes the command after the file, util-linux (Linux, WSL) takes it as one string after -c.
+claude_cloud_script() {
+  local log=$1
+  shift
+  case "$(uname -s)" in
+    Linux) script -q -c "$(printf '%q ' "$@")" "$log" ;;
+    *) script -q "$log" "$@" ;;
+  esac
+}
+
+# claude_cloud_mod_key
+# The modifier Playwright presses for a "Command" shortcut: Meta on macOS, Control on Linux and Windows.
+claude_cloud_mod_key() {
+  case "$(uname -s)" in
+    Darwin) echo Meta ;;
+    *) echo Control ;;
+  esac
+}
+
+# claude_cloud_sha256 <file>
+# The SHA-256 of a file as hex: `shasum` (macOS, most Linux), else `sha256sum` (minimal Linux images).
+claude_cloud_sha256() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
+  else sha256sum "$1" | awk '{print $1}'; fi
+}
+
 # claude_cloud_launch_tty <log> <claude arguments...>
-# `claude --cloud` needs a TTY: `script -q` (macOS form) provides one and leaves the output in <log>.
+# `claude --cloud` needs a TTY: `claude_cloud_script` provides one and leaves the output in <log>.
 # Waits up to CLAUDE_CLOUD_URL_WAIT_SEC (90) and sets CLAUDE_CLOUD_URL, empty when no URL appeared.
 claude_cloud_launch_tty() {
   local log=$1 waited=0
   shift
-  (script -q "$log" claude "$@" </dev/null >/dev/null 2>&1 &)
+  (claude_cloud_script "$log" claude "$@" </dev/null >/dev/null 2>&1 &)
   # "Created cloud session" is the Claude Code CLI's own output; do not translate it
   while [ "$waited" -lt "${CLAUDE_CLOUD_URL_WAIT_SEC:-90}" ]; do
     sleep 3; waited=$((waited + 3))

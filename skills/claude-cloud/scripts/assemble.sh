@@ -31,7 +31,7 @@ while IFS= read -r sum; do
   : > "$out"
   while IFS= read -r p; do git -C "$R" show "${ref}:${p}" >> "$out"; done <<< "$parts"
   expected=$(git -C "$R" show "${ref}:${sum}" | awk '{print $1}')
-  actual=$(shasum -a 256 "$out" | awk '{print $1}')
+  actual=$(claude_cloud_sha256 "$out")
   if [ "$expected" = "$actual" ]; then
     echo "OK $out ($(echo "$parts" | wc -l | tr -d ' ') chunks, $(du -h "$out" | awk '{print $1}'))"
   else

@@ -58,7 +58,7 @@ Choose by machine:
 | Machine | 1Password | Do this |
 |---|---|---|
 | macOS, or Linux desktop with `secret-tool` | yes | Reference in `.env`, run `mytool auth refresh` |
-| macOS, or Linux desktop with `secret-tool` | no | Create the token at the provider, then pipe it in: `pbpaste \| mytool auth login --stdin` (Linux: `xclip -o -selection clipboard` or `wl-paste`). The token travels on stdin, so it stays out of shell history and the process list |
+| macOS, or Linux desktop with `secret-tool` | no | Create the token at the provider, then pipe it in: `pbpaste \| mytool auth login --stdin` (Linux: `xclip -o -selection clipboard` or `wl-paste`; Windows PowerShell: `Get-Clipboard \| mytool auth login --stdin`). The token travels on stdin, so it stays out of shell history and the process list |
 | Linux server without a secret service, or Windows | yes | Reference in `.env`. No store exists, so 1Password asks on every command. A service account avoids that |
 | CI | n/a | The workflow sets `MYTOOL_API_TOKEN` from the repository secret |
 

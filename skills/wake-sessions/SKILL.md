@@ -2,7 +2,7 @@
 name: wake-sessions
 description: 'Wake up local Claude Code sessions in Orca tabs that dropped or got stuck, after a reboot, a crash or a long pause on a project: survey every tab, map each to its session, resume the safe ones, ask each what is still pending, and help close it. Dry run by default. Use when tabs are left at a shell with "Resume this session with", asleep or stuck in a menu, or when asked what was left open in a workspace and what can be closed. Spanish triggers include "despierta las sesiones", "despertá las pestañas", "se reinició la Mac", "se cayeron las sesiones", "quedaron pestañas en la shell", "reanuda las sesiones", "sesiones trabadas", "qué quedó abierto". Not for waiting on a PR, CI run or other event ("despiértame cuando" is wake-on), moving one full session to a successor (session-handoff), a single cloud session (claude-cloud), or running a new fleet (agent-orchestration).'
 license: MIT
-compatibility: Claude Code sessions in Orca, verified on macOS. Needs the orca CLI, python3, ps and git; direnv when folders pick the account.
+compatibility: Claude Code sessions in Orca, verified on macOS; the survey self-check also passes on Linux. Needs the orca CLI, python3, ps and git (Windows: use WSL, native Windows has no `ps`); direnv when folders pick the account.
 metadata:
   author: UPEX Galaxy
 ---

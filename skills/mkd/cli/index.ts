@@ -45,6 +45,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { checkPageBudget, findBlockedResources, fitArtifactPage, formatMb, hasMedia, prepareForArtifact, resolveMedia } from './media.ts';
 import { closeOrcaTab, derivePort, detectOrca, openOrcaTab, resolveMode, worktreeSelector } from './orca.ts';
+import { expandHome } from './paths.ts';
 import { artifactDocId, render } from './render.ts';
 import { SpecError, validateSpec } from './schema.ts';
 import { serve, TimeoutError } from './server.ts';
@@ -225,7 +226,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const specPath = positional[0];
+  const specPath = positional[0] === undefined ? undefined : expandHome(positional[0]);
   if (!specPath) {
     console.error('[mkd] error: missing required <specPath> argument.\n');
     console.error(HELP);

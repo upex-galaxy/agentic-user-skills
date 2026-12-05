@@ -43,8 +43,9 @@ is logged into **the claude.ai account that owns your cloud sessions**. If you h
 account (personal and work, say), each Claude profile needs its own Playwright profile. Without this, a
 session would open with the wrong account and fail silently.
 
-The scripts use `claude`, `git`, `playwright-cli`, Google Chrome and `python3`. The local ones were written
-for macOS (`script -q`).
+The scripts use `claude`, `git`, `playwright-cli`, Google Chrome and `python3`. The local ones are bash
+scripts: they run on macOS, Linux and WSL (Windows: run them inside WSL; native PowerShell has no route).
+The macOS form was the one measured; Linux was checked with util-linux `script`, WSL and Windows were not run.
 
 1. Pick a directory for the Playwright profile, for example `~/.playwright-profiles/claude-ai`.
 2. Set `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` to that absolute path in the `env` block of the `settings.json` of
@@ -319,11 +320,13 @@ paths sets them by variable (or with its own wrapper that exports them and calls
 
 `claude --cloud "<prompt>"` creates a new session on the repository and branch of the current directory
 (doc). **It needs a TTY** (measured): it does not start from a script or from an agent's Bash tool. The
-form that worked on macOS:
+form that worked on macOS (`script` takes the command after the file). On Linux and WSL (util-linux)
+the command goes in `-c`; `claude_cloud_script <log> claude …` from `scripts/defaults.sh` picks the form:
 
 ```bash
 cd <worktree on the unit's branch>
 script -q <log> claude --permission-mode auto --cloud "<prompt>" </dev/null >/dev/null 2>&1 &
+# Linux, WSL: script -q -c 'claude --permission-mode auto --cloud "<prompt>"' <log> </dev/null >/dev/null 2>&1 &
 ```
 
 **Auto mode.** No environment variable or environment setting fixes the permission
@@ -358,6 +361,7 @@ The default prompt that `launch.sh` builds says:
 
 ```bash
 script -q <log> claude -p "<message>" --cloud <session_id>
+# Linux, WSL: script -q -c 'claude -p "<message>" --cloud <session_id>' <log>
 ```
 
 It answers "Sent to cloud session." and exits. The message waits in a queue until the session
@@ -382,7 +386,7 @@ session then gets the connectors and carries on alone. The script's sequence:
    user logs in once inside a headed Chrome window opened with that profile.
 5. `fill` the composer (by role, with fallback locators, because the ref changes on every load), read the
    text back and compare it.
-6. Send with ⌘↵ (`CLAUDE_CLOUD_WAKE_KEY`), which queues the message: if the session is mid-turn, the
+6. Send with ⌘↵ on macOS, Ctrl+Enter elsewhere (`CLAUDE_CLOUD_WAKE_KEY`; the Linux and Windows key is not verified), which queues the message: if the session is mid-turn, the
    message goes in when the current step ends, without interrupting it.
 7. `screenshot` (in `<state>/wake/`) and `close`.
 
@@ -430,6 +434,7 @@ purpose.
 | `queue.sh` with a state dir from an earlier wave | It counts the old units in `sessions.txt` as stuck and sends them automatic messages, which wakes sessions from the earlier wave | A new `CLAUDE_CLOUD_STATE_DIR` per wave, or a `launch.sh` loop. Copy the old `sessions.txt` to an archive before launching |
 | `launch.sh` in the background keeps launching | With several units and `nohup`, the "finished" notice can arrive before the last launch; relaunching the missing ones by hand then duplicates sessions | Count the URLs per unit in `sessions.txt` before relaunching anything, and never launch the same list twice in parallel |
 | `timeout` does not exist on macOS | A macOS script that uses it fails | The scripts in this skill wait with `sleep` loops |
+| `stat -f` first on Linux | GNU `stat -f` reads the file system, prints it and exits 1, so the epoch is garbage | Try `stat -c %Y` first, then `stat -f %m` (BSD rejects `-c` with no output) |
 
 ## 7. Large-file output (only with the machine owner's approval)
 
@@ -517,7 +522,7 @@ bash $SK/task.sh --model <model> --allow-pr --prompt-file task.md
 |---|---|
 | Progress and result | `git fetch origin <branch>` and read the log, or the PR if you allowed one; `wake-on` can watch it |
 | What the session is saying | Open the URL, or `claude --teleport <session_id>` (it copies the session into your terminal; later work there stays local (doc)) |
-| Send it a correction | `script -q /dev/null claude -p "<message>" --cloud <session_id>`: one way, it shows no output (doc) |
+| Send it a correction | `script -q /dev/null claude -p "<message>" --cloud <session_id>` (Linux, WSL: `script -q -c 'claude -p "<message>" --cloud <session_id>' /dev/null`): one way, it shows no output (doc) |
 | Its claude.ai connectors | `--wake`, or `scripts/wake.sh <url>` (section 5) |
 | It waits on a question | Nothing alerts you. If the branch stays quiet, open the URL |
 

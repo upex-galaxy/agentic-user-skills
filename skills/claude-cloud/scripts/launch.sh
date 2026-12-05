@@ -1,7 +1,7 @@
 #!/bin/bash
 # launch.sh <unit> [<unit>...]
 # Launches one Claude Code cloud session per unit, on its branch <CLAUDE_CLOUD_BRANCH_PREFIX><unit>.
-# `claude --cloud` needs a TTY: `script -q` provides one and leaves the output in a log.
+# `claude --cloud` needs a TTY: `script` provides one (claude_cloud_script, defaults.sh) and leaves the output in a log.
 # For ONE task without a runbook or a state folder, use task.sh.
 # The session clones the remote on the branch the worktree is on, so the branch must be pushed.
 # As soon as it has the URL, it writes it to sessions.txt. With CLAUDE_CLOUD_WAKE=1 it then calls

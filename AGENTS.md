@@ -99,6 +99,15 @@ agentic-user-skills/
 **A skill is just a directory.** It may be pure instructions (SKILL.md + references) or bundle a
 self-contained CLI. Keep each skill independently extractable.
 
+**Write for other people's operating systems.** A skill that only runs on the owner's Mac is
+incomplete: anything installable gets solved, but a person cannot swap their OS. Reach for
+commands and tools every system ships (`sha256sum` or `shasum`, `stat -c` before `stat -f`,
+`node:` and Bun APIs, `os.homedir()`, `path.join`). Give the Linux, WSL and Windows route beside
+each OS-bound step (clipboard, open, install, keychain, `script`, Chrome paths), or say plainly
+that none exists. Detect the OS in a script and keep each branch separate. Leave macOS paths
+(`~/Library`, `/private/tmp`), `pbcopy`, `open`, `brew`, `launchd`, BSD `sed -i` and zsh syntax
+out of a shared path. Ship `.sh` files with LF endings (`.gitattributes`).
+
 **On the owner's machine this checkout IS the user-level install:** `~/.agents/skills/<name>` links
 to `skills/<name>` here, so editing a skill at user level edits this repo.
 

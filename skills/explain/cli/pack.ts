@@ -224,13 +224,13 @@ export async function packDemo(dir: string, opts: { env?: Record<string, string 
     }
     for (const f of ['scene.js', 'explain.json']) { if (existsSync(join(root, f))) { put(f, join(root, f)); } }
     const voice = await voiceFiles(root);
-    for (const wav of voice.wavs) { put(join('voice', wav.split('/').pop()!), wav); }
+    for (const wav of voice.wavs) { put(join('voice', basename(wav)), wav); }
 
     const envNames = [...names].sort();
     const url = demo.url;
     const remote = /^https?:\/\//i.test(url);
     writeFileSync(join(pack, 'RENDER.md'), renderBrief({
-      name: root.split('/').pop()!,
+      name: basename(root),
       title: demo.title,
       envNames,
       host: remote ? new URL(url).host : null,

@@ -76,7 +76,11 @@ reproducir() {
   elif command -v paplay      >/dev/null 2>&1; then paplay "$f"
   elif command -v aplay       >/dev/null 2>&1; then aplay -q "$f"
   elif command -v powershell.exe >/dev/null 2>&1; then
-    powershell.exe -NoProfile -c "(New-Object Media.SoundPlayer '$f').PlaySync()"
+    # WSL and Git Bash hand PowerShell a Windows path. SoundPlayer plays WAV only; the voices return MP3,
+    # so MediaPlayer plays it and the script waits for its duration.
+    local w
+    w=$(wslpath -w "$f" 2>/dev/null || cygpath -w "$f" 2>/dev/null || echo "$f")
+    powershell.exe -NoProfile -Command "Add-Type -AssemblyName PresentationCore; \$p = New-Object System.Windows.Media.MediaPlayer; \$p.Open([Uri]'$w'); \$p.Play(); for (\$i = 0; \$i -lt 100 -and -not \$p.NaturalDuration.HasTimeSpan; \$i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds ([int]\$p.NaturalDuration.TimeSpan.TotalMilliseconds + 300)"
   else
     return 1
   fi

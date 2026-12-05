@@ -10,7 +10,7 @@ metadata:
 
 Input: one or more links to any kind of content. The script detects whether each one is a video (`yt-dlp`) or an image or carousel (`gallery-dl`) and writes one folder per link with the layers you asked for. With the layers on disk, you do whatever the current project needs: write content, improve a repository, study, document. Everything runs locally.
 
-`SKILL_DIR` is the folder that holds this `SKILL.md`. The script is `$SKILL_DIR/scripts/content_teardown.py` (Python 3, standard library only).
+`SKILL_DIR` is the folder that holds this `SKILL.md`. The script is `$SKILL_DIR/scripts/content_teardown.py` (Python 3, standard library only). On Windows PowerShell write `py -3` or `python` where these commands say `python3`; the `ls` and `command -v` lines above are bash (WSL or Git Bash).
 
 ## Prerequisites
 
@@ -23,9 +23,9 @@ ls ~/.cache/whisper-cpp/ggml-small.bin ~/.agents/skills/watch/scripts/watch.py
 
 | Needs | Install | Used by | When it is missing |
 |---|---|---|---|
-| `yt-dlp`, `ffmpeg` | `brew install yt-dlp ffmpeg` | every video level | the link fails with the `yt-dlp` error |
-| `whisper-cli` + model | `brew install whisper-cpp`; put `ggml-small.bin` in `~/.cache/whisper-cpp/` | `transcript` when the video has no captions | `transcript` returns `ok:false` and says what is missing |
-| `gallery-dl` | `brew install gallery-dl` | image and carousel links | `images` returns `ok:false` with the install command |
+| `yt-dlp`, `ffmpeg` | macOS `brew install yt-dlp ffmpeg`; Linux and WSL `pipx install yt-dlp` (or `pip install -U yt-dlp`) plus `sudo apt install ffmpeg`; Windows `winget install yt-dlp ffmpeg` | every video level | the link fails with the `yt-dlp` error |
+| `whisper-cli` + model | macOS `brew install whisper-cpp`; Linux, WSL and Windows build or download `whisper-cli` from `github.com/ggml-org/whisper.cpp` (no package found, not verified); put `ggml-small.bin` in `~/.cache/whisper-cpp/` | `transcript` when the video has no captions | `transcript` returns `ok:false` and says what is missing |
+| `gallery-dl` | `brew install gallery-dl` on macOS; `pip install gallery-dl` anywhere | image and carousel links | `images` returns `ok:false` with the install command |
 | `earshot` | `uv tool install "earshot[mcp] @ git+https://github.com/Leonxlnx/earshot"`, then `earshot doctor --fetch` (~1.1 GB) | `audio` | `audio` returns `ok:false` with the install command |
 | the `watch` skill (provides `scripts/watch.py`, expected in `~/.agents/skills/watch`) | install it; if it lives elsewhere, set `CONTENT_TEARDOWN_WATCH_SCRIPT` to its `watch.py` | `frames` | `frames` returns `ok:false` naming the missing path |
 | `playwright-cli` | `bun add -g @playwright/cli` | Instagram carousels (see below) | the carousel returns `ok:false` with the install command |
