@@ -1,16 +1,16 @@
-# page.js
+# page.js contract
 
-An ES module whose default export is the page. `build` imports it in Bun and bundles it for the browser, so its top level stays free of `window` and `document`. Drawings are functions that return strings. Relative imports work.
+An ES module whose default export is the page. `build` imports it in Bun and bundles it for the browser, so its top level stays free of `window` and `document`. Drawings are functions that return SVG strings. Relative imports work.
 
 ```js
 export default {
-  lang: 'en',            // 'en' or 'es': the interface strings, and the language of your text
-  preset: 'concept',
-  title: 'Idempotency',
-  source: 'Invented example.', // where the facts come from; shown in the map
-  look: 'ink',           // optional: ink, clay, signal
-  symbols: '',           // optional: extra <symbol> elements
-  css: '',               // optional: page styles; prefix your class names
+  lang: 'es',            // 'en' or 'es': UI strings and text language
+  preset: 'concept',     // 'concept' | 'system' | 'procedure' | 'pitch'
+  look: 'mentor',        // 'executive' | 'developer' | 'mentor' | 'playful' | 'editorial'
+  title: 'Idempotencia',
+  source: 'Ejemplo inventado.', // shown in the map
+  symbols: '',           // optional: extra <symbol> elements (prefix ids outside i-*)
+  css: '',               // optional: extra styles (prefix class names)
   screens: [ /* below */ ],
 };
 ```
@@ -19,38 +19,43 @@ export default {
 
 | Field | Meaning |
 |---|---|
-| `id` | lowercase and dashes; it is the URL hash |
-| `title` | the headline, plain text |
-| `draw(ctx)` | returns one `<svg>`. `ctx.state` is the screen state, `ctx.narrow` is true on a phone |
-| `role` | the place of the screen in the preset |
-| `short` | name in the map and the top line |
-| `eyebrow`, `say` | a label over the headline, one sentence under it |
-| `steps` | how many reveals follow the first view |
-| `state`, `actions` | initial state, and `name: (state, value) => {}` that mutates it. `reset` is built in |
+| `id` | lowercase letters, digits and dashes; becomes the URL hash `#id` |
+| `title` | headline, plain text (punchline of the visual) |
+| `draw(ctx)` | returns one `<svg>`. `ctx.state` is the screen state, `ctx.narrow` is true on phones (`<= 820px`) |
+| `role` | required slot in the chosen `--preset` |
+| `short` | short label in the map and progress rail tooltips |
+| `eyebrow`, `say` | small category over the headline, one crisp sentence under it |
+| `steps` | number of progressive reveals (`data-step="1..n"`). Auto-choreographed on scroll, steppable with `→`/`←` |
+| `state`, `actions` | initial state and `name: (state, value) => {}`. Built-in actions: `reset`, `replay`, `jump` |
 | `controls(ctx)` | buttons under the drawing: `{ do, label, value?, pressed? }` |
-| `out` | one line of result, a string or `(ctx) => string` |
-| `more` | HTML of the read-more panel |
-| `panels` | `{ key: html }`, opened from the drawing |
+| `out` | one line of live feedback: string or `(ctx) => string` |
+| `check` | optional active retrieval widget: `{ prompt, options: [{ label, ok?, feedback }] }` |
+| `more` | HTML of the "Ver más / Read more" side drawer (`Enter` or `d`) |
+| `panels` | `{ key: html }`, opened by `data-open="key"` inside the drawing |
 
-Words counted per screen: eyebrow, title, say, drawing text, control labels and `out`. `more` and `panels` are free.
+Visible words counted per screen: `eyebrow`, `title`, `say`, SVG text, `controls` labels, and `out`. Goal: **<= 25**; hard cap: **45**. `more`, `panels`, and `check` are exempt.
 
 ## The drawing
 
-- The `<svg>` has a `viewBox` and an `aria-label`. Use `role="group"` when it holds buttons.
-- Draw in a viewBox **360 wide** and about 290 tall: it serves phone and desktop. A wider drawing returns a narrow one when `ctx.narrow`.
-- Text takes its font from the classes: none (15), `s` (secondary), `b` (bold), `big`, plus `start`, `ok`, `bad`, `acc`. It is centred on `x`. A `font-size` you set yourself is 13 or more.
-- Shapes: `box`, `soft` (highlighted), `fill-acc`, `fill-ok`, `fill-warn`, `fill-bad`, `ln` (line), `dash`.
-- Colours come from tokens (`var(--ink)`, `--mute`, `--acc`, `--soft`, `--ok`, `--warn`, `--bad`, `--card`, `--line`), so both themes work.
-- Symbols: `<use href="#i-person" width="48" height="48" color="var(--acc)"/>`. Built in: `i-person`, `i-bot`, `i-box`, `i-file`, `i-db`, `i-gear`, `i-bell`, `i-clock`, `i-check`, `i-cross`, `i-eye`, `i-hand`. Your own ids start with another prefix.
+- Every `<svg>` needs a `viewBox` and an `aria-label`. Use `role="group"` whenever it holds `data-do`, `data-open`, or `data-jump`.
+- Desktop can use a comfortable canvas (e.g. `viewBox="0 0 520 320"` or `360 290`); when `ctx.narrow` is true, `viewBox` width must be **<= 360**.
+- Internal SVG `id`s are auto-scoped per screen at runtime, so you can reuse `#wire` or `#route` freely across screens.
+- Text classes: default (15px), `s` (secondary/muted), `b` (bold), `big` (32px), `mono`, `start`, `end`, `ok`, `bad`, `warn`, `acc`, `on-acc`. Any explicit `font-size` must be `>= 13`.
+- Shape & line classes: `box`, `soft`, `card-fill`, `fill-acc`, `fill-ok`, `fill-warn`, `fill-bad`, `ln`, `ln-acc`, `ln-ok`, `ln-bad`, `dash`, `flow`, `shadow`, `glow`.
+- Built-in symbols (`<use href="#i-name" width="40" height="40" color="var(--acc)"/>`):
+  `i-person`, `i-users`, `i-bot`, `i-box`, `i-file`, `i-db`, `i-gear`, `i-bell`, `i-clock`, `i-check`, `i-cross`, `i-eye`, `i-hand`, `i-rocket`, `i-shield`, `i-key`, `i-lock`, `i-unlock`, `i-spark`, `i-bug`, `i-code`, `i-git`, `i-target`, `i-layers`.
 
-## Attributes the engine reads
+## Interactive & motion attributes
 
 | Attribute | Effect |
 |---|---|
-| `data-step="n"` | appears at step n; hidden and out of the tab order before it |
-| `data-do="name"` (with `data-value`) | runs the action; the element becomes a keyboard button, so give it an `aria-label` |
+| `data-step="n"` | revealed at step `n` (auto-choreographed on scroll, or via `→`/`Space`) |
+| `data-draw` | animates an SVG path/line drawing itself on (`data-ms`, `data-delay`) |
+| `data-travel="pathId"` | moves a group (drawn around `0,0`) along `#pathId` with easing (`data-ms`, `data-delay`, `data-ease="in-out\|out\|linear"`, `data-orient="auto"`, `data-loop`) |
+| `data-count="N"` | counts a `<text>` element up to `N` (`data-from`, `data-ms`, `data-delay`, `data-prefix`, `data-suffix`, `data-sep`) |
+| `data-anim="kind"` | CSS motion triggered on view/replay: `pop`, `rise`, `slide-l`, `slide-r`, `zoom`, `grow-x`, `grow-y`, `pulse`, `float`, `shake`, `flow` (supports `data-delay="ms"`) |
+| `data-do="name"` | runs `actions[name]` (or built-in `reset`, `replay`, `jump`) with optional `data-value`; give it an `aria-label` |
 | `data-open="key"` | opens `panels[key]` |
-| `data-travel="pathId"` (`data-ms`, `data-loop`) | the group, drawn around 0,0, moves along that path of the same drawing; with reduced motion it rests at the end |
-| `class="pop"` | enters with a short motion |
+| `data-jump="screenId"` | smoothly jumps to another screen (validated at build time) |
 
-Other motion is a CSS animation in `css`. SVG animation tags, `<script>`, `on*` handlers and external resources fail the build: embed an image as a `data:` URI.
+All motion respects `prefers-reduced-motion: reduce` by jumping directly to the final state. SVG SMIL tags (`<animate>`, `<animateMotion>`), `<script>`, `on*` handlers, and external URLs fail the build.
