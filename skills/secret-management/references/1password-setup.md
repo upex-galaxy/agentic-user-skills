@@ -1,7 +1,7 @@
 # 1Password setup for a project that has nothing yet
 
 Contents: accounts, install and app integration, two accounts, vaults and sharing, items and references,
-loading methods, rotation, personal projects, and the official Claude plugin.
+loading methods, vault or Environment, rotation, personal projects, and the official Claude plugin.
 
 Source: the official documentation at `https://www.1password.dev/` and hands-on use on macOS.
 Anything the documentation does not state is marked "check the official docs". Each step says who does it:
@@ -161,6 +161,20 @@ Environments:
 - Not every tool reads the pipe reliably. With Bun, automatic `.env` loading can ignore it (nothing loaded,
   no prompt), and `bun --env-file=<path>` reads it, but some parallel reads can get no variables, with no
   error. Your tool may behave differently, so test parallel reads before relying on it.
+
+### Pick a vault with `.env.op` or an Environment
+
+| Need | Vault items with `.env.op` | 1Password Environment |
+|---|---|---|
+| Move an existing `.env` in | Item by item in the app, or a script of your own | The person imports the file in the desktop app (**Developer**, **Environments**) |
+| What the repo holds | `.env.op` with `op://` references | Nothing required. Keep `.env.example` with names |
+| One key used by several repos | One item serves them all, so you rotate it once | Each Environment stores its own copy, so you rotate it in each one |
+| See or edit it on a phone | Yes | No, Environments are not in the mobile apps |
+| Run a command | `op run --env-file=.env.op -- <command>` | `op run --environment <environment-id> -- <command>`, CLI 2.41.0 or later |
+| Cloud session or CI | Service account with read access to the vault | Service account with read access to the Environment, created in the web wizard (`ci.md`, "The service account") |
+
+An Environment fits one repo with a large `.env` that you want out of plaintext today. A vault fits keys
+that several repos share. Either way, import development values only into anything an agent can reach.
 
 ## 7. Rotate
 

@@ -4,9 +4,10 @@
 # `claude --cloud` needs a TTY: `script -q` provides one and leaves the output in a log.
 # For ONE task without a runbook or a state folder, use task.sh.
 # The session clones the remote on the branch the worktree is on, so the branch must be pushed.
-# As soon as it has the URL, it writes it to sessions.txt and calls wake.sh: a message written from the
-# claude.ai web UI is what attaches the connectors (Loom, for example) to the session; `claude --cloud`
-# does not.
+# As soon as it has the URL, it writes it to sessions.txt. With CLAUDE_CLOUD_WAKE=1 it then calls
+# wake.sh: a message written from the claude.ai web UI is what attaches the claude.ai MCP connectors (Loom,
+# for example) to the session; `claude --cloud` does not. Waking is off by default, because frequent use of
+# the claude.ai browser profile makes claude.ai ask to verify the device again.
 #
 # sessions.txt (`unit url epoch`) is the fleet's durable record. Never delete or hand-edit it: it is what
 # lets you resume a session from claude.ai/code days later.
@@ -15,7 +16,7 @@
 #   CLAUDE_CLOUD_STATE_DIR        required. Fleet state folder: sessions.txt and launches/<unit>.log.
 #                                 Keep it outside the worktree, which switches branches. A new folder per fleet.
 #   CLAUDE_CLOUD_RUNBOOK          required. Path of the runbook INSIDE the branch (the session reads it from its clone).
-#   CLAUDE_CLOUD_PLAYWRIGHT_PROFILE  required while waking is on (see wake.sh). Checked before any session is created.
+#   CLAUDE_CLOUD_PLAYWRIGHT_PROFILE  required with CLAUDE_CLOUD_WAKE=1 (see wake.sh). Checked before any session is created.
 #   CLAUDE_CLOUD_WORKTREE         worktree that switches branches to launch. Default: $HOME/.claude-cloud/worktrees/<repo-name>
 #                                 (worktree.sh up creates it)
 #   CLAUDE_CLOUD_BRANCH_PREFIX    branch prefix. Default: fleet/
@@ -27,7 +28,8 @@
 #                                 Default: the remote default branch (origin/HEAD), or origin/main
 #   CLAUDE_CLOUD_PERMISSION_MODE  session permission mode. Default: auto (--permission-mode reaches the
 #                                 session only when it comes BEFORE --cloud)
-#   CLAUDE_CLOUD_WAKE             0 = do not call wake.sh after creating the session. Default: 1
+#   CLAUDE_CLOUD_WAKE             1 = call wake.sh after creating the session, for a unit that needs a claude.ai
+#                                 MCP connector. Default: 0
 #   CLAUDE_CLOUD_WAKE_MESSAGE     message for wake.sh. Default: the one in wake.sh (see its header)
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -42,9 +44,9 @@ TASK=${CLAUDE_CLOUD_TASK:-Cloud work for unit}
 EXTRA=${CLAUDE_CLOUD_EXTRA:-}
 RETURN_REF=${CLAUDE_CLOUD_RETURN_REF:-$CLAUDE_CLOUD_RETURN_REF_DEFAULT}
 MODE=${CLAUDE_CLOUD_PERMISSION_MODE:-auto}
-WAKE=${CLAUDE_CLOUD_WAKE:-1}
+WAKE=${CLAUDE_CLOUD_WAKE:-0}
 # Fail before creating any session: a session that cannot be woken never gets its connectors.
-if [ "$WAKE" != 0 ]; then claude_cloud_require_profile || exit 6; fi
+if [ "$WAKE" = 1 ]; then claude_cloud_require_profile || exit 6; fi
 STATE=$CLAUDE_CLOUD_STATE_DIR
 claude_cloud_state_files "$STATE"
 L=$CC_LAUNCHES; S=$CC_SESSIONS
@@ -80,7 +82,7 @@ for u in "$@"; do
   url=$CLAUDE_CLOUD_URL
   [ -n "$url" ] || echo "$u: no URL after 90 s, see $log" >&2
   echo "$u ${url:-NO-URL} $(date +%s)" | tee -a "$S"
-  if [ -n "$url" ] && [ "$WAKE" != 0 ]; then
+  if [ -n "$url" ] && [ "$WAKE" = 1 ]; then
     # in a subshell; this script is standing in the branches worktree
     ( CLAUDE_CLOUD_STATE_DIR="$STATE" bash "$HERE/wake.sh" "$url" ${CLAUDE_CLOUD_WAKE_MESSAGE:+"$CLAUDE_CLOUD_WAKE_MESSAGE"} ) >> "$L/$u.wake.log" 2>&1
     rc=$?

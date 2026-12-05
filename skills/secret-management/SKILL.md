@@ -46,6 +46,7 @@ depend on the tool.
 |---|---|
 | A value was pasted in chat, a log, a ticket or a commit | `references/audit-and-migration.md`, section "A value is already exposed" |
 | New project, nothing set up yet, wants teammates and CI to share secrets | `references/1password-setup.md`, then `references/ai-handoff.md` |
+| Vault with `.env.op`, or a 1Password Environment? Importing a whole `.env` | `references/1password-setup.md`, section "Pick a vault with `.env.op` or an Environment" |
 | The developer wants their AI to do the setup | `references/ai-handoff.md` (a prompt and a checklist) |
 | Existing project with `.env` files and copied keys | `references/audit-and-migration.md`, and `scripts/scan-plaintext.sh` |
 | Every agent command asks for approval, or a CLI is slow because it re-reads a secret | `references/agent-cache-pattern.md` |

@@ -43,14 +43,35 @@ The README shows `@v5` and the documentation page shows `@v4`. Pin the tag your 
 |---|---|
 | Who creates it | Owners and administrators by default. Up to 100 per account. |
 | What it cannot read | The built-in Personal, Private and Employee vaults, and the default Shared vault. Put CI secrets in a custom vault, for example `myapp-ci`. |
-| Permissions | Can be read-only. Vault access and permissions are **immutable** after creation. To change them, create another service account. |
-| Environments | Can read Environments, read-only. |
-| CLI | Needs 1Password CLI 2.18.0 or later for service accounts. |
+| Permissions | Can be read-only. Access to vaults and Environments is **fixed at creation**. To change it, create another service account and replace the token. |
+| Environments | Read access only, and only the web wizard grants it. |
+| CLI | Needs 1Password CLI 2.18.0 or later for service accounts, and 2.41.0 or later for `op run --environment`. |
 | Visibility | A usage report shows what each service account accessed. |
 
-Creation route: on 1Password.com use the service account wizard (Developer, Directory, Other under
-Infrastructure Secrets Management, Create a Service Account), pick the vaults and the permission per
-vault, and save the token in 1Password right away. It is shown once. The CLI route:
+### Create it
+
+| Route | Grants vaults | Grants Environments |
+|---|---|---|
+| Web wizard on 1Password.com | Yes | Yes |
+| `op service-account create` (checked on CLI 2.42) | Yes, with `--vault` | No |
+| Desktop app | Service accounts cannot be created there. Its **Developer** page creates Environments | |
+
+The wizard opens at
+`https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/?source=dev-portal`, or
+through **Developer**, **Directory**, **Other** under Infrastructure Secrets Management, **Create a Service
+Account**. The person runs its four steps (seen on 2026-12-05):
+
+1. **Set up your service account.** Type a name.
+2. **Vault access.** Pick the vaults, or none. Leave **Allow creation of new vaults** unchecked. Personal
+   vaults are not listed.
+3. **Environment access.** Check each Environment. The permission shows as **Read** and cannot be changed.
+4. **Create Account**, then **Save in 1Password**. The token is shown once.
+
+The account page then lists the vault and Environment counts. A token that signs in but has no access to the
+Environment fails on `op run --environment` with `you do not have the right permissions to perform this
+action: performing an Environment operation`.
+
+The CLI route, for vaults only:
 
 ```bash
 op service-account create "myapp-ci" --expires-in 90d --vault myapp-ci:read_items

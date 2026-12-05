@@ -14,6 +14,8 @@ English guess after a slash. Match by role and by what the control does, not by 
 
 ## 1. Get access
 
+Open the profile only for setup, to fix a failure or to attach MCP connectors (SKILL.md, "Required setup").
+
 1. Load the `playwright-profiles` skill. Read `<profile>.launch.json` next to the profile if it exists.
 2. `printenv CLAUDE_CLOUD_PLAYWRIGHT_PROFILE`. Empty: stop and ask the person to set it (SKILL.md, "Required
    setup"). Never use another profile.
@@ -67,7 +69,8 @@ bash scripts/render-setup.sh --op --name <project>   # also installs the pinned 
 ```
 
 The setup script runs before the environment's variables exist (doc), so it reads none and writes no `.env`.
-It installs the lockfile's dependencies (falling back from bun to npm or pnpm, with a warning) and records
+It runs in `/home/user`, outside the repository, so its dependency step records `deps: skipped` there
+(measured 2026-12-04) and the session hook installs them. It records
 each result in `/var/tmp/claude-cloud-setup.status`, which the session hook prints. It exits 0 even when an
 install fails, because a non-zero exit can stop the session from starting (doc). The result is cached about 7
 days and rebuilt when the script or the allowed hosts change (doc). Paste the rendered file's text into the
@@ -90,7 +93,8 @@ cloud's default allowlist. The minimum set `op` needs is **not measured** and no
 
 ### The session hook
 
-Copy `scripts/session-start-template.sh` to `scripts/cloud-session-start.sh` in the repo, commit it, and
+The hook installs the lockfile's dependencies, checks `op run`, and starts services. Copy
+`scripts/session-start-template.sh` to `scripts/cloud-session-start.sh` in the repo, commit it, and
 register it in the repo's `.claude/settings.json`:
 
 ```json
@@ -145,6 +149,10 @@ Creating or editing an environment spends no credits. Running a session does.
 Closing a dialog with unsaved changes (Escape, for example) asks to confirm «Descartar» / "Discard" (seen on
 the creation dialog). Confirm it when you mean to drop the changes, as after a failed `fill-env-secrets.sh`; the
 dialog stays open until you do.
+
+claude.ai asks for a recent login before it saves network access or the setup script. A 403 `Sign in again
+to change what this environment runs or can reach` means nothing was saved: close the dialog, ask the person
+to sign out and in again on the profile, and save soon after. Do not work around it.
 
 Save the dialog. Close it and open the settings again, then read each field back: repo, network mode and
 domain list, the setup script, the variable **names** and the non-secret values. A field that did not come

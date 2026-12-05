@@ -3,8 +3,9 @@
 # into the environment's "Setup script" field.
 #
 # It runs BEFORE the environment's variables exist (and before network secrets are attached), so it only
-# installs things that need neither: the project's dependencies and, when rendered with --op, a pinned
-# 1Password CLI. Everything that reads a variable or calls a service goes in the repo's SessionStart hook
+# installs things that need neither: when rendered with --op, a pinned 1Password CLI. It also runs outside
+# the repository (in /home/user), so its dependency step records "skipped" there and the SessionStart hook
+# installs them. Everything that reads a variable or calls a service goes in the repo's SessionStart hook
 # (scripts/session-start-template.sh).
 #
 # It always exits 0: a non-zero setup exit can stop the session from starting, and a session launched from a

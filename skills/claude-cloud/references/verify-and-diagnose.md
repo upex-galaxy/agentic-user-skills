@@ -34,6 +34,9 @@ environment spends no credits. This test runs a session, so it does. Tell the pe
 | No `cloud-session:` line | The hook is not registered or not committed on that branch; the session has several repositories or is a project thread (repo hooks do not run there (doc)) | Check `.claude/settings.json` on the pushed branch |
 | `setup status unknown` | The environment has no setup script, an older one, or the status file did not survive into the session | Render and paste the current template; change it to force a new run |
 | `setup deps: WARNING installed with npm` | Bun did not work behind the proxy, or the lockfile is stale | Accept it, or commit a lockfile the fallback reads |
+| `setup deps: skipped, no package.json in /home/user` | Expected: the setup script runs outside the repository | Install in the session hook |
+| `op whoami` exits 0 but `op run --environment` exits 9 (`performing an Environment operation`) | The service account has no access to that Environment. `op vault list` tells which token is loaded when the two accounts see different vault counts | A person creates an account in the web wizard with the Environment and replaces the token |
+| Saving the environment answers 403 `Sign in again` | The login is not recent enough | The person signs out and in again on the profile |
 | `setup deps: FAILED` | Network access blocks the registry, or the lockfile is out of date | Add the registry to Allowed domains, or commit a fresh lockfile |
 | `setup op: FAILED to install` | `cache.agilebits.com` is not allowed, or the version does not exist | Add the domain, check `--op-version` |
 | `OP_SERVICE_ACCOUNT_TOKEN is NOT set` | The variable is missing or misspelled; an idle session keeps old values until its VM restarts (doc) | Add it (the person), then start a new session |
@@ -63,7 +66,15 @@ on an existing environment with no setup script:
 | Push from a `task.sh` session, `gh api` on a pull request | First push worked with no 403; `gh api` answered |
 | Commits made in the cloud | No attribution trailers |
 
-Still unmeasured: the setup script in the environment's own field (its order and cache), variables from the
-environment's field, a real service account token, `op run` through the proxy, the minimum domain list,
-network secrets and the rate-limit cost.
+A second round on 2026-12-04 and 2026-12-05, on an environment with the setup script, its variables and a
+real service account with read access to a 1Password Environment:
+
+| Measured | Result |
+|---|---|
+| Setup script from the environment's field | Installed `op` 2.43.0; the dependency step was skipped in `/home/user` |
+| `op whoami` and `op run --environment` | Both exit 0 through the proxy with Limited network, package managers and the four 1Password domains |
+| `SessionStart` hook that installs dependencies | A fresh session had `node_modules` before its first command, and the dev server answered HTTP 200 under `op run` |
+
+Still unmeasured: the setup script's cache, the vault route with `.env.op`, the minimum domain list, network
+secrets and the rate-limit cost.
 

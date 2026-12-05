@@ -3,9 +3,10 @@
 # scripts/cloud-session-start.sh, commit it, and register it in the repo's .claude/settings.json
 # (references/configure-environment.md, "The session hook").
 #
-# The cloud's setup script runs before the environment's variables exist, so everything that needs a
-# variable or a service happens here: report what the setup left, check the 1Password sign-in, run the
-# installs that need credentials, and start PostgreSQL or Redis when asked.
+# The cloud's setup script runs before the environment's variables exist and outside the repository, so
+# everything that needs the repo, a variable or a service happens here: report what the setup left, install
+# the lockfile's dependencies, check 1Password, run the installs that need credentials, and start
+# PostgreSQL or Redis when asked.
 #
 # It prints status words and variable NAMES, never values. Claude reads its output as session context.
 # It always exits 0, and it does nothing outside a cloud session. It runs on every start and resume, so
@@ -18,6 +19,8 @@
 #   CLAUDE_CLOUD_AUTH_INSTALL        shell command that needs credentials (a private registry install, for
 #                                    example). Runs under `op run` when there is a reference source
 #   CLAUDE_CLOUD_SERVICES            services to start: "postgresql", "redis". Default: none
+#   CLAUDE_CLOUD_INSTALL             set to 0 to skip the dependency install. Default: install from the lockfile
+#   CLAUDE_CLOUD_INSTALL_LOG         where that install writes. Default: /tmp/claude-cloud-install.log
 [ "${CLAUDE_CODE_REMOTE:-}" = true ] || exit 0
 set -u
 OP_ENV_FILE=${CLAUDE_CLOUD_OP_ENV_FILE:-.env.op}
@@ -27,6 +30,7 @@ AUTH_INSTALL=${CLAUDE_CLOUD_AUTH_INSTALL:-}
 SERVICES=${CLAUDE_CLOUD_SERVICES:-}
 STATUS=${CLAUDE_CLOUD_SETUP_STATUS:-/var/tmp/claude-cloud-setup.status}
 LOG=${CLAUDE_CLOUD_AUTH_INSTALL_LOG:-/tmp/claude-cloud-auth-install.log}
+INSTALL_LOG=${CLAUDE_CLOUD_INSTALL_LOG:-/tmp/claude-cloud-install.log}
 say() { echo "cloud-session: $1"; }
 
 cd "${CLAUDE_PROJECT_DIR:-.}" || { say "FAILED to enter the project directory"; exit 0; }
@@ -37,6 +41,20 @@ if [ -f "$STATUS" ]; then
   grep -q '^finished' "$STATUS" || say "setup WARNING: it did not reach its end"
 else
   say "setup status unknown: no $STATUS (no setup script, or an older one)"
+fi
+
+# Dependencies. The setup script cannot install them: it runs outside the repository.
+if [ -f package.json ] && [ "${CLAUDE_CLOUD_INSTALL:-1}" != 0 ]; then
+  install=()
+  if [ -f bun.lock ] || [ -f bun.lockb ]; then install=(bun install --frozen-lockfile)
+  elif [ -f pnpm-lock.yaml ]; then install=(pnpm install --frozen-lockfile)
+  elif [ -f package-lock.json ] && [ ! -d node_modules ]; then install=(npm ci)
+  fi
+  if [ "${#install[@]}" -gt 0 ]; then
+    "${install[@]}" > "$INSTALL_LOG" 2>&1 < /dev/null
+    rc=$?
+    if [ "$rc" = 0 ]; then say "dependencies ok (${install[0]})"; else say "dependencies FAILED (${install[0]}, exit $rc), output in $INSTALL_LOG"; fi
+  fi
 fi
 if [ -f package.json ] && [ ! -d node_modules ]; then
   say "WARNING: package.json but no node_modules; install the dependencies before running anything"
@@ -63,6 +81,15 @@ if [ "$source_count" = 1 ] || [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
   elif [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then op_state=failed; say "op FAILED: OP_SERVICE_ACCOUNT_TOKEN is NOT set in the environment"
   elif op whoami > /dev/null 2>&1 < /dev/null; then op_state=ok; say "op signed in"
   else op_state=failed; say "op FAILED to sign in: check the token's expiry and the allowed 1Password domains"; fi
+fi
+
+# A sign-in does not prove access to the Environment or the references, so resolve them once.
+if [ "$source_count" = 1 ] && [ "$op_state" = ok ]; then
+  if op run "${op_args[@]}" -- true > /dev/null 2>&1 < /dev/null; then
+    say "op run ok. Secrets are not exported to the shell: wrap each command that needs them in op run"
+  else
+    op_state=failed; say "op run FAILED: check the account's access to the vault or Environment"
+  fi
 fi
 
 # 4 · Installs that need credentials. Their output goes to a log, not into the session context.

@@ -214,6 +214,23 @@ describe('session-start-template.sh', () => {
     }
     expect(r.calls).not.toContain('service');
   });
+  test('installs the lockfile dependencies, keeps the output out of the context, and can be turned off', () => {
+    const js = project('hook-deps', { 'package.json': '{}', 'bun.lock': '' });
+    const tools = fakes('hook-deps', { bun: 'echo fake-bun-output' });
+    const env = { ...base, CLAUDE_PROJECT_DIR: js, OP_SERVICE_ACCOUNT_TOKEN: '', CLAUDE_CLOUD_INSTALL_LOG: join(root, 'deps.log') };
+    const r = run(hook, [], tools, js, env);
+    expect(r.calls).toContain('bun install --frozen-lockfile');
+    expect(r.out).toContain('dependencies ok (bun)');
+    expect(r.out).not.toContain('fake-bun-output');
+    expect(run(hook, [], tools, js, { ...env, CLAUDE_CLOUD_INSTALL: '0' }).calls).not.toContain('bun');
+  });
+  test('a sign-in without access to the references is visible and skips the credentialed install', () => {
+    const denied = fakes('hook-denied', { op: 'case "$1" in\n  run) exit 9 ;;\nesac' });
+    const r = run(hook, [], denied, repo, { ...base, CLAUDE_CLOUD_AUTH_INSTALL: 'true' });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('op run FAILED');
+    expect(r.out).toContain('credentialed install skipped');
+  });
   test('runs the credentialed install under op run, keeps its output out of the context, starts opted-in services', () => {
     const r = run(hook, [], fake, repo, { ...base, CLAUDE_CLOUD_AUTH_INSTALL: 'echo fake-install-output', CLAUDE_CLOUD_SERVICES: 'postgresql redis' });
     expect(r.calls).toContain('op run --env-file .env.op -- bash -c');
@@ -231,6 +248,24 @@ describe('session-start-template.sh', () => {
       expect(r.calls).not.toContain('op run');
     }
   });
+});
+
+describe('launch.sh and queue.sh waking default', () => {
+  for (const file of ['launch.sh', 'queue.sh']) {
+    test(`${file} needs the browser profile only when waking is turned on`, () => {
+      const env = { CLAUDE_CLOUD_STATE_DIR: join(root, 'wake-state'), CLAUDE_CLOUD_RUNBOOK: 'runbook.md', CLAUDE_CLOUD_WORKTREE: join(root, 'no-such-worktree'), CLAUDE_CLOUD_PLAYWRIGHT_PROFILE: '' };
+      expect(sh(file, ['unit'], { ...env, CLAUDE_CLOUD_WAKE: '1' }).code).toBe(6);
+      if (file === 'launch.sh') {
+        const off = sh(file, ['unit'], env);
+        expect(off.code).toBe(1);
+        expect(off.err).toContain('does not exist');
+      }
+      else {
+        // eslint-disable-next-line no-template-curly-in-string -- shell expansion, not a JS template
+        expect(readFileSync(join(DIR, file), 'utf8')).toContain('WAKE=${CLAUDE_CLOUD_WAKE:-0}');
+      }
+    });
+  }
 });
 
 describe('task.sh', () => {

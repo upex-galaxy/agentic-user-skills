@@ -35,8 +35,8 @@ Product behaviour and limits change, so check the current pages.
 
 ## Required setup
 
-Fleets, waking and configuring an environment through the web UI need this. Launching one task without
-waking (section 9) does not.
+Waking a session (also a fleet run with `CLAUDE_CLOUD_WAKE=1`) and configuring an environment through the
+web UI need this. Launching without waking does not.
 
 `wake.sh` opens claude.ai in a real Chrome window to message a session. It needs a Playwright profile that
 is logged into **the claude.ai account that owns your cloud sessions**. If you have more than one claude.ai
@@ -59,12 +59,16 @@ for macOS (`script -q`).
    log in, and close it. The agent never types credentials. Headless does not work: Cloudflare stops it.
 4. Confirm with `bash scripts/wake.sh --check` (exit 0).
 
+**Owner rule: use the claude.ai profile sparingly.** Open it to set up an environment, to fix a failure, or
+to attach MCP connectors. Frequent use makes claude.ai ask to verify the device again. Read progress and
+results from git or the pull request. By default `launch.sh` and `queue.sh` therefore do not wake sessions: set
+`CLAUDE_CLOUD_WAKE=1` only for a fleet whose sessions need a claude.ai MCP connector.
+
 The variable has no default. `wake.sh` exits with code 6 when it is unset or the directory does not exist,
-and `launch.sh` and `queue.sh` fail the same way before they create any session (unless
-`CLAUDE_CLOUD_WAKE=0`). The playwright-cli session name is the profile's basename, and the lock file is
+and with `CLAUDE_CLOUD_WAKE=1` `launch.sh` and `queue.sh` fail the same way before they create any session. The playwright-cli session name is the profile's basename, and the lock file is
 `<profile>.lock` next to the profile.
 
-**Agent rule.** Before launching a fleet, waking a session or opening the web UI, run `printenv CLAUDE_CLOUD_PLAYWRIGHT_PROFILE`. If it is
+**Agent rule.** Before waking a session, opening the web UI or running a fleet with `CLAUDE_CLOUD_WAKE=1`, run `printenv CLAUDE_CLOUD_PLAYWRIGHT_PROFILE`. If it is
 empty, stop and ask the user to set it as above. Never fall back to any other profile, even one you know
 exists: it may belong to a different claude.ai account.
 
@@ -171,12 +175,14 @@ it through the web UI with the Playwright profile: see "Configure the environmen
 | Network access | **Limited** (default, with **Allow package managers** checked: npm, PyPI, GitHub and the common registries) plus the extra **Allowed domains** the work needs; **Full** for any domain; **None** for no outbound access (doc) | An environment saved earlier as Trusted opens as Limited with package managers, and one saved as Custom as Limited with its list, or Full if the list held a bare `*` (doc). claude.ai MCP connectors and GitHub traffic do not go through this list (doc) |
 | Variables | `BASH_DEFAULT_TIMEOUT_MS=1800000` and `BASH_MAX_TIMEOUT_MS=7200000` | Without them, a foreground command waits 2 min (up to 10) and a backgrounded one dies 30 min later (doc). A job longer than that does not fit |
 | Network secrets | API keys that travel in a request header | The proxy adds them after the request leaves the VM (doc). Pro, Max, Ultra, Team and Enterprise plans (doc) |
-| Setup script | Installs that need no variables | It runs **before** the variables exist (doc). It is cached only if it finishes in **~5 min**; the cache is a disk snapshot, expires after ~7 days and is rebuilt if you change the script or the allowed hosts (doc) |
+| Setup script | Tools that need no variables and no repo files | It runs **before** the variables exist (doc). It is cached only if it finishes in **~5 min**; the cache is a disk snapshot, expires after ~7 days and is rebuilt if you change the script or the allowed hosts (doc) |
 
-**The setup script installs, the session hook configures.** `scripts/render-setup.sh` builds the setup
-script (dependencies, optionally a pinned 1Password CLI). `scripts/session-start-template.sh` is a
-`SessionStart` hook you commit to the repo for everything that needs a variable or a service: 1Password,
-credentialed installs, PostgreSQL and Redis (installed in the image, stopped (doc)). Repo hooks run in a
+**The setup script installs tools, the session hook prepares the repo.** The setup script runs in
+`/home/user`, outside the repository (measured 2026-12-04: `deps: skipped, no package.json in /home/user`).
+`scripts/render-setup.sh --op` builds the script that installs a pinned 1Password CLI.
+`scripts/session-start-template.sh` is a `SessionStart` hook you commit to the repo for the dependencies and
+for everything that needs a variable or a service: 1Password, credentialed installs, PostgreSQL and Redis
+(installed in the image, stopped (doc)). Repo hooks run in a
 session with one repository, not in sessions with several repositories or in a project's cloud threads
 (doc). Registration and `op run`: `references/configure-environment.md`.
 
@@ -204,8 +210,18 @@ the choice in `remote.defaultEnvironmentId` of the user settings (doc). It appli
 not set the key itself. The `--environment` flag only works for self-hosted environments (`ccpool_…`); it
 rejects an Anthropic `env_…` (doc).
 
-**Which repo the session uses** depends on the git remote of the directory you run `claude --cloud` from
-(and its branch), not on the environment. Launching from another repo changes the session's repo.
+**Which repo and branch the session uses** depends on the git remote and the checked-out branch of the
+directory you run `claude --cloud` from, not on the environment. `claude --cloud` has no branch option. To
+start a session on another branch while someone else works in the shared checkout, add a temporary worktree
+on that pushed branch, launch from inside it, and remove it once the session URL prints:
+
+```bash
+git -c core.hooksPath=/dev/null worktree add <temp dir> <branch>   # no install hooks, nothing to build
+(cd <temp dir> && bash ~/.agents/skills/claude-cloud/scripts/task.sh "<task>")
+git worktree remove <temp dir>
+```
+
+A repo that forbids worktrees needs its owner's yes first.
 
 The image already has Python 3, Node 20/21/22, bun, gcc/clang/cmake, Docker, PostgreSQL 16, Redis 7, git,
 `gh`, jq and ripgrep (doc). Resources: **4 vCPU, 16 GB RAM, 30 GB disk** (doc).
@@ -247,14 +263,14 @@ environment.
 3. **A versioned runbook** that the session reads from its own branch. Start from `templates/runbook.md`:
    timed steps, a checkpoint commit, output, delivery marker, final report. The session cannot ask
    anything (nobody will answer), so the runbook says what to do when something fails.
-4. **Launch** with `scripts/launch.sh` (section 5). It creates the session, writes its URL to
-   `sessions.txt` and immediately wakes it from the web UI with `scripts/wake.sh` so it gets the
-   connectors. Before the pilot, `scripts/wake.sh --check` confirms the Playwright profile is logged in
-   (exit 0).
+4. **Launch** with `scripts/launch.sh` (section 5). It creates the session and writes its URL to
+   `sessions.txt`. If the units need a claude.ai MCP connector, set `CLAUDE_CLOUD_WAKE=1` so it also wakes
+   each session from the web UI, and run `scripts/wake.sh --check` before the pilot (exit 0).
 5. **A queue** that keeps ~10 running. `scripts/queue.sh` launches up to `CLAUDE_CLOUD_MAX_SESSIONS`, counts
    delivered, running and stuck sessions every 3 min, and fills the free slots. The default is 10; check
-   your plan's limits and lower it if needed. A session that is stuck, or that wrote "waiting for
-   connector" in its log, gets woken from the web UI (once per reason) before any CLI message. The queue
+   your plan's limits and lower it if needed. A stuck session gets a CLI message. With
+   `CLAUDE_CLOUD_WAKE=1`, a session that is stuck or wrote "waiting for connector" in its log is also woken
+   from the web UI (once per reason) first. Without it, `queue.log` notes the waiting unit. The queue
    never assembles or downloads deliveries.
 6. **A push watcher.** `scripts/watch.sh <n>` exits as soon as more than `n` units have delivered. Use it to
    wake the coordinating session without checking by hand.
@@ -264,8 +280,8 @@ environment.
    branch **and that does not exist on the base branch**. Anything that is not heavy (a report, a log,
    code) goes out through normal git. If the output needs a connector that does not appear, the session
    **does not split the result**. It writes "waiting for connector" in its log, pushes it, leaves the
-   result in its container and retries ToolSearch every 2 min for up to 60 min, while the queue (or you,
-   with `wake.sh`) wakes it from the web UI. Git chunks (section 7) only if the coordinator asks for them
+   result in its container and retries ToolSearch every 2 min for up to 60 min, while the queue (with
+   `CLAUDE_CLOUD_WAKE=1`) or you (with `wake.sh`) wake it from the web UI. Git chunks (section 7) only if the coordinator asks for them
    with the machine owner's approval.
    **Use a new branch prefix per fleet.** `queue.sh` and `watch.sh` fetch `refs/heads/<prefix>*` with an
    explicit refspec, which bypasses a negative refspec in `.git/config` (section 6), and reusing the prefix
@@ -378,22 +394,24 @@ runbook names with ToolSearch, write it in the log its runbook names, push and c
 `wake.sh --check [url]` opens a page (default `https://claude.ai/code`), checks Cloudflare and the login, and
 closes without writing anything.
 
-`launch.sh` calls it right after creating each session (`CLAUDE_CLOUD_WAKE=0` turns that off), and
-`queue.sh` calls it when a session gets stuck or writes "waiting for connector". The window shows on your
-screen briefly for each session. It is the only profile that works headed, and that is accepted for this
+Waking is **off by default**. With `CLAUDE_CLOUD_WAKE=1`, `launch.sh` calls it right after creating each
+session, and `queue.sh` calls it when a session gets stuck or writes "waiting for connector". The window
+shows on your screen briefly for each session. It is the only profile that works headed, and that is accepted for this
 purpose.
 
 ## 6. Measured traps
 
 | Trap | What happens | What to do |
 |---|---|---|
+| The setup script runs outside the repository | It starts in `/home/user`, so a dependency install there finds no `package.json` and is skipped (measured) | Install dependencies in the `SessionStart` hook (`scripts/session-start-template.sh`) |
+| Saving an environment needs a recent login | Saving network access or the setup script answered 403 `Sign in again to change what this environment runs or can reach`, although `wake.sh --check` passed (measured) | The person signs out and in again on the profile right before the edit |
 | The setup script sees no variables | It runs before the session sets the environment's variables, and network secrets are not attached to its requests (doc). A script that writes a `.env` there writes it empty | Keep setup to installs. Read variables in the `SessionStart` hook (`scripts/session-start-template.sh`) |
 | Bun behind the proxy | Bun is a known example of a package manager that does not work correctly with the security proxy (doc) | The setup template falls back to npm or pnpm and prints `deps: WARNING`; if the lockfile must be exact, commit a lockfile that tool reads |
 | A failed setup looks like a good one | The template exits 0 on purpose, because a non-zero exit can stop the session from starting (doc), and the result is cached | Read the `cloud-session: setup ...` lines the hook prints; change the script to force a new run |
 | The launch worktree has no local settings | An uncommitted `.claude/settings.local.json` is not in the worktree `worktree.sh up` creates, so a `remote.defaultEnvironmentId` kept only there does not apply to a fleet; and your copy is not read inside the cloud VM (doc) | Put the id in the committed `.claude/settings.json` or in the user settings |
 | A terminal session cannot push | Measured 2026-11-25 on two sessions: `claude --cloud` often uploads a bundle (no `origin`, no GitHub binding), so the first push gets a 403 (`not in this session's authorized repository set`). The session did the work and sat waiting 2.5 h, because auto mode denies `add_repo` unless the prompt authorizes it. A follow-up `claude -p "<owner approves add_repo with push, push only the branch>" --cloud <id>` unblocked it in minutes (doc: the proxy only issues push credentials for repositories attached to the session) | `launch.sh` now puts the authorization (`PUSHFIX`) and the git identity (`IDENT`) in the default prompt. A session started from claude.ai/code has the repo attached and does not hit this; installing the Claude GitHub App on the repo makes a terminal launch clone it (section 3) |
 | The session starts on a `claude/*` branch | A session can start on `claude/<unit>-cloud-…`, at the same commit as the unit's branch | The prompt tells it to switch to its own branch before committing |
-| A session gets stuck silently | A session stops pushing for hours. **Stuck is not dead**: after "the session process restarted" it can sit idle a long time, then resume alone and push. If it was relaunched in the meantime, both push to the same branch and collide, and the second one leaves its version in `session-2/` | `queue.sh` marks it stuck after **60 min with no delivery and no push** (it counts from the last push, so the runbook pushes the log at the start of each long step), wakes it from the web UI with `wake.sh` and sends it **one** automatic message (`claude -p … --cloud <session_id>`, id from `sessions.txt`) so it resumes from its branch and pushes its log; this goes to `queue.log` and `messages.txt`. The stuck session keeps its slot until `CLAUDE_CLOUD_ABANDON_MIN` (240). `CLAUDE_CLOUD_RELAUNCH=1` relaunches once per unit, only if there was no push `CLAUDE_CLOUD_GRACE_MIN` (30) after the message; if you relaunch, archive the old one in claude.ai/code |
+| A session gets stuck silently | A session stops pushing for hours. **Stuck is not dead**: after "the session process restarted" it can sit idle a long time, then resume alone and push. If it was relaunched in the meantime, both push to the same branch and collide, and the second one leaves its version in `session-2/` | `queue.sh` marks it stuck after **60 min with no delivery and no push** (it counts from the last push, so the runbook pushes the log at the start of each long step), wakes it from the web UI with `wake.sh` when `CLAUDE_CLOUD_WAKE=1`, and sends it **one** automatic message (`claude -p … --cloud <session_id>`, id from `sessions.txt`) so it resumes from its branch and pushes its log; this goes to `queue.log` and `messages.txt`. The stuck session keeps its slot until `CLAUDE_CLOUD_ABANDON_MIN` (240). `CLAUDE_CLOUD_RELAUNCH=1` relaunches once per unit, only if there was no push `CLAUDE_CLOUD_GRACE_MIN` (30) after the message; if you relaunch, archive the old one in claude.ai/code |
 | Delivered is not correct | The queue counts a branch with the marker as delivered. A unit can leave a perfect marker with wrong content (segments in the wrong order, for example) | In the pilot, check the content (samples at several points, not only the start) before launching the rest, and put that check in the runbook |
 | An inherited delivery counts as the unit's own | Branches cut from a base that already has a merged delivery marker are counted as delivered in the queue's first round | Cut every branch BEFORE merging any delivery, or set a `CLAUDE_CLOUD_DELIVERY_PATTERN` that matches only this fleet's own markers (`(^\|/)delivery/B[0-9]+\.sha256$`). Test the pattern with `git ls-tree -r --name-only origin/<branch> \| grep -E "<pattern>"` on a delivered branch and on an undelivered one before starting the queue |
 | The machine pauses or is recycled | An idle session loses its VM; when you reopen it the conversation comes back but background processes do not (doc) | Checkpoint commits before delivering. The runbook says "if the branch already has work, continue from there" |
@@ -401,7 +419,7 @@ purpose.
 | The turn ends with a background process running | The session stops pushing and a CLI message takes a long time to land | The runbook says to wait in a foreground `sleep` loop, not to end the turn |
 | `gh pr` does not work | The GitHub proxy rejects subcommands that use GraphQL (`gh pr`, `gh issue`); `gh api` (REST) works for attached repositories (doc) | A fleet unit's output is a push to its branch. A single task that may open a PR (`task.sh --allow-pr`) is told to use `gh api` or the built-in GitHub tools |
 | Ignored files do not travel | The session starts from a clone: no `.env`, no `.mcp.json` (if it is in `.gitignore`), no local `~/.agents/skills` (doc) | claude.ai connectors do arrive (their traffic goes through Anthropic, doc). Anything the session needs goes committed on the branch |
-| Connectors do not reach a session created from the terminal | `claude --cloud` creates sessions without the claude.ai connector tools: ToolSearch does not find them, however often it retries, and a `claude -p … --cloud` does not bring them. A session that needs one cannot deliver | `wake.sh`: a message written from the web UI with the Playwright profile attaches them. `launch.sh` does it when it creates each session and `queue.sh` when one gets stuck or waits for the connector |
+| Connectors do not reach a session created from the terminal | `claude --cloud` creates sessions without the claude.ai connector tools: ToolSearch does not find them, however often it retries, and a `claude -p … --cloud` does not bring them. A session that needs one cannot deliver | `wake.sh`: a message written from the web UI with the Playwright profile attaches them. With `CLAUDE_CLOUD_WAKE=1`, `launch.sh` does it when it creates each session and `queue.sh` when one gets stuck or waits for the connector |
 | A prefixed branch under a negative refspec does not update locally | If `.git/config` has a negative refspec (`^refs/heads/<prefix>/*`), a `git fetch origin +refs/heads/<prefix>/<x>:refs/remotes/origin/<prefix>/<x>` can exit with no error and bring nothing: the local machine does not see the delivery marker while the session waits | Check the remote with `git ls-remote origin refs/heads/<prefix>/<x>` and fetch that sha with `git fetch origin <sha>`; for `queue.sh` and `watch.sh`, use a new prefix that no negative refspec covers (section 4, step 7) |
 | `wake.sh` cannot find the composer | The claude.ai UI changes: the message box label can differ from "Instrucciones" (the older Spanish UI; it can read "↵ to send, ⌘↵ to queue"), and a "turn on notifications" dialog can appear on top. With no matching composer the script exits with 4 | The script closes the dialog (Spanish or English button labels), tries several composer locators (`CLAUDE_CLOUD_WAKE_COMPOSER` forces one) and sends with ⌘↵ (`CLAUDE_CLOUD_WAKE_KEY`), which **queues** the message; with Enter, a session mid-turn gets interrupted. If it fails, look at the screenshot in `<state>/wake/` |
 | Cloudflare stops headless | With the Playwright profile in headless mode, claude.ai stays on "Just a moment..." | `--headed --browser=chrome`, only for this profile. The window shows on screen for a few seconds |
@@ -437,9 +455,9 @@ ref of the repo you are in, checks the Playwright profile and resolves the state
 | Script | What it does | Main variables |
 |---|---|---|
 | `scripts/task.sh "<task>"` | One task, no fleet (section 9): reports the repo's environment, requires the branch pushed, launches, records and prints the URL and how to follow it. `--check`, `--dry-run`, `--model`, `--push-branch`, `--allow-pr`, `--wake`, `--prompt-file` | `CLAUDE_CLOUD_PERMISSION_MODE` (auto), `CLAUDE_CLOUD_HOME`, `CLAUDE_CLOUD_URL_WAIT_SEC` (90), `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` (only with `--wake`) |
-| `scripts/launch.sh <unit>…` | One session per unit, from the worktree on `<prefix><unit>`; writes `unit url epoch` to `<state>/sessions.txt` (the durable record: never delete it) and wakes the session with `wake.sh` | `CLAUDE_CLOUD_STATE_DIR` (required), `CLAUDE_CLOUD_RUNBOOK` (required), `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` (required while waking), `CLAUDE_CLOUD_WORKTREE`, `CLAUDE_CLOUD_BRANCH_PREFIX` (`fleet/`), `CLAUDE_CLOUD_RETURN_REF`, `CLAUDE_CLOUD_TASK`, `CLAUDE_CLOUD_EXTRA`, `CLAUDE_CLOUD_PROMPT_FILE`, `CLAUDE_CLOUD_PERMISSION_MODE` (auto), `CLAUDE_CLOUD_WAKE` (1), `CLAUDE_CLOUD_WAKE_MESSAGE` |
+| `scripts/launch.sh <unit>…` | One session per unit, from the worktree on `<prefix><unit>`; writes `unit url epoch` to `<state>/sessions.txt` (the durable record: never delete it) and with `CLAUDE_CLOUD_WAKE=1` wakes the session with `wake.sh` | `CLAUDE_CLOUD_STATE_DIR` (required), `CLAUDE_CLOUD_RUNBOOK` (required), `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` (required with waking on), `CLAUDE_CLOUD_WORKTREE`, `CLAUDE_CLOUD_BRANCH_PREFIX` (`fleet/`), `CLAUDE_CLOUD_RETURN_REF`, `CLAUDE_CLOUD_TASK`, `CLAUDE_CLOUD_EXTRA`, `CLAUDE_CLOUD_PROMPT_FILE`, `CLAUDE_CLOUD_PERMISSION_MODE` (auto), `CLAUDE_CLOUD_WAKE` (0), `CLAUDE_CLOUD_WAKE_MESSAGE` |
 | `scripts/wake.sh <session_url> [message]` | Writes to the session from the claude.ai web UI with the Playwright profile (headed), so it gets the connectors; `--check` only verifies the login | `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` (required), `CLAUDE_CLOUD_STATE_DIR` (log and screenshots; default `~/.claude-cloud/state`), `CLAUDE_CLOUD_WAKE_MESSAGE`, `CLAUDE_CLOUD_WAKE_CHALLENGE_SEC` (60), `CLAUDE_CLOUD_WAKE_COMPOSER_SEC` (30), `CLAUDE_CLOUD_WAKE_LOCK_SEC` (300), `CLAUDE_CLOUD_WAKE_COMPOSER`, `CLAUDE_CLOUD_WAKE_KEY` |
-| `scripts/queue.sh <unit>…` | Keeps `CLAUDE_CLOUD_MAX_SESSIONS` running until the queue is empty; wakes each stuck session, and each session that writes "waiting for connector", from the web UI (once per reason, in `wakes.txt`); also sends a stuck session a CLI message and, with `CLAUDE_CLOUD_RELAUNCH=1`, relaunches it once. Never assembles deliveries | `CLAUDE_CLOUD_MAX_SESSIONS` (10), `CLAUDE_CLOUD_STUCK_MIN` (60), `CLAUDE_CLOUD_GRACE_MIN` (30), `CLAUDE_CLOUD_ABANDON_MIN` (240), `CLAUDE_CLOUD_DELIVERY_PATTERN`, `CLAUDE_CLOUD_POLL_SEC` (180 s), `CLAUDE_CLOUD_RELAUNCH` (0), `CLAUDE_CLOUD_STUCK_MESSAGE`, `CLAUDE_CLOUD_WAKE` (1), `CLAUDE_CLOUD_CONNECTOR_WAIT_PATTERN`, `CLAUDE_CLOUD_LOGIN_PAUSE_MIN` (30) |
+| `scripts/queue.sh <unit>…` | Keeps `CLAUDE_CLOUD_MAX_SESSIONS` running until the queue is empty; with `CLAUDE_CLOUD_WAKE=1`, wakes each stuck session, and each session that writes "waiting for connector", from the web UI (once per reason, in `wakes.txt`); sends a stuck session a CLI message and, with `CLAUDE_CLOUD_RELAUNCH=1`, relaunches it once. Never assembles deliveries | `CLAUDE_CLOUD_MAX_SESSIONS` (10), `CLAUDE_CLOUD_STUCK_MIN` (60), `CLAUDE_CLOUD_GRACE_MIN` (30), `CLAUDE_CLOUD_ABANDON_MIN` (240), `CLAUDE_CLOUD_DELIVERY_PATTERN`, `CLAUDE_CLOUD_POLL_SEC` (180 s), `CLAUDE_CLOUD_RELAUNCH` (0), `CLAUDE_CLOUD_STUCK_MESSAGE`, `CLAUDE_CLOUD_WAKE` (0), `CLAUDE_CLOUD_CONNECTOR_WAIT_PATTERN`, `CLAUDE_CLOUD_LOGIN_PAUSE_MIN` (30) |
 | `scripts/watch.sh <already_delivered>` | Exits when the branches with a delivery go above that number | `CLAUDE_CLOUD_BRANCH_PREFIX`, `CLAUDE_CLOUD_DELIVERY_PATTERN`, `CLAUDE_CLOUD_POLL_SEC`, `CLAUDE_CLOUD_MAX_POLLS` (100) |
 | `scripts/worktree.sh up\|down\|status` | Creates, refreshes and removes the launch worktree (section 4) | `CLAUDE_CLOUD_REPO_ROOT`, `CLAUDE_CLOUD_WORKTREE`, `CLAUDE_CLOUD_RETURN_REF` |
 | `scripts/render-setup.sh [--op]` | Fills the setup template (dependencies; with `--op` or `--op-version X.Y.Z`, a pinned 1Password CLI); writes `~/.claude-cloud/setup/<label>.sh` and prints the path. The old `--names` and `--names-file` are ignored with a notice | `--name`, `CLAUDE_CLOUD_HOME` |
@@ -451,11 +469,11 @@ Minimal example (a generic fleet, from the repo's checkout):
 
 ```bash
 SK=~/.agents/skills/claude-cloud/scripts
-printenv CLAUDE_CLOUD_PLAYWRIGHT_PROFILE                     # empty? stop and set it (Required setup)
+# Only for units that need a claude.ai MCP connector:
+#   export CLAUDE_CLOUD_WAKE=1; printenv CLAUDE_CLOUD_PLAYWRIGHT_PROFILE; bash $SK/wake.sh --check
 eval "$(bash $SK/worktree.sh up | grep ^export)"            # detached worktree at the remote tip
 export CLAUDE_CLOUD_STATE_DIR=$HOME/.claude-cloud/state/<fleet>   # outside the worktree; a new folder per fleet
 export CLAUDE_CLOUD_RUNBOOK=<runbook path inside the branch>
-bash $SK/wake.sh --check                                     # the Playwright profile is logged in (exit 0)
 bash $SK/launch.sh <pilot-unit>                              # the pilot, alone
 bash $SK/queue.sh <units…> &                                 # the rest, 10 at a time, in the background
 bash $SK/watch.sh 0 &                                        # wakes you on the first delivery

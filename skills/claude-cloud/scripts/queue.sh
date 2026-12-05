@@ -16,7 +16,7 @@
 # render can pass the hour with no push) until CLAUDE_CLOUD_ABANDON_MIN with no sign of life; only then is
 # it abandoned and the slot freed.
 #
-# Before that CLI message, the queue WAKES the session from the web UI with wake.sh (the profile in
+# With CLAUDE_CLOUD_WAKE=1 (off by default), before that CLI message the queue WAKES the session from the web UI with wake.sh (the profile in
 # CLAUDE_CLOUD_PLAYWRIGHT_PROFILE, once per session and reason, recorded in wakes.txt): a message written in
 # claude.ai attaches the connectors (Loom, for example), which `claude -p … --cloud` does not.
 # It also wakes a session that is not stuck when the last line of its cloud log that names
@@ -33,7 +33,7 @@
 #                                 messages.txt and wakes.txt). A state dir that already holds sesiones.txt keeps
 #                                 its legacy file names.
 #   CLAUDE_CLOUD_RUNBOOK          required (passed to launch.sh)
-#   CLAUDE_CLOUD_PLAYWRIGHT_PROFILE  required while waking is on (see wake.sh). Checked before any session is created.
+#   CLAUDE_CLOUD_PLAYWRIGHT_PROFILE  required with CLAUDE_CLOUD_WAKE=1 (see wake.sh). Checked before any session is created.
 #   CLAUDE_CLOUD_MAX_SESSIONS     sessions at once. Default: 10 (check your plan's limits)
 #   CLAUDE_CLOUD_STUCK_MIN        minutes with no delivery and no push before a session counts as stuck. Default: 60
 #   CLAUDE_CLOUD_GRACE_MIN        with CLAUDE_CLOUD_RELAUNCH=1, minutes to wait after the message before relaunching. Default: 30
@@ -47,7 +47,9 @@
 #                                 after the message (the old log stays as .attemptN). Default: 0 (only warn and message)
 #   CLAUDE_CLOUD_STUCK_MESSAGE    text of the automatic message; {UNIT}, {BRANCH} and {MIN} are replaced
 #                                 ({UNIDAD} and {RAMA} still work). Default: below
-#   CLAUDE_CLOUD_WAKE             0 = do not use wake.sh (CLI message only). Default: 1
+#   CLAUDE_CLOUD_WAKE             1 = wake stuck sessions and sessions waiting for a claude.ai MCP connector with
+#                                 wake.sh. Default: 0 (CLI message only; a unit waiting for a connector is noted in
+#                                 queue.log). Off because frequent use of the claude.ai profile triggers device re-verification
 #   CLAUDE_CLOUD_CONNECTOR_WAIT_PATTERN  regex (grep -E -i) of the log line saying the session waits for the connector.
 #                                 Default: waiting for connector|esperando conector
 #   CLAUDE_CLOUD_LOGIN_PAUSE_MIN  when wake.sh says the profile is not logged in (exit 2), minutes before trying
@@ -69,12 +71,12 @@ R=${CLAUDE_CLOUD_REPO:-${CLAUDE_CLOUD_WORKTREE:-$CLAUDE_CLOUD_WORKTREE_DEFAULT}}
 [ -n "$R" ] || { echo "CLAUDE_CLOUD_REPO or CLAUDE_CLOUD_WORKTREE is required (you are not in a git repo)" >&2; exit 2; }
 POLL=${CLAUDE_CLOUD_POLL_SEC:-180}
 RELAUNCH=${CLAUDE_CLOUD_RELAUNCH:-0}
-WAKE=${CLAUDE_CLOUD_WAKE:-1}
+WAKE=${CLAUDE_CLOUD_WAKE:-0}
 CONNECTOR_WAIT=${CLAUDE_CLOUD_CONNECTOR_WAIT_PATTERN:-$CLAUDE_CLOUD_CONNECTOR_WAIT_PATTERN_DEFAULT}
 LOGIN_PAUSE=$(( ${CLAUDE_CLOUD_LOGIN_PAUSE_MIN:-30} * 60 ))
 NO_LOGIN_UNTIL=0
 # Fail before creating any session: a session that cannot be woken never gets its connectors.
-if [ "$WAKE" != 0 ]; then claude_cloud_require_profile || exit 6; fi
+if [ "$WAKE" = 1 ]; then claude_cloud_require_profile || exit 6; fi
 MESSAGE=${CLAUDE_CLOUD_STUCK_MESSAGE:-'Automatic message from the queue: your branch {BRANCH} has had no push for {MIN} min. If your process restarted, resume from the state of your branch: read the log file your runbook names and git log, push that log now with the time and the step you are on, and follow the runbook from the first unfinished step until you deliver. If the output of a heavy step is still on disk, do not generate it again. Do not start over and do not touch any other branch. If a connector is missing, wait as the runbook says: do not split the output into parts.'}
 STATE=$CLAUDE_CLOUD_STATE_DIR
 claude_cloud_state_files "$STATE"
@@ -109,7 +111,13 @@ woken() {  # $1 session_id, $2 reason; a wake recorded under the legacy reason n
 
 wake() {  # $1 unit, $2 session_id, $3 reason (connector | stuck). Once per session and reason.
   local u="$1" sid="$2" reason="$3" rc now
-  [ "$WAKE" != 0 ] || return 0
+  if [ "$WAKE" != 1 ]; then
+    if [ "$reason" = connector ] && ! woken "$sid" connector-off; then
+      echo "$u $sid connector-off $(date +%s) -" >> "$WAKES"
+      echo "$(date -u +%TZ) $u ($sid) waits for a connector and waking is off: run wake.sh on it, or run the queue with CLAUDE_CLOUD_WAKE=1" >> "$LOG"
+    fi
+    return 0
+  fi
   woken "$sid" "$reason" && return 0
   now=$(date +%s)
   [ "$now" -lt "$NO_LOGIN_UNTIL" ] && return 0

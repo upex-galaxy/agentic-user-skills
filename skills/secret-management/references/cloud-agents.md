@@ -8,7 +8,9 @@ is created, edited, launched and tested belongs to the `claude-cloud` skill: loa
 
 Sources: `https://code.claude.com/docs/en/cloud-environments` and `https://www.1password.dev/`, read on
 2026-12-04. A line marked **inferred** is reasoning from those pages, and **undocumented** means they do not
-say. Nothing in this recipe has been run on a cloud VM: pilot it with a fake secret first.
+say. The route with a 1Password Environment ran on a cloud VM on 2026-12-04 and 2026-12-05: `op whoami` and
+`op run --environment` worked through Claude's proxy with the domains in step 7. The vault route with
+`.env.op` has not run there, so pilot it with a fake secret first.
 
 Company secrets: before one goes into a personal cloud environment or a personal vault, the person
 confirms that the company permits it.
@@ -17,7 +19,7 @@ confirms that the company permits it.
 
 | | 1Password plugin or MCP | `op` with a service account | Plaintext environment variables | Claude network secrets |
 |---|---|---|---|---|
-| Works in a cloud session | No (**inferred**: it runs inside the desktop app) | Expected to (**untested** through Claude's proxy) | Yes | Yes, for HTTP requests to listed hosts |
+| Works in a cloud session | No (**inferred**: it runs inside the desktop app) | Yes (measured with `op run --environment`) | Yes | Yes, for HTTP requests to listed hosts |
 | The value enters the VM | Does not apply | Yes, and so does the token | Yes | No |
 | The agent can read it | Names through the MCP; a mounted `.env` is readable | Yes, everything the token reaches | Yes | No |
 | Upkeep | Local only | One variable per environment, rotation in one place | A copy per environment | Added by hand; delete and add again to change |
@@ -57,10 +59,9 @@ person's, and no value or token goes through chat.
 1. Confirm the company permits it, if any secret belongs to a company.
 2. On 1Password.com, create a custom vault such as `myapp-cloud`, or an Environment, holding development
    values only. A service account cannot open the Personal, Private, Employee or default Shared vault.
-3. Create the service account in the wizard (**Developer**, **Directory**, **Other** under Infrastructure
-   Secrets Management, **Create a Service Account**). Give read access to that vault or Environment only.
-   Access cannot be changed afterwards. Environments need the wizard, and service accounts read them only.
-   Vaults alone can also be done with the CLI:
+3. Create the service account in the web wizard and give read access to that vault or Environment only
+   (`ci.md`, "Create it", has the link and the four steps). Access cannot be changed afterwards, and an
+   Environment can only be granted there. Vaults alone can also be done with the CLI:
 
    ```bash
    op service-account create "myapp-cloud" --expires-in 90d --vault myapp-cloud:read_items
@@ -79,12 +80,13 @@ person's, and no value or token goes through chat.
    ```text
    *.1password.com
    *.1passwordservices.com
+   *.1passwordusercontent.com
    cache.agilebits.com
    ```
 
    An account on `.eu` or `.ca` uses that variant of `*.1password.com`. None of these is in Claude's
-   default list. 1Password's firewall list also names `*.1passwordusercontent.com`: add it if a request is
-   blocked. The minimum set for `op` alone is **undocumented**.
+   default list. This list of four worked on a cloud VM. The minimum set for `op` alone is
+   **undocumented**.
 8. **Setup script**: render it with the `claude-cloud` skill (`scripts/render-setup.sh --op`, which pins
    the `op` version), paste it, then save. Service accounts need CLI 2.18.0 or later and
    `op run --environment` needs 2.41.0 or later.
@@ -142,6 +144,6 @@ keys, network secrets alone expose less than `op` does.
 
 ## Unverified
 
-- `op` through Claude's security proxy and the domain list in step 7.
+- The vault route with `.env.op` on a cloud VM, and whether fewer domains than step 7 lists would do.
 - The cost of `op run` against the rate limits.
 - What a client does when it insists on a key variable and the key is a network secret.
