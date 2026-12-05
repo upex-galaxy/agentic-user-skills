@@ -10,12 +10,22 @@ export interface ChromeSearch {
   which: (name: string) => string | null
 }
 
+/** System Chrome install paths: the macOS app bundle, or the three places the Windows installer uses. Linux relies on PATH. */
+export function systemChromePaths(platform: string = process.platform, env: Record<string, string | undefined> = process.env, home: string = homedir()): string[] {
+  if (platform === 'darwin') {
+    return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome')];
+  }
+  if (platform === 'win32') {
+    const exe = 'Google\\Chrome\\Application\\chrome.exe';
+    return [env.PROGRAMFILES ?? 'C:\\Program Files', env['PROGRAMFILES(X86)'] ?? 'C:\\Program Files (x86)', env.LOCALAPPDATA ?? join(home, 'AppData', 'Local')].map(root => join(root, exe));
+  }
+  return [];
+}
+
 const defaultSearch = (): ChromeSearch => ({
   env: process.env,
   home: homedir(),
-  systemPaths: process.platform === 'darwin'
-    ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', join(homedir(), 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome')]
-    : [],
+  systemPaths: systemChromePaths(),
   which: name => Bun.which(name),
 });
 
@@ -27,9 +37,9 @@ const listDirs = (dir: string) => {
   catch { return []; }
 };
 
-/** Playwright browser roots: PLAYWRIGHT_BROWSERS_PATH, then the macOS and Linux default caches. */
+/** Playwright browser roots: PLAYWRIGHT_BROWSERS_PATH, then the macOS, Linux and Windows default caches. */
 function playwrightRoots(s: ChromeSearch): string[] {
-  const roots = [s.env.PLAYWRIGHT_BROWSERS_PATH, join(s.home, 'Library/Caches/ms-playwright'), join(s.home, '.cache/ms-playwright')];
+  const roots = [s.env.PLAYWRIGHT_BROWSERS_PATH, join(s.home, 'Library/Caches/ms-playwright'), join(s.home, '.cache/ms-playwright'), join(s.env.LOCALAPPDATA ?? join(s.home, 'AppData', 'Local'), 'ms-playwright')];
   return [...new Set(roots.filter((r): r is string => !!r && r !== '0' && existsSync(r)))];
 }
 
@@ -53,12 +63,12 @@ function playwrightBinaries(s: ChromeSearch, prefix: string, binaries: (platform
 
 const fullBrowser = (pd: string) => pd.startsWith('chrome-mac')
   ? ['Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'Chromium.app/Contents/MacOS/Chromium']
-  : pd.startsWith('chrome-linux') ? ['chrome'] : [];
-const headlessShell = (pd: string) => pd.startsWith('chrome-headless-shell') ? ['chrome-headless-shell'] : [];
+  : pd.startsWith('chrome-linux') ? ['chrome'] : pd.startsWith('chrome-win') ? ['chrome.exe'] : [];
+const headlessShell = (pd: string) => pd.startsWith('chrome-headless-shell') ? ['chrome-headless-shell', 'chrome-headless-shell.exe'] : [];
 
 /**
  * Locate a Chrome/Chromium binary, or return null. Order: EXPLAIN_CHROME (an error when set but missing), system
- * Chrome, the newest full Playwright browser (Chrome for Testing or Chromium; macOS and Linux layouts), a browser on
+ * Chrome, the newest full Playwright browser (Chrome for Testing or Chromium; macOS, Linux and Windows layouts), a browser on
  * PATH, and last the Playwright headless shell.
  */
 export function findChrome(search: Partial<ChromeSearch> = {}): string | null {

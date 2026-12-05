@@ -261,7 +261,7 @@ export function clipSeconds(key: string): number {
 /** Where Kokoro-FastAPI lives and whether it is installed (python in its venv plus the model weights). */
 export function kokoroInstall(): { dir: string, python: string, model: string, installed: boolean } {
   const dir = process.env.EXPLAIN_KOKORO_DIR ? resolve(process.env.EXPLAIN_KOKORO_DIR) : join(homedir(), '.voicemode', 'services', 'kokoro');
-  const python = join(dir, '.venv', 'bin', 'python');
+  const python = process.platform === 'win32' ? join(dir, '.venv', 'Scripts', 'python.exe') : join(dir, '.venv', 'bin', 'python');
   const model = join(dir, 'api', 'src', 'models', 'v1_0', 'kokoro-v1_0.pth');
   return { dir, python, model, installed: existsSync(python) && existsSync(model) };
 }
@@ -352,9 +352,13 @@ export async function runKokoro(entries: PlanEntry[], settings: VoiceSettings, o
       process.on('SIGINT', onSignal);
       process.on('SIGTERM', onSignal);
       sampler = setInterval(() => {
-        const r = Bun.spawnSync(['ps', '-o', 'rss=', '-p', String(child.pid)]);
-        const mb = Number(r.stdout.toString().trim()) / 1024;
-        if (Number.isFinite(mb) && mb > result.peakRssMb) { result.peakRssMb = mb; }
+        // `ps` is missing on native Windows: the memory peak stays 0 there.
+        try {
+          const r = Bun.spawnSync(['ps', '-o', 'rss=', '-p', String(child.pid)]);
+          const mb = Number(r.stdout.toString().trim()) / 1024;
+          if (Number.isFinite(mb) && mb > result.peakRssMb) { result.peakRssMb = mb; }
+        }
+        catch {}
       }, 500);
       const limit = opts.healthTimeoutMs ?? 120_000;
       let exited = false;
