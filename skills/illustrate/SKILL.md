@@ -1,6 +1,6 @@
 ---
 name: illustrate
-description: "Self-contained didactic HTML page: screens with large interactive drawings, a map and detail behind a read-more panel. Use when the user asks for an HTML page to understand an idea. It builds HTML, not images or video (explain); not for slides, a single diagram, editable documents, or decisions that wait for an answer (mkd)."
+description: "Self-contained didactic HTML page: scroll-and-keyboard-first screens with intentional motion graphics, a reliable map, visual presets, active checks and detail behind a read-more panel. Use when the user asks for an HTML page to understand, teach or pitch an idea. It builds HTML, not images or video (explain); not for slides, a single diagram, editable documents, or decisions that wait for an answer (mkd)."
 license: MIT
 compatibility: [claude-code, opencode, cursor, codex]
 allowed-tools: Bash(bun:*)
@@ -9,36 +9,59 @@ metadata:
   author: UPEX Galaxy
 ---
 
-# illustrate: a didactic HTML page from a page file
+# illustrate: teach through motion, scroll, and visual clarity
 
-You write one `page.js`: an array of screens and their drawings. The bundled CLI joins it with the engine into one `index.html` that opens from disk and makes no requests. The engine gives screens, steps, the read-more panel, the map, light and dark themes, and keyboard and touch navigation; the metaphor and the drawings are yours.
+You write one `page.js`: an array of screens, animated SVG scenes, and optional active checks. The bundled CLI compiles it with the engine into a single offline `index.html` (`file://`, zero network requests). The engine handles continuous scroll flow, full keyboard navigation, smart progressive reveal, the interactive map, light/dark themes, and motion graphics; **you design how the idea is taught and visually proven**.
 
-## Preset: pick it by what the reader must do
+## Core principle: the illustration shapes the content
 
-| Preset | The reader must | Status | Open |
-|---|---|---|---|
-| `concept` | grasp one idea | ready | [references/presets/concept.md](references/presets/concept.md) |
-| `system` | understand a system | not built yet | |
-| `procedure` | follow a procedure | not built yet | |
+Never take a wall of notes and paste boxes around it. **Designing the illustration forces you to improve the explanation itself.** Before writing a single line of `page.js`, reshape the source material using [references/teaching-guide.md](references/teaching-guide.md):
 
-For a reader the ready preset does not serve, say so and offer what fits (a document, a diagram skill, `explain`).
+1. **Start with the learner's mission.** What should they understand, explain, or decide after scrolling this page? Cut anything that does not serve that mission.
+2. **Pass the "con manzanas" test.** Invent one physical, everyday analogy a child can picture (a docking station, a kitchen pass, a lift, a tollbooth) where every moving part maps 1-to-1 to the real mechanism. If a claim cannot be *shown* moving, connecting, growing, or breaking, rewrite the claim until it can.
+3. **Visual first, headline second.** Design each screen's visual state change first. Write the headline as the punchline of what the reader just saw happen.
+4. **Build retention, not just fluency.** Passive reading feels easy but fades fast. Include at least one interactive `check` (prediction or quick scenario with immediate feedback) or hands-on control that proves the claim.
+
+## Pick a structure (`--preset`) and a visual look (`--look`)
+
+See [references/presets.md](references/presets.md) (or run `bun <skill>/cli/index.ts presets`).
+
+| `--preset` (structure) | The reader must | Required roles in order |
+|---|---|---|
+| `concept` | grasp one idea | `metaphor` → `rule` → `case` → `limit` |
+| `system` | understand a system or architecture | `overview` → `parts` → `flow` → `tradeoff` |
+| `procedure` | follow a method or workflow | `goal` → `steps` → `verify` → `pitfall` |
+| `pitch` | evaluate a proposal or initiative | `problem` → `idea` → `proof` → `decision` |
+
+| `--look` (visual preset) | Feel | Pick it for |
+|---|---|---|
+| `executive` | Corporate editorial: alabaster/obsidian, navy + emerald, calm precision | Proposals, strategy, leadership decks |
+| `developer` | Technical terminal: carbon/slate, cyan + emerald, monospace cues, dot grid | Architecture, APIs, code, QA pipelines |
+| `mentor` | Warm didactic paper: cream + terracotta, rounded cards, friendly cadence | Teaching beginners, onboarding, "con manzanas" |
+| `playful` | Expressive poster: bold violet + coral, crisp borders, springy motion | Product launches, storytelling, broad audiences |
+| `editorial` | Minimalist Tufte-style: pure paper & ink, high contrast, zero clutter | Data-heavy explainers, essays, reference |
 
 ## Loop
 
 `<skill>` is this skill's folder. `bun` is the only requirement.
 
-1. **Language.** The one the user asks for; else the language of their message; for a page that documents a repo for its readers, the repo's. One language in every visible string. `es` and `en` are built. Spanish closes questions and exclamations only.
-2. **Facts.** Read the sources. Every number and name on the page comes from one of them or is invented and declared so in `source`.
-3. **Metaphor.** One concrete thing and one character that appears on every screen. Done when each screen can be told as something happening to that character.
-4. **Write.** `bun <skill>/cli/index.ts new <slug>` prints the path of a `page.js` that starts as a worked example. Replace it whole, following the preset reference and [references/page-js.md](references/page-js.md).
-5. **Build.** `bun <skill>/cli/index.ts build <dir>` prints the path of `index.html`. Fix every error; for a word warning, move detail into `more`.
-6. **Look.** Open the page and walk every screen at a desktop width, at 400 px, and in dark theme, pressing every control. The build checks text and markup, not layout: overlaps, clipped labels and a drawing too small to read are yours to find. Two fixing passes at most, then report what is left.
-7. **Deliver** the path of `index.html`, and say what you did not verify.
+1. **Language.** Use the language the user asked for, else their message's language (for repo docs, the repo's). One language in every visible string. `es` and `en` are built in. Spanish uses closing `?` and `!` only (never `¿` or `¡`).
+2. **Facts.** Read primary sources. Every number and name comes from a source or is explicitly marked invented in `source`.
+3. **Reshape & storyboard.** Apply [references/teaching-guide.md](references/teaching-guide.md): define the mission, the recurring metaphor, the motion on each screen, and at least one `check`.
+4. **Write.** `bun <skill>/cli/index.ts new <slug> --preset <preset> --look <look>` prints the path to `page.js`. Replace it whole following [references/page-js.md](references/page-js.md).
+5. **Build.** `bun <skill>/cli/index.ts build <dir>` prints the path to `index.html` (override look with `--look <name>` or `--style <name>`). Fix every error; for word warnings, move detail into `more` or `panels`.
+6. **Verify in a real browser.** Open `index.html` at desktop width, narrow width (`400px`), and dark theme. Test:
+   - Pure scrolling reveals every screen and step with zero required clicks.
+   - Keyboard: `↓`/`↑` (screens), `→`/`Space` (steps), `Enter`/`d` (`more`), `m` (map open/close + arrow keys), `1`–`9` (jump), `r` (replay), `t` (theme), `?` (shortcuts), `Esc`.
+   - Map: jumping to screen 1 (`h1`), last screen, and back after pressing interactive buttons leaves zero console errors.
+   Two fixing passes at most, then report what remains.
+7. **Deliver** the absolute path of `index.html` and note anything not verified.
 
-## Rules for a page
+## Rules for every page
 
-- Each screen has a headline that states the point and a drawing that dominates it. Aim at **25 visible words** per screen; the build fails past **45**. Detail goes in `more` or `panels`.
-- Motion teaches a change of state, and the still end state says the same thing: the reader with reduced motion sees only that.
-- Output goes under `~/illustrations/<yyyy-mm-dd>-<slug>/` (`ILLUSTRATE_HOME` overrides it), outside the repo you are working in.
-- Publishing is a separate request. Publish the page as an artifact only when the user asks for it.
-- `--look ink|clay|signal` (or `look` in the page) picks colour and type; `ink` is the default.
+- **Scroll-first, zero-click story:** a reader who only scrolls (or presses `↓`) must get the complete explanation. Interactive buttons and `check` deepen understanding; they never lock away essential meaning.
+- **Short visible copy:** aim at **25 visible words** per screen; the build fails past **45**. Put nuance, edge cases, links and exact terms in `more`, `panels`, or `check` feedback.
+- **Intentional motion:** use `data-draw`, `data-travel`, `data-count`, `data-anim`, and `data-step` to show *cause and effect*, never decoration. The still end state must say the same thing for `prefers-reduced-motion`.
+- **Clean cross-links:** use built-in `{ do: 'jump', value: 'screen-id' }` or `data-jump="screen-id"` instead of mutating `location.hash`.
+- **Zero repo footprint:** output lands under `~/illustrations/<yyyy-mm-dd>-<slug>/` (`ILLUSTRATE_HOME` overrides it). Never write inside the consumer repo or inside the skill folder.
+- **Publishing is separate:** publish as an artifact only when the user asks.

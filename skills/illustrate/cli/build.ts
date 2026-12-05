@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import strings from '../engine/strings.json';
-import { checkPage, LOOKS } from './page.ts';
+import { checkPage, LOOKS, resolveLook } from './page.ts';
 import { datedDir, isInside, outputRoot, SKILL_DIR, slugify } from './paths.ts';
 
 const ENGINE = join(SKILL_DIR, 'engine');
@@ -19,14 +19,30 @@ const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 
 export function renderHtml(page: Page, bundle: string): string {
   const t = strings[page.lang];
-  const css = readFileSync(join(ENGINE, 'looks', `${page.look ?? LOOKS[0]}.css`), 'utf8') + readFileSync(join(ENGINE, 'shell.css'), 'utf8') + (page.css ?? '');
+  const lookName = resolveLook(page.look) ?? LOOKS[0];
+  const css = readFileSync(join(ENGINE, 'looks', `${lookName}.css`), 'utf8')
+    + readFileSync(join(ENGINE, 'shell.css'), 'utf8')
+    + (page.css ?? '');
   const symbols = readFileSync(join(ENGINE, 'symbols.svg'), 'utf8') + (page.symbols ?? '');
-  const screens = page.screens.map((s, i) => `<section class="screen" id="s-${s.id}" aria-labelledby="h-${s.id}" hidden>
-<div class="words">${s.eyebrow ? `<span class="eyebrow">${escape(s.eyebrow)}</span>` : ''}<h${i ? 2 : 1} id="h-${s.id}" tabindex="-1">${escape(s.title)}</h${i ? 2 : 1}>${s.say ? `<p class="say">${s.say}</p>` : ''}${s.more ? `<button type="button" class="btn" data-more>${t.more}</button>` : ''}</div>
-<div class="stage"><div class="art"></div><div class="controls"></div><p class="out" aria-live="polite"></p></div>
+
+  const screens = page.screens.map((s, i) => `<section class="screen" id="s-${s.id}" data-index="${i}" aria-labelledby="h-${s.id}">
+<div class="words"><span class="eyebrow"><span class="num">${String(i + 1).padStart(2, '0')}</span>${s.eyebrow ? ` ${escape(s.eyebrow)}` : ''}</span><h${i ? 2 : 1} id="h-${s.id}" tabindex="-1">${escape(s.title)}</h${i ? 2 : 1}>${s.say ? `<p class="say">${s.say}</p>` : ''}${s.more ? `<div class="word-actions"><button type="button" class="btn" data-more>${t.more} <kbd>Enter</kbd></button></div>` : ''}</div>
+<div class="stage"><div class="art"></div><div class="controls"></div><p class="out" aria-live="polite"></p>${s.check ? '<div class="check"></div>' : ''}</div>
 </section>`).join('\n');
-  // The cover is an h1 and the rest are h2: one style and one selector for both.
-  const style = css.replace(/\.screen h2/g, '.screen :is(h1, h2)').replace(/^h2:focus/m, '.screen :is(h1, h2):focus');
+
+  const keyDefs: Array<[string[], string]> = [
+    [['↓', '↑', 'J', 'K'], t.keyNav],
+    [['→', '←', 'Space'], t.keyStep],
+    [['Enter', 'D'], t.keyMore],
+    [['M'], t.keyMap],
+    [['1–9'], t.keyJump],
+    [['R'], t.keyReplay],
+    [['T'], t.keyTheme],
+    [['?'], t.keyHelp],
+    [['Esc'], t.keyClose],
+  ];
+  const keyRows = keyDefs.map(([keys, desc]) => `<div class="key-row"><span>${desc}</span><span class="key-combo">${keys.map(k => `<kbd>${k}</kbd>`).join('')}</span></div>`).join('');
+
   return `<!doctype html>
 <html lang="${page.lang}">
 <head>
@@ -36,18 +52,18 @@ export function renderHtml(page: Page, bundle: string): string {
 <link rel="icon" href="data:,">
 <title>${escape(page.title)}</title>
 <style>
-${style}</style>
+${css}</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">${symbols}</svg>
-<header class="top"><span class="brand">${escape(page.title)}</span><nav class="trail" aria-label="${t.screens}"></nav><button type="button" class="btn" id="open-map" aria-haspopup="dialog">${t.map}</button><button type="button" class="btn" id="theme" aria-label="${t.theme}">◐</button></header>
-<main>
+<header class="top"><span class="brand">${escape(page.title)}</span><nav class="trail" aria-label="${t.screens}"></nav><span class="count" aria-live="polite"></span><button type="button" class="btn sm" id="open-map" aria-haspopup="dialog">${t.map} <kbd>M</kbd></button><button type="button" class="btn sm ghost" id="open-keys" aria-haspopup="dialog" aria-label="${t.keys}">?</button><button type="button" class="btn sm ghost" id="theme" aria-label="${t.theme}">◐</button></header>
+<main id="flow">
 ${screens}
-<button type="button" class="btn below" id="below" hidden>${t.below} ↓</button>
 </main>
-<footer class="nav"><button type="button" class="btn" id="back">← ${t.back}</button><span class="count" aria-live="polite"></span><span class="dots" aria-hidden="true"></span><button type="button" class="btn pri" id="next">${t.next} →</button></footer>
-<dialog class="panel" id="panel" aria-label="${t.more}"><div class="sheet"><button type="button" class="btn shut">${t.close}</button><div class="body sheet-body"></div></div></dialog>
-<dialog class="map" id="map" aria-labelledby="map-title"><div class="sheet"><button type="button" class="btn shut">${t.close}</button><h2 id="map-title">${t.mapTitle}</h2><ol class="route"></ol><p class="source">${t.source}: ${escape(page.source)}</p></div></dialog>
+<footer class="dock"><button type="button" class="btn sm" id="back">← ${t.back}</button><span class="dots" aria-hidden="true"></span><span class="dock-hint">${t.scrollHint}</span><button type="button" class="btn sm pri" id="next">${t.next} →</button></footer>
+<dialog class="panel" id="panel" aria-label="${t.more}"><div class="sheet"><div class="sheet-head"><span></span><button type="button" class="btn sm shut">${t.close} <kbd>Esc</kbd></button></div><div class="body sheet-body"></div></div></dialog>
+<dialog class="map" id="map" aria-labelledby="map-title"><div class="sheet"><div class="sheet-head"><h2 id="map-title">${t.mapTitle}</h2><button type="button" class="btn sm shut">${t.close} <kbd>Esc</kbd></button></div><div class="map-bar"><div class="map-meta"></div><div class="map-track"><div class="map-fill"></div></div></div><ol class="route"></ol><p class="source">${t.source}: ${escape(page.source)}</p></div></dialog>
+<dialog class="keys" id="keys" aria-labelledby="keys-title"><div class="sheet"><div class="sheet-head"><h2 id="keys-title">${t.keysTitle}</h2><button type="button" class="btn sm shut">${t.close} <kbd>Esc</kbd></button></div><div class="key-list">${keyRows}</div></div></dialog>
 <noscript>${t.noscript}</noscript>
 <script type="module">${bundle.replace(/<\/script/gi, '<\\/script')}</script>
 </body>
@@ -56,7 +72,7 @@ ${screens}
 }
 
 export async function loadPage(file: string): Promise<Page> {
-  const mod = await import(pathToFileURL(resolve(file)).href) as { default?: Page };
+  const mod = await import(`${pathToFileURL(resolve(file)).href}?t=${Date.now()}`) as { default?: Page };
   return mod.default as Page;
 }
 

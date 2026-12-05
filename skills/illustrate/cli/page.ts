@@ -11,6 +11,17 @@ export type Lang = keyof typeof strings;
 export interface Ctx { state: Record<string, unknown>, narrow: boolean }
 export interface Control { do: string, label: string, value?: string | number, pressed?: boolean }
 
+export interface CheckOption {
+  label: string
+  ok?: boolean
+  feedback: string
+}
+
+export interface Check {
+  prompt: string
+  options: CheckOption[]
+}
+
 export interface Screen {
   id: string
   title: string
@@ -24,6 +35,7 @@ export interface Screen {
   actions?: Record<string, (state: Record<string, unknown>, value?: string) => void>
   controls?: (ctx: Ctx) => Control[]
   out?: string | ((ctx: Ctx) => string)
+  check?: Check
   more?: string
   panels?: Record<string, string>
 }
@@ -36,18 +48,46 @@ export interface Page {
   screens: Screen[]
   symbols?: string
   css?: string
-  /** Colour and type pairing: engine/looks/<name>.css. */
+  /** Visual preset: executive, developer, mentor, playful, editorial (legacy aliases: ink, clay, signal). */
   look?: string
 }
 
-/** What each preset asks of a page: these roles present, in this order (other screens go anywhere). */
-export const PRESETS: Record<string, { roles: string[] }> = {
-  concept: { roles: ['metaphor', 'rule', 'case', 'limit'] },
+/** Pedagogical structures: required roles in order (other screens can go anywhere). */
+export const PRESETS: Record<string, { roles: string[], description: string }> = {
+  concept: { roles: ['metaphor', 'rule', 'case', 'limit'], description: 'Grasp one idea from a concrete analogy to its edge case' },
+  system: { roles: ['overview', 'parts', 'flow', 'tradeoff'], description: 'Understand how a system or architecture works end to end' },
+  procedure: { roles: ['goal', 'steps', 'verify', 'pitfall'], description: 'Follow a method or workflow and spot its common trap' },
+  pitch: { roles: ['problem', 'idea', 'proof', 'decision'], description: 'Present a proposal, how it works in practice, and its decisions' },
 };
 
-export const LOOKS = ['ink', 'clay', 'signal'] as const;
+/** Visual presets: colour, typography, surface, shadow and motion character. */
+export const LOOKS = ['executive', 'developer', 'mentor', 'playful', 'editorial'] as const;
+export type Look = typeof LOOKS[number];
+
+export const LOOK_DESCRIPTIONS: Record<Look, string> = {
+  executive: 'Corporate editorial: crisp slate & alabaster, navy + emerald accents, calm precision (proposals, strategy, leadership)',
+  developer: 'Technical terminal: carbon & slate, cyan + emerald accents, monospace headings, dot-grid stage (architecture, APIs, code, QA)',
+  mentor: 'Warm didactic paper: cream & terracotta, rounded cards, welcoming cadence (teaching beginners, onboarding, "con manzanas")',
+  playful: 'Expressive poster: bold violet & coral, crisp borders, springy motion (launches, pitches, storytelling)',
+  editorial: 'Minimalist Tufte-style: pure paper & ink, high contrast, zero clutter (data, essays, reference)',
+};
+
+/** Legacy v1 look names mapped to their upgraded v2 counterparts. */
+export const LOOK_ALIASES: Record<string, Look> = {
+  ink: 'editorial',
+  clay: 'mentor',
+  signal: 'executive',
+};
+
+export function resolveLook(name?: string): Look | undefined {
+  if (!name) { return LOOKS[0]; }
+  if ((LOOKS as readonly string[]).includes(name)) { return name as Look; }
+  return LOOK_ALIASES[name];
+}
 
 export interface Report { errors: string[], warnings: string[], words: Record<string, number> }
+
+const BUILTIN_ACTIONS = new Set(['reset', 'replay', 'jump']);
 
 const plain = (html: string) => html.replace(/<(style|title|desc)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&[a-z]+;|&#\d+;/gi, ' ');
 export const countWords = (html: string) => plain(html).split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
@@ -63,7 +103,7 @@ function forbidden(html: string): string[] {
   const out: string[] = [];
   if (has('script')) { out.push('a <script> tag: behaviour goes in actions'); }
   if (tags.some(t => /\son[a-z]+=/i.test(t))) { out.push('an on* handler: use data-do'); }
-  if (has('animate', 'animatemotion', 'animatetransform', 'set')) { out.push('SVG animation tags: they ignore reduced motion, use data-travel or a CSS animation'); }
+  if (has('animate', 'animatemotion', 'animatetransform', 'set')) { out.push('SVG animation tags: they ignore reduced motion, use data-travel, data-draw, data-count or data-anim'); }
   if (loads || has('link') || /@import|url\(["' ]*(?:https?:)?\/\//i.test(html)) { out.push('an external resource: the page makes no requests'); }
   return out;
 }
@@ -76,22 +116,22 @@ function drawingProblems(svg: string, narrow: boolean): string[] {
   if (box.length !== 4 || !box.every(Number.isFinite)) { out.push('the <svg> needs a viewBox'); }
   else if (narrow && box[2] > NARROW_VIEWBOX) { out.push(`on a phone the viewBox is ${box[2]} wide, the limit is ${NARROW_VIEWBOX}: redraw it when ctx.narrow`); }
   if (!/\saria-(?:label|labelledby|hidden)=/.test(open)) { out.push('the <svg> needs an aria-label'); }
-  if (/\srole="img"/.test(open) && /\sdata-(?:do|open)=/.test(svg)) { out.push('role="img" hides the buttons inside the drawing: use role="group"'); }
+  if (/\srole="img"/.test(open) && /\sdata-(?:do|open|jump)=/.test(svg)) { out.push('role="img" hides the buttons inside the drawing: use role="group"'); }
   for (const m of svg.matchAll(/font-size[=:]["' ]*([\d.]+)/g)) {
     if (Number(m[1]) < MIN_FONT) { out.push(`font-size ${m[1]} in the drawing, the minimum is ${MIN_FONT}`); }
   }
   return out;
 }
 
-/** One rendering of a screen in one state: its problems and its visible words. */
-function renderProblems(s: Screen, ctx: Ctx): { problems: string[], words: number } {
+/** One rendering of a screen in one state: its problems, jump targets, and visible words. */
+function renderProblems(s: Screen, ctx: Ctx): { problems: string[], words: number, jumps: string[] } {
   const svg = s.draw(ctx);
-  if (typeof svg !== 'string') { return { problems: ['draw() must return a string'], words: 0 }; }
+  if (typeof svg !== 'string') { return { problems: ['draw() must return a string'], words: 0, jumps: [] }; }
   const controls = s.controls?.(ctx) ?? [];
   const out = typeof s.out === 'function' ? s.out(ctx) : s.out ?? '';
   const problems = [...drawingProblems(svg, ctx.narrow), ...[svg, out, ...controls.map(c => c.label)].flatMap(forbidden)];
   for (const name of [...attrs(svg, 'data-do'), ...controls.map(c => c.do)]) {
-    if (name !== 'reset' && !s.actions?.[name]) { problems.push(`"${name}" has no entry in actions`); }
+    if (!BUILTIN_ACTIONS.has(name) && !s.actions?.[name]) { problems.push(`"${name}" has no entry in actions`); }
   }
   for (const key of attrs(svg, 'data-open')) {
     if (!s.panels?.[key]) { problems.push(`data-open="${key}" has no entry in panels`); }
@@ -103,18 +143,36 @@ function renderProblems(s: Screen, ctx: Ctx): { problems: string[], words: numbe
   for (const n of attrs(svg, 'data-step').map(Number)) {
     if (!(n >= 1 && n <= (s.steps ?? 0))) { problems.push(`data-step="${n}" is outside steps: ${s.steps ?? 0}`); }
   }
+  const jumps = [
+    ...attrs(svg, 'data-jump'),
+    ...controls.filter(c => c.do === 'jump' && c.value !== undefined).map(c => String(c.value)),
+  ];
   const text = [s.eyebrow, s.title, s.say, svg, ...controls.map(c => c.label), out].filter(Boolean).join(' ');
-  return { problems, words: countWords(text) };
+  return { problems, words: countWords(text), jumps };
 }
 
 /** Renders the first state and the state after each action, wide and narrow. */
-function screenReport(s: Screen): { problems: string[], words: number, text: string[] } {
+function screenReport(s: Screen): { problems: string[], words: number, text: string[], jumps: string[] } {
   const problems = new Set<string>();
-  const text: string[] = [s.title, s.say, s.short, s.eyebrow, s.more, ...Object.values(s.panels ?? {})].filter((x): x is string => Boolean(x));
+  const jumps = new Set<string>();
+  const checkTexts = s.check ? [s.check.prompt, ...s.check.options.flatMap(o => [o.label, o.feedback])] : [];
+  const text: string[] = [s.title, s.say, s.short, s.eyebrow, s.more, ...Object.values(s.panels ?? {}), ...checkTexts].filter((x): x is string => Boolean(x));
   let words = 0;
-  for (const html of [s.say, s.more, ...Object.values(s.panels ?? {})]) {
+
+  for (const html of [s.say, s.more, ...Object.values(s.panels ?? {}), ...checkTexts]) {
     if (html) { for (const p of forbidden(html)) { problems.add(p); } }
   }
+
+  if (s.check) {
+    if (!s.check.prompt?.trim()) { problems.add('check needs a prompt'); }
+    if (!Array.isArray(s.check.options) || s.check.options.length < 2) { problems.add('check needs at least 2 options'); }
+    else {
+      for (const opt of s.check.options) {
+        if (!opt.label?.trim() || !opt.feedback?.trim()) { problems.add('each check option needs label and feedback'); }
+      }
+    }
+  }
+
   for (const narrow of [false, true]) {
     for (const action of [null, ...Object.keys(s.actions ?? {})]) {
       const state = structuredClone(s.state ?? {});
@@ -124,13 +182,14 @@ function screenReport(s: Screen): { problems: string[], words: number, text: str
         const ctx = { state, narrow };
         const r = renderProblems(s, ctx);
         for (const p of r.problems) { problems.add(p); }
+        for (const j of r.jumps) { jumps.add(j); }
         words = Math.max(words, r.words);
         text.push(s.draw(ctx), ...(s.controls?.(ctx).map(c => c.label) ?? []), typeof s.out === 'function' ? s.out(ctx) : s.out ?? '');
       }
       catch (err) { problems.add(`${action ? `action "${action}"` : 'rendering'} throws: ${err instanceof Error ? err.message : String(err)}`); }
     }
   }
-  return { problems: [...problems], words, text };
+  return { problems: [...problems], words, text, jumps: [...jumps] };
 }
 
 export function checkPage(value: unknown): Report {
@@ -146,7 +205,7 @@ export function checkPage(value: unknown): Report {
   if (!page.source?.trim()) { fail('source is missing: name where the facts come from, or say the example is invented'); }
   const preset = page.preset ? PRESETS[page.preset] : undefined;
   if (!preset) { fail(`preset must be one of ${Object.keys(PRESETS).join(', ')}`); }
-  if (page.look && !(LOOKS as readonly string[]).includes(page.look)) { fail(`look must be one of ${LOOKS.join(', ')}`); }
+  if (page.look && !resolveLook(page.look)) { fail(`look must be one of ${LOOKS.join(', ')}`); }
   if (!Array.isArray(page.screens) || !page.screens.length) {
     fail('screens must be a non-empty array');
     return report;
@@ -155,6 +214,8 @@ export function checkPage(value: unknown): Report {
 
   const seen = new Set<string>();
   const text = [page.title ?? '', page.source ?? '', page.symbols ?? ''];
+  const allJumps: Array<{ at: string, target: string }> = [];
+
   page.screens.forEach((s, i) => {
     const at = `screen ${s.id || i + 1}`;
     if (!/^[a-z][a-z0-9-]*$/.test(s.id ?? '')) { fail(`${at}: id must be lowercase letters, digits and dashes`); }
@@ -169,9 +230,14 @@ export function checkPage(value: unknown): Report {
     text.push(...r.text);
     report.words[s.id] = r.words;
     for (const p of r.problems) { fail(`${at}: ${p}`); }
+    for (const target of r.jumps) { allJumps.push({ at, target }); }
     if (r.words > WORD_CAP) { fail(`${at}: ${r.words} visible words, the cap is ${WORD_CAP}: move detail into more`); }
     else if (r.words > WORD_GOAL) { report.warnings.push(`${at}: ${r.words} visible words, the goal is ${WORD_GOAL}`); }
   });
+
+  for (const { at, target } of allJumps) {
+    if (!seen.has(target)) { fail(`${at}: jump target "${target}" names no screen id`); }
+  }
 
   if (page.lang === 'es' && /[¿¡]|&iquest;|&iexcl;/.test(text.join(' '))) { fail('Spanish text closes questions and exclamations only: remove the opening marks'); }
   if (preset) {
