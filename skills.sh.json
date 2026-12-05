@@ -39,8 +39,8 @@
     },
     {
       "title": "Secrets and accounts",
-      "description": "Skills that keep credentials safe and each command on the right account.",
-      "skills": ["secret-management", "cli-accounts"]
+      "description": "Skills that keep credentials safe and each command on the right account, and teach agents the command line.",
+      "skills": ["secret-management", "cli-accounts", "cli-expertise"]
     }
   ]
 }
