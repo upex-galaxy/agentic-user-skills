@@ -85,6 +85,8 @@ profile's `settings.json`.
   and `warm`) and `latido.sh report`. A session id is in the Claude Code footer or in `/status`.
 - Claude Code's settings watcher picks up hook edits in sessions already open, so no restart is needed; confirm with the
   first `turn` line in that session's log. The allowlist and the `off` switch apply at once.
+- A pending ping dies with its session: quitting Claude Code or rebooting the machine drops it, and while the machine
+  sleeps the timer pauses. That is fine (no session, no cache to keep), but a pilot needs the machine awake.
 - If a ping ever runs tools or writes more than a line, shorten `LATIDO_MESSAGE` or turn latido off and report it.
 
 ## Measure
