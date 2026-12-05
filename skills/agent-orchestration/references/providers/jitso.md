@@ -1,10 +1,12 @@
 # Provider: JITSO (`jitso` mode)
 
-Read `providers/orca.md` first: JITSO rides on the same Orca runtime, mailbox, wake and mail rules. This file holds only what differs. Direct-mode launches and the messaging below were measured on a real Orca; a fleet run with a conductor on the current JITSO was not. Cloud launches, the report channel and `jitso cost` (JITSO v0.12 and v0.13) are written from JITSO's own docs and source, not run from this skill. JITSO may not be installed; `native` stays the default until JITSO passes an attended real Orca run.
+Read `providers/orca.md` first: JITSO rides on the same Orca runtime, mailbox, wake and mail rules. This file holds only what differs. Direct-mode launches and the messaging below were measured on a real Orca, and a conductor's fleet run (JITSO v0.12) is the attended run that JITSO v1.0.0, the stable release, rests on. The report channel, `jitso cost` and the cloud, worktree and Windows notes up to JITSO v1.2 are written from JITSO's own docs and source, not run from this skill. JITSO may not be installed; the gate below decides.
 
 ## Gate
 
 `jitso` only when the `jitso` binary is on PATH AND `<repo root>/jitso/jitso.yaml` exists. Every other case is `native`. `jitso init` sets a project up; like `setup` and `install`, run it only when the human asked. Then run `jitso doctor` once (read-only); a non-zero exit stops the run: report its line. Load the JITSO usage skill before anything else; it owns the flags and the exit codes, this file does not copy them.
+
+On Windows `jitso launch` does not run (it needs `/bin/sh`) and WSL is not tested, so a fleet there is `native`. Since JITSO v1.2 the Claude Code guard also covers the PowerShell tool: a registration made earlier covers only Bash until `jitso setup hook` runs again, and `jitso doctor` says so. The guard does not read `Invoke-Expression`, `-EncodedCommand`, a program held in a variable or text piped into a shell.
 
 ## Launch
 
@@ -22,12 +24,15 @@ Omit `--parent` for a top conductor (one a human started). A launched conductor 
 
 ## Cloud session (JITSO v0.12)
 
+A worker that starts on a branch of its own runs here, not in a new local worktree (JITSO v1.1). Dependencies, tools and variables go in the cloud environment's setup script. Stay local when the job needs fleet mode or a cost figure at close.
+
 `jitso launch --cloud --build <id> --brief <file> --mode direct` runs the session as a Claude Code cloud session, off this machine's CPU and memory: for a heavy job. It is direct mode only (no `--run`, no `--task`, no mailbox, no `worker_done`), so it is never a fleet worker.
 
 - It clones the pushed commit of a GitHub branch. An unpushed or ahead branch is refused (exit 3): push it (JITSO never pushes) or pass `--allow-unpushed` to launch from the last pushed commit. `--allow-unpushed` without `--cloud` is refused.
 - Only a Claude build without `user:` items, `subagents`, `tools` or `agents_md: exclude` can run there. The owner's settings and the guard stay behind, so only what is committed reaches it.
 - The results are the commits it pushes (the branch the brief names, else `jitso/<id>`) and its last message, which is its report. Name the branch in the brief.
 - The card prints the session address. With a warning that none appeared, check claude.ai/code before launching again: a session may exist.
+- `--cloud-env env_<id>` (JITSO v0.13.1) picks the cloud environment; without it the `cloud_environments` default of `~/.jitso/jitso.yaml` applies. The ids belong to the owner's account: never put one in a build.
 - A follow-up is `claude -p "<message>" --cloud <session id or address>`, the one `claude --cloud` line the guard lets through.
 - `jitso close <launch id>` ends the registry entry and gives no cost. Only claude.ai/code stops the session. `jitso reap` leaves it running.
 
@@ -79,7 +84,7 @@ Every local `brief.md` ends with the rule: find the peer with `jitso fleet`; bet
 
 ## Close
 
-Instead of `worker-release`: `jitso close <launch id>` after integration is verified. It closes that terminal, confirms it is gone, then writes the end event; if it is still listed, nothing is written: retry. A Claude worker shows the owner's statusline since v0.10, but its cost of record is what `jitso close` prints for a local claude launch (see Cost). Then the orphan audit and worktree removal as usual. At the end of the fleet run `jitso reap --run <run>`: it ends launches whose terminal is gone and prints every worker no launch explains (a native start).
+Instead of `worker-release`: `jitso close <launch id>` after integration is verified. It closes that terminal, confirms it is gone, then writes the end event; if it is still listed, nothing is written: retry. A Claude worker shows the owner's statusline since v0.10, but its cost of record is what `jitso close` prints for a local claude launch (see Cost). Then the orphan audit and worktree removal as usual: JITSO never creates or deletes a worktree, and `jitso reap --worktrees` (JITSO v1.1) only lists the linked ones no open launch uses, marked clean, dirty or unpushed. At the end of the fleet run `jitso reap --run <run>`: it ends launches whose terminal is gone and prints every worker no launch explains (a native start).
 
 ## Cost
 
