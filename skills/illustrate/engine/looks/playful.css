@@ -1,0 +1,24 @@
+/* playful: expressive neo-editorial poster — bold violet & coral energy, crisp chunky borders, springy motion. */
+:root {
+  --bg: light-dark(#f8f5ff, #120e1e);
+  --card: light-dark(#ffffff, #1c162e);
+  --ink: light-dark(#1b1230, #f6f2ff);
+  --mute: light-dark(#50446b, #c2b6dc);
+  --line: light-dark(#d8ccf2, #3a2f59);
+  --acc: light-dark(#6d28d9, #c4a1ff);
+  --soft: light-dark(#efe6ff, #2f2152);
+  --ok: light-dark(#047857, #5eead4);
+  --warn: light-dark(#9a4b00, #fcd34d);
+  --bad: light-dark(#be185d, #f980b4);
+  --on-acc: light-dark(#ffffff, #140c24);
+  --head: "Avenir Next", Avenir, "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  --text: "Avenir Next", Avenir, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --radius: 24px;
+  --pill-radius: 999px;
+  --stage-shadow: 6px 6px 0 light-dark(rgb(109 40 217 / .18), rgb(196 161 255 / .2));
+  --stage-border: 2px solid var(--ink);
+  --stage-bg: var(--card);
+  --ease: cubic-bezier(.34, 1.32, .64, 1);
+  --motion-speed: .95;
+}

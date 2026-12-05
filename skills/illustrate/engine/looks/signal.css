@@ -1,9 +1,0 @@
-/* signal: neutral white and black, strong blue accent, wide geometric sans. Highest contrast. */
-:root {
-  --bg: light-dark(#ffffff, #0b0d10); --card: light-dark(#f4f6f8, #161a20); --ink: light-dark(#05070a, #ffffff);
-  --mute: light-dark(#39414d, #c8d0db); --line: light-dark(#ccd3dc, #3b4450); --acc: light-dark(#0b50d0, #7fb4ff);
-  --soft: light-dark(#e2ecfd, #14294a); --ok: light-dark(#056b3c, #52dc95); --warn: light-dark(#7a4d00, #ffc552);
-  --bad: light-dark(#b00f2f, #ff8a98); --on-acc: light-dark(#ffffff, #05070a);
-  --head: "Avenir Next", Avenir, Montserrat, "Century Gothic", "Segoe UI", system-ui, sans-serif;
-  --text: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
-}
