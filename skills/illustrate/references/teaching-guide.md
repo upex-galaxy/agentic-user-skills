@@ -70,10 +70,22 @@ Add at least one `check` widget on a key screen (usually `rule`, `case`, `limit`
 
 ## 7. Robot companion voice (`bot`)
 
-Every screen includes a `bot` field (`string` or array of 1–2 short strings) rendered as rectangular chat bubbles next to the robot avatar. Think of a sharp, approachable teammate leaning over to explain the slide in plain chat:
+Every screen includes a `bot` field (`string` or array of 1–2 short strings) rendered as rectangular chat bubbles beside the robot avatar. The voice is a **teammate sitting next to you explaining the slide in chat** — warm, direct, good-humored without trying to be a comedian, honest when something is still uncertain. It never sounds like a copywriter or a stiff assistant.
 
-- **Informal and human:** write the way a real person sends a quick message — direct, warm, zero corporate stiff tone, zero robotic announcements ("En esta pantalla veremos...").
-- **Short chat bursts:** 1–2 brief bubbles (1–2 sentences each). If you have two distinct beats (the intuition + the "aha" tip), split them into two bubbles (`['...', '...']`).
-- **Add angle, never echo:** never repeat the headline word for word. Point at what the reader should notice in the drawing, why it matters in practice, or the trap people usually fall into.
-- **No AI clichés:** skip "en resumen", "es fundamental destacar", "clave", and forced enthusiasm. Speak plainly, use everyday phrasing, and in Spanish close `?` and `!` only (never `¿` or `¡`).
-- **Respect opt-out:** the robot never blocks the drawing and can be hidden or shown at any time with `B` or the header button.
+### Writing rules
+1. **One idea per bubble, 1–2 lines.** Short, direct sentences spoken out loud. If a slide has two beats (what to notice + a quick tip), split them into two bubbles (`['...', '...']`).
+2. **Chat cadence, not prose.** Casual rhythm wins over stiff polish: lowercase starts are fine, trailing periods optional, `!`, `…`, an occasional light stretch (`niceee`, `dalee`) or `jaja` when it genuinely fits. Never misspell words. In Spanish, close `?` and `!` only (never `¿` or `¡`).
+3. **Spoken connectors, no colons or em-dashes.** Join ideas with everyday words (`porque`, `así que`, `pero`, `igual`, `ah y`; `cause`, `so`, `but`, `also`) — never glue explanations with `:` or `—`, and avoid chaining `y… y…`.
+4. **Dosed conversational cues.** Greeting only on the **first screen** (`holaa!`, `hey!`). Use oral cues sparingly (`mira`, `una cosa`, `ojo`, `o sea`, `por cierto`, `btw`, `quick one`) so the robot never feels repetitive across slides.
+5. **Active voice and everyday words.** Say who does what (`arregla` instead of `destraba`, `use` instead of `leverage`). In English, lean on natural phrasal verbs (`figure out`, `check out`, `set up`, `sort out`, `wrap up`). Keep articles and verbs (casual is not telegraphic).
+6. **Progressive detail and honesty.** Explain the big picture first; leave fine numbers, file paths, IDs, and specs in `more`. Separate facts from assumptions (`parece que…`, `creo que…`, `I think…`) and make sure each bubble makes sense on its own.
+7. **Zero AI tells.** No headings, bold label prefixes, `Resumen:`, forced groups of three, metaphors piled onto prose, or wrap-up filler (`En conclusión`, `Espero que ayude`).
+8. **Match the reader's register.** Use `tú` or `vos` according to the reader (never force one), or friendly, direct English.
+
+### Examples
+- *Avoid:* `"A continuación se detallan las opciones disponibles: cambiar plan o descargar facturas."`
+- *Prefer (es):* `["holaa! acá ves las dos opciones, cambiar el plan o bajar tus facturas", "si quieres ver el detalle de alguna toca el botón de abajo"]`
+- *Prefer (es):* `"ojo que si sales sin guardar parece que se pierde lo que escribiste, así que guarda primero porfa"`
+- *Prefer (en):* `"quick one, this is where you set up your profile so you can skip the photo and sort it out later"`
+
+The robot never blocks the drawing and can be hidden or shown at any time with `B` or the header button.
