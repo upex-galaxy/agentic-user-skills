@@ -52,7 +52,7 @@ See [references/presets.md](references/presets.md) (or run `bun <skill>/cli/inde
 5. **Build.** `bun <skill>/cli/index.ts build <dir>` prints the path to `index.html` (override look with `--look <name>` or `--style <name>`). Fix every error; for word warnings, move detail into `more` or `panels`.
 6. **Verify in a real browser.** Open `index.html` at desktop width, narrow width (`400px`), and dark theme. Test:
    - Pure scrolling reveals every screen and step with zero required clicks.
-   - Keyboard: `↓`/`↑` (screens), `→`/`Space` (steps), `Enter`/`d` (`more`), `m` (map open/close + arrow keys), `1`–`9` (jump), `r` (replay), `t` (theme), `?` (shortcuts), `Esc`.
+   - Keyboard: `↓`/`↑` (screens), `→`/`Space` (steps), `Enter`/`d` (centered `more` popup), `b` (show/hide robot), `m` (map open/close + arrow keys), `1`–`9` (jump), `r` (replay), `t` (theme), `?` (shortcuts), `Esc`.
    - Map: jumping to screen 1 (`h1`), last screen, and back after pressing interactive buttons leaves zero console errors.
    Two fixing passes at most, then report what remains.
 7. **Deliver** the absolute path of `index.html` and note anything not verified.
@@ -61,6 +61,7 @@ See [references/presets.md](references/presets.md) (or run `bun <skill>/cli/inde
 
 - **Scroll-first, zero-click story:** a reader who only scrolls (or presses `↓`) must get the complete explanation. Interactive buttons and `check` deepen understanding; they never lock away essential meaning.
 - **Short visible copy:** aim at **25 visible words** per screen; the build fails past **45**. Put nuance, edge cases, links and exact terms in `more`, `panels`, or `check` feedback.
+- **Robot companion per screen (`bot`):** write 1–2 short rectangular chat bubbles on every screen in a natural, informal, human companion voice (see [references/teaching-guide.md](references/teaching-guide.md)). Explain *why* the slide matters as if chatting beside the reader; never repeat the headline verbatim. Readers can hide or show the robot any time with `B`.
 - **Intentional motion:** use `data-draw`, `data-travel`, `data-count`, `data-anim`, and `data-step` to show *cause and effect*, never decoration. The still end state must say the same thing for `prefers-reduced-motion`.
 - **Clean cross-links:** use built-in `{ do: 'jump', value: 'screen-id' }` or `data-jump="screen-id"` instead of mutating `location.hash`.
 - **Zero repo footprint:** output lands under `~/illustrations/<yyyy-mm-dd>-<slug>/` (`ILLUSTRATE_HOME` overrides it). Never write inside the consumer repo or inside the skill folder.

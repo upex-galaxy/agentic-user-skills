@@ -30,6 +30,7 @@ export interface Screen {
   short?: string
   eyebrow?: string
   say?: string
+  bot?: string | string[]
   steps?: number
   state?: Record<string, unknown>
   actions?: Record<string, (state: Record<string, unknown>, value?: string) => void>
@@ -156,10 +157,14 @@ function screenReport(s: Screen): { problems: string[], words: number, text: str
   const problems = new Set<string>();
   const jumps = new Set<string>();
   const checkTexts = s.check ? [s.check.prompt, ...s.check.options.flatMap(o => [o.label, o.feedback])] : [];
-  const text: string[] = [s.title, s.say, s.short, s.eyebrow, s.more, ...Object.values(s.panels ?? {}), ...checkTexts].filter((x): x is string => Boolean(x));
+  const botLines = typeof s.bot === 'string' ? [s.bot] : Array.isArray(s.bot) ? s.bot : [];
+  if (s.bot !== undefined && (!botLines.length || botLines.some(b => typeof b !== 'string' || !b.trim()))) {
+    problems.add('bot must be a non-empty string or array of non-empty strings');
+  }
+  const text: string[] = [s.title, s.say, s.short, s.eyebrow, s.more, ...Object.values(s.panels ?? {}), ...checkTexts, ...botLines].filter((x): x is string => Boolean(x));
   let words = 0;
 
-  for (const html of [s.say, s.more, ...Object.values(s.panels ?? {}), ...checkTexts]) {
+  for (const html of [s.say, s.more, ...Object.values(s.panels ?? {}), ...checkTexts, ...botLines]) {
     if (html) { for (const p of forbidden(html)) { problems.add(p); } }
   }
 

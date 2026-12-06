@@ -54,6 +54,9 @@ describe('page checks', () => {
     ['a broken jump target', { draw: () => drawing('<g data-jump="missing"/>') }, 'jump target "missing"'],
     ['a broken control jump', { controls: () => [{ do: 'jump', value: 'missing', label: 'Go' }] }, 'jump target "missing"'],
     ['an incomplete check', { check: { prompt: 'Q', options: [{ label: 'Only one', feedback: 'x' }] } }, 'at least 2 options'],
+    ['an empty bot string', { bot: '   ' }, 'bot must be'],
+    ['an empty bot array', { bot: [] }, 'bot must be'],
+    ['a script inside bot', { bot: '<script>x()</script>' }, '<script>'],
     ['SMIL animation', { draw: () => drawing('<animateMotion dur="1s"/>') }, 'reduced motion'],
     ['an external image', { more: '<img src="https://example.com/a.png">' }, 'external resource'],
     ['a handler', { more: '<b onclick="x()">x</b>' }, 'on* handler'],
@@ -77,11 +80,13 @@ describe('page checks', () => {
     expect(checkPage(p).errors).toEqual([]);
   });
 
-  test('Spanish closes questions only, also in panels and check feedback', () => {
+  test('Spanish closes questions only, also in panels, check feedback and bot', () => {
     const p = page({ panels: { k: '¿Si?' } }, { lang: 'es' });
     expect(errors(p)).toContain('opening marks');
     const p2 = page({ check: { prompt: 'Prueba', options: [{ label: 'A', feedback: '¡Bien!' }, { label: 'B', feedback: 'No' }] } }, { lang: 'es' });
     expect(errors(p2)).toContain('opening marks');
+    const p3 = page({ bot: ['Todo bien', '¿Seguro?'] }, { lang: 'es' });
+    expect(errors(p3)).toContain('opening marks');
     expect(errors({ ...p, lang: 'en' })).toBe('');
   });
 
@@ -149,6 +154,9 @@ describe('output', () => {
     expect(html).not.toMatch(/(src|href)="https?:|url\(\s*["']?https?:|@import/);
     expect(html).toContain('id="i-person"');
     expect(html).toContain('id="i-rocket"');
+    expect(html).toContain('id="i-guide-bot"');
+    expect(html).toContain('class="bot-wrap"');
+    expect(html).toContain('id="toggle-bot"');
     expect(html).toContain('prefers-reduced-motion');
     expect(html).toContain('id="keys"');
     expect(html).not.toContain('aria-labelledby="h-ascensor" hidden>');

@@ -26,6 +26,10 @@ export default {
       eyebrow: 'Con manzanas',
       title: 'Pulsar cinco veces llama un solo ascensor',
       say: 'Pulsa el botón y mira los contadores.',
+      bot: [
+        'Todos hacemos esto cuando tenemos apuro: apretamos el botón mil veces.',
+        'Fíjate a la derecha: las pulsaciones suben, pero llamadas siempre queda en 1.',
+      ],
       state: { presses: 0 },
       actions: { press: (s) => { s.presses++; } },
       controls: () => [{ do: 'press', label: 'Pulsar botón' }, { do: 'reset', label: 'Reiniciar' }],
@@ -43,6 +47,7 @@ export default {
       short: 'La regla',
       eyebrow: 'La regla',
       title: 'Una vez o muchas, el mismo resultado',
+      bot: 'Esa es toda la idea de la idempotencia: da igual si pasa una vez o tres, el resultado final no se mueve.',
       steps: 2,
       draw: ctx => svg(ctx, 'Una petición y tres peticiones repetidas terminan en el mismo estado', `
         <g data-anim="pop">${icon('hand', 20, 30, 56, 'acc')}${text(48, 112, '1 vez', 's')}</g>
@@ -59,6 +64,10 @@ export default {
       eyebrow: 'Software',
       title: 'Reintentar sin cobrar dos veces',
       say: 'Cada intento lleva llave.',
+      bot: [
+        'Si se corta el Wi-Fi justo al pagar, tu app reintenta mandar el cobro.',
+        'Como viaja con la misma llave A-17, el banco ve que ya pasó y no te cobra doble.',
+      ],
       state: { sent: 1 },
       actions: { send: (s) => { s.sent++; } },
       controls: () => [{ do: 'send', label: 'Reintentar' }, { do: 'reset', label: 'Reiniciar' }],
@@ -80,6 +89,7 @@ export default {
       eyebrow: 'Cuidado',
       title: 'Sumar no es idempotente',
       say: 'Compara las dos órdenes.',
+      bot: 'Aquí está la trampa clásica: «ir al 5» siempre te deja en el 5, pero «subir uno» te manda cada vez más arriba.',
       state: { floor: 2, times: 0, mode: '' },
       actions: {
         goto: (s) => { s.floor = 5; s.times++; s.mode = 'goto'; },
@@ -105,6 +115,7 @@ export default {
       short: 'Para llevar',
       eyebrow: 'Para llevar',
       title: 'Antes de reintentar, hazte una pregunta',
+      bot: 'Regla de bolsillo para llevarte: si repetir cambia el estado, ponle una llave antes de reintentar.',
       steps: 1,
       draw: ctx => svg(ctx, 'La pregunta y sus dos caminos', `
         <g data-anim="pop">${rect(60, 16, 240, 62, 'soft')}${text(180, 53, 'Repetir cambia algo?', 'b')}</g>

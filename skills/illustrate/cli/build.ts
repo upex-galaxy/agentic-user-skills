@@ -25,8 +25,15 @@ export function renderHtml(page: Page, bundle: string): string {
     + (page.css ?? '');
   const symbols = readFileSync(join(ENGINE, 'symbols.svg'), 'utf8') + (page.symbols ?? '');
 
+  const hasBot = page.screens.some(s => Boolean(s.bot));
+  const renderBot = (bot?: string | string[]) => {
+    const lines = typeof bot === 'string' ? [bot] : Array.isArray(bot) ? bot : [];
+    if (!lines.length) { return ''; }
+    return `<aside class="bot-wrap" aria-label="${t.botLabel}"><button type="button" class="bot-avatar" data-bot-toggle title="${t.botToggle}" aria-label="${t.botToggle}"><svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true"><use href="#i-guide-bot"/></svg></button><div class="bot-bubbles">${lines.map(b => `<p class="bot-bubble">${b}</p>`).join('')}</div></aside>`;
+  };
+
   const screens = page.screens.map((s, i) => `<section class="screen" id="s-${s.id}" data-index="${i}" aria-labelledby="h-${s.id}">
-<div class="words"><span class="eyebrow"><span class="num">${String(i + 1).padStart(2, '0')}</span>${s.eyebrow ? ` ${escape(s.eyebrow)}` : ''}</span><h${i ? 2 : 1} id="h-${s.id}" tabindex="-1">${escape(s.title)}</h${i ? 2 : 1}>${s.say ? `<p class="say">${s.say}</p>` : ''}${s.more ? `<div class="word-actions"><button type="button" class="btn" data-more>${t.more} <kbd>Enter</kbd></button></div>` : ''}</div>
+<div class="words"><span class="eyebrow"><span class="num">${String(i + 1).padStart(2, '0')}</span>${s.eyebrow ? ` ${escape(s.eyebrow)}` : ''}</span><h${i ? 2 : 1} id="h-${s.id}" tabindex="-1">${escape(s.title)}</h${i ? 2 : 1}>${s.say ? `<p class="say">${s.say}</p>` : ''}${renderBot(s.bot)}${s.more ? `<div class="word-actions"><button type="button" class="btn" data-more>${t.more} <kbd>Enter</kbd></button></div>` : ''}</div>
 <div class="stage"><div class="art"></div><div class="controls"></div><p class="out" aria-live="polite"></p>${s.check ? '<div class="check"></div>' : ''}</div>
 </section>`).join('\n');
 
@@ -34,6 +41,7 @@ export function renderHtml(page: Page, bundle: string): string {
     [['↓', '↑', 'J', 'K'], t.keyNav],
     [['→', '←', 'Space'], t.keyStep],
     [['Enter', 'D'], t.keyMore],
+    ...(hasBot ? [[['B'], t.keyBot] as [string[], string]] : []),
     [['M'], t.keyMap],
     [['1–9'], t.keyJump],
     [['R'], t.keyReplay],
@@ -56,7 +64,7 @@ ${css}</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">${symbols}</svg>
-<header class="top"><span class="brand">${escape(page.title)}</span><nav class="trail" aria-label="${t.screens}"></nav><span class="count" aria-live="polite"></span><button type="button" class="btn sm" id="open-map" aria-haspopup="dialog">${t.map} <kbd>M</kbd></button><button type="button" class="btn sm ghost" id="open-keys" aria-haspopup="dialog" aria-label="${t.keys}">?</button><button type="button" class="btn sm ghost" id="theme" aria-label="${t.theme}">◐</button></header>
+<header class="top"><span class="brand">${escape(page.title)}</span><nav class="trail" aria-label="${t.screens}"></nav><span class="count" aria-live="polite"></span>${hasBot ? `<button type="button" class="btn sm ghost" id="toggle-bot" aria-pressed="true" aria-label="${t.botToggle}">${t.bot} <kbd>B</kbd></button>` : ''}<button type="button" class="btn sm" id="open-map" aria-haspopup="dialog">${t.map} <kbd>M</kbd></button><button type="button" class="btn sm ghost" id="open-keys" aria-haspopup="dialog" aria-label="${t.keys}">?</button><button type="button" class="btn sm ghost" id="theme" aria-label="${t.theme}">◐</button></header>
 <main id="flow">
 ${screens}
 </main>

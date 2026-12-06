@@ -25,15 +25,16 @@ export default {
 | `role` | required slot in the chosen `--preset` |
 | `short` | short label in the map and progress rail tooltips |
 | `eyebrow`, `say` | small category over the headline, one crisp sentence under it |
+| `bot` | `string \| string[]`: 1–2 short rectangular chat bubbles from the robot companion explaining the slide (toggled with `B`, exempt from the 45-word cap) |
 | `steps` | number of progressive reveals (`data-step="1..n"`). Auto-choreographed on scroll, steppable with `→`/`←` |
 | `state`, `actions` | initial state and `name: (state, value) => {}`. Built-in actions: `reset`, `replay`, `jump` |
 | `controls(ctx)` | buttons under the drawing: `{ do, label, value?, pressed? }` |
 | `out` | one line of live feedback: string or `(ctx) => string` |
 | `check` | optional active retrieval widget: `{ prompt, options: [{ label, ok?, feedback }] }` |
-| `more` | HTML of the "Ver más / Read more" side drawer (`Enter` or `d`) |
-| `panels` | `{ key: html }`, opened by `data-open="key"` inside the drawing |
+| `more` | HTML of the "Ver más / Read more" centered popup (`Enter` or `d`) |
+| `panels` | `{ key: html }`, opened in the centered popup by `data-open="key"` inside the drawing |
 
-Visible words counted per screen: `eyebrow`, `title`, `say`, SVG text, `controls` labels, and `out`. Goal: **<= 25**; hard cap: **45**. `more`, `panels`, and `check` are exempt.
+Visible words counted per screen: `eyebrow`, `title`, `say`, SVG text, `controls` labels, and `out`. Goal: **<= 25**; hard cap: **45**. `more`, `panels`, `check`, and `bot` are exempt.
 
 ## The drawing
 

@@ -603,6 +603,30 @@ export function boot(page, t) {
   catch {}
   $('#theme')?.addEventListener('click', toggleTheme);
 
+  // Robot companion toggle (B key or header/avatar button)
+  const botBtn = $('#toggle-bot');
+  function syncBotBtn() {
+    if (!botBtn) { return; }
+    const on = root.dataset.bot !== 'off';
+    botBtn.setAttribute('aria-pressed', String(on));
+  }
+  function toggleBot() {
+    root.dataset.bot = root.dataset.bot === 'off' ? 'on' : 'off';
+    syncBotBtn();
+    try { localStorage.setItem('illustrate-bot', root.dataset.bot); }
+    catch {}
+  }
+  try {
+    const savedBot = localStorage.getItem('illustrate-bot');
+    if (savedBot === 'off' || savedBot === 'on') { root.dataset.bot = savedBot; }
+  }
+  catch {}
+  syncBotBtn();
+  botBtn?.addEventListener('click', toggleBot);
+  $('main').addEventListener('click', (e) => {
+    if (e.target.closest('[data-bot-toggle]')) { toggleBot(); }
+  });
+
   // Comprehensive keyboard navigation
   document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) { return; }
@@ -648,6 +672,10 @@ export function boot(page, t) {
     else if (k === 'r') {
       e.preventDefault();
       replayScreen(views[cur]);
+    }
+    else if (k === 'b' && botBtn) {
+      e.preventDefault();
+      toggleBot();
     }
     else if (k === 't') {
       e.preventDefault();

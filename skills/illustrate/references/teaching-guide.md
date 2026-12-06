@@ -67,3 +67,13 @@ Add at least one `check` widget on a key screen (usually `rule`, `case`, `limit`
 - Scrolling alone must reveal all steps cleanly (the engine auto-choreographs `data-step` when a screen enters view).
 - Interactive buttons (`controls`, `data-do`) should let the reader *play* with the rule (e.g. dock another ship, pass a month, compare options) — never force 15 clicks just to read the page.
 - Use `data-jump="screen-id"` or `{ do: 'jump', value: 'screen-id' }` when offering a shortcut between views (e.g. Owner view ↔ User view).
+
+## 7. Robot companion voice (`bot`)
+
+Every screen includes a `bot` field (`string` or array of 1–2 short strings) rendered as rectangular chat bubbles next to the robot avatar. Think of a sharp, approachable teammate leaning over to explain the slide in plain chat:
+
+- **Informal and human:** write the way a real person sends a quick message — direct, warm, zero corporate stiff tone, zero robotic announcements ("En esta pantalla veremos...").
+- **Short chat bursts:** 1–2 brief bubbles (1–2 sentences each). If you have two distinct beats (the intuition + the "aha" tip), split them into two bubbles (`['...', '...']`).
+- **Add angle, never echo:** never repeat the headline word for word. Point at what the reader should notice in the drawing, why it matters in practice, or the trap people usually fall into.
+- **No AI clichés:** skip "en resumen", "es fundamental destacar", "clave", and forced enthusiasm. Speak plainly, use everyday phrasing, and in Spanish close `?` and `!` only (never `¿` or `¡`).
+- **Respect opt-out:** the robot never blocks the drawing and can be hidden or shown at any time with `B` or the header button.

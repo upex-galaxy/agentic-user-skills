@@ -77,6 +77,9 @@ kbd {
 }
 .btn.ghost { background: transparent; }
 .btn.sm { min-height: 34px; min-width: 34px; padding: 5px 11px; font-size: 14px; }
+#toggle-bot[aria-pressed="true"] { background: var(--soft); border-color: var(--acc); color: var(--ink); }
+#toggle-bot[aria-pressed="true"] kbd { background: var(--card); border-color: var(--line); color: var(--acc); }
+#toggle-bot[aria-pressed="false"] { background: transparent; border-color: var(--line); color: var(--mute); }
 
 /* Sticky top bar */
 .top {
@@ -177,6 +180,49 @@ main { display: block; }
 }
 .say { font-size: clamp(18px, 1.4vw, 22px); color: var(--mute); max-width: 40ch; }
 .word-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 4px; }
+
+/* Robot companion with rectangular chat bubbles (never overlays the stage) */
+:root[data-bot="off"] .bot-wrap { display: none; }
+.bot-wrap {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  width: 100%;
+  max-width: 44ch;
+  margin-top: 4px;
+}
+.bot-avatar {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: transform .2s var(--ease);
+}
+.bot-avatar:hover { transform: translateY(-2px) scale(1.04); }
+.bot-avatar svg { width: 44px; height: 44px; display: block; }
+.bot-bubbles { display: grid; gap: 7px; }
+.bot-bubble {
+  position: relative;
+  padding: 10px 14px;
+  border-radius: 4px 10px 10px 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--acc);
+  box-shadow: 0 3px 10px light-dark(rgb(15 23 42 / .05), rgb(0 0 0 / .22));
+  font-size: 15px;
+  line-height: 1.48;
+  color: var(--ink);
+}
+.bot-bubble + .bot-bubble { border-radius: 10px; }
+.screen.active .bot-bubble { animation: il-pop calc(.4s * var(--motion-speed)) var(--ease) both; }
+.screen.active .bot-bubble:nth-child(2) { animation-delay: 140ms; }
+.screen.active .bot-bubble:nth-child(3) { animation-delay: 280ms; }
 
 .stage {
   background: var(--stage-bg);
@@ -330,12 +376,14 @@ main { display: block; }
 dialog { border: 0; padding: 0; background: var(--bg); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .52); backdrop-filter: blur(3px); }
 dialog.panel {
-  margin: 0 0 0 auto;
-  height: 100dvh;
-  max-height: 100dvh;
-  width: min(540px, 100%);
-  max-width: 100%;
-  border-left: 5px solid var(--acc);
+  margin: auto;
+  width: min(680px, calc(100% - 28px));
+  max-height: min(84dvh, 760px);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  border-top: 5px solid var(--acc);
+  box-shadow: 0 24px 60px rgb(0 0 0 / .32);
+  animation: il-pop .22s var(--ease) both;
 }
 dialog.map {
   width: min(920px, calc(100% - 24px));
@@ -357,7 +405,7 @@ dialog.keys {
 .sheet table { border-collapse: collapse; width: 100%; font-size: 15px; display: block; overflow-x: auto; }
 .sheet th, .sheet td { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; vertical-align: top; }
 .sheet a { color: var(--acc); }
-.sheet-body { display: grid; gap: 12px; }
+.sheet-body { display: grid; gap: 12px; max-width: 62ch; line-height: 1.62; }
 
 /* Map layout */
 .map-bar { display: grid; gap: 6px; }
@@ -426,6 +474,10 @@ dialog.keys {
   .stage { padding: 12px 8px; }
   .art > svg { max-height: none; }
   .top { padding-inline: 10px; gap: 6px; }
+  dialog.panel { width: calc(100% - 20px); max-height: 86dvh; }
+  .bot-wrap { max-width: 100%; }
+  .bot-avatar, .bot-avatar svg { width: 38px; height: 38px; }
+  .bot-bubble { font-size: 14.5px; padding: 9px 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
