@@ -1,69 +1,111 @@
-// The browser side of an illustrate page: screens, steps, the "read more" panel, the map, theme and keys.
-// `page` is the default export of page.js; `t` is the strings table of its language.
+// Browser runtime for an illustrate v2 page:
+// scroll-first flow, full keyboard control, smart progressive reveal, rock-solid map,
+// active check widget, and intentional motion graphics (draw, travel, count, semantic anims).
 
 const MIN_TEXT_PX = 12;
+
+function ease(kind, k) {
+  const t = Math.max(0, Math.min(1, k));
+  if (kind === 'linear') { return t; }
+  if (kind === 'out') { return 1 - (1 - t) ** 3; }
+  return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
+}
+
+/** Scopes internal SVG ids per screen so all screens can live in the DOM simultaneously. */
+function scopeSvg(svg, idx) {
+  const ids = [...svg.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  if (!ids.length) { return svg; }
+  const prefix = `s${idx}__`;
+  const map = new Map(ids.map(id => [id, `${prefix}${id}`]));
+  let out = svg;
+  for (const [oldId, newId] of map) {
+    const esc = oldId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out
+      .replace(new RegExp(`(\\sid=")${esc}(")`, 'g'), `$1${newId}$2`)
+      .replace(new RegExp(`(\\sdata-travel=")${esc}(")`, 'g'), `$1${newId}$2`)
+      .replace(new RegExp(`(url\\(#)${esc}(\\))`, 'g'), `$1${newId}$2`)
+      .replace(new RegExp(`(\\s(?:xlink:)?href="#)${esc}(")`, 'g'), `$1${newId}$2`)
+      .replace(/(\saria-(?:labelledby|describedby)=")([^"]*)(")/g, (_, a, list, b) => `${a}${list.split(' ').map(x => (x === oldId ? newId : x)).join(' ')}${b}`);
+  }
+  return out;
+}
 
 export function boot(page, t) {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]);
+  const heading = el => $(':is(h1, h2)', el);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const narrow = matchMedia('(max-width: 820px)');
-  const screens = page.screens;
-  const views = screens.map(s => ({ spec: s, el: document.getElementById(`s-${s.id}`), state: structuredClone(s.state ?? {}), step: 0, seen: false }));
+
+  const views = page.screens.map((s, idx) => ({
+    idx,
+    spec: s,
+    el: document.getElementById(`s-${s.id}`),
+    state: structuredClone(s.state ?? {}),
+    step: 0,
+    seen: false,
+    autoPlayed: false,
+    autoTimers: [],
+    rafs: [],
+    checkPicked: -1,
+  }));
+
   const trail = $('.trail');
+  const countEl = $('.count');
   const back = $('#back');
   const next = $('#next');
+  const dotsEl = $('.dots');
   const panel = $('#panel');
   const map = $('#map');
-  const below = $('#below');
-  let cur = -1;
-  let frames = [];
+  const keysDialog = $('#keys');
+  let cur = 0;
+  let scrollLock = false;
+  let scrollUnlockTimer = null;
+  let opener = null;
 
   const maxStep = v => v.spec.steps ?? 0;
 
-  function reveal(v) {
-    for (const el of $$('[data-step]', v.el)) { el.classList.toggle('wait', Number(el.dataset.step) > v.step); }
+  function clearAuto(v) {
+    v.autoTimers.forEach(clearTimeout);
+    v.autoTimers = [];
+  }
+
+  function clearRafs(v) {
+    v.rafs.forEach(cancelAnimationFrame);
+    v.rafs = [];
+  }
+
+  function updateChrome() {
+    const v = views[cur];
+    if (!v) { return; }
     const m = maxStep(v);
-    $('.dots').innerHTML = m ? Array.from({ length: m + 1 }, (_, k) => `<i class="${k <= v.step ? 'on' : ''}"></i>`).join('') : '';
-    back.disabled = cur === 0 && v.step === 0;
-    next.disabled = cur === views.length - 1 && v.step >= m;
-    next.textContent = v.step < m ? t.reveal : `${t.next} →`;
-    next.setAttribute('aria-description', m ? fill(t.steps, { n: v.step + 1, total: m + 1 }) : '');
-  }
-
-  /** Moves every [data-travel] along its path; with reduced motion it is placed at the end. */
-  function travel(v) {
-    frames.forEach(cancelAnimationFrame);
-    frames = [];
-    $$('[data-travel]', v.el).forEach((el, i) => {
-      const path = $(`#${CSS.escape(el.dataset.travel)}`, v.el);
-      if (!path) { return; }
-      const length = path.getTotalLength();
-      const ms = Number(el.dataset.ms ?? 1800);
-      const place = (k) => {
-        const p = path.getPointAtLength(length * k);
-        el.setAttribute('transform', `translate(${p.x} ${p.y})`);
-      };
-      if (reduced.matches) { place(1); return; }
-      let start;
-      const tick = (now) => {
-        // A traveller inside a step that is still hidden waits for it.
-        if (el.closest('.wait')) { start = undefined; place(0); }
-        else {
-          start ??= now;
-          const k = (now - start) / ms;
-          place(el.dataset.loop === undefined ? Math.min(1, k) : k % 1);
-          if (k >= 1 && el.dataset.loop === undefined) { return; }
-        }
-        frames[i] = requestAnimationFrame(tick);
-      };
-      place(0);
-      frames[i] = requestAnimationFrame(tick);
+    if (countEl) { countEl.textContent = fill(t.position, { n: cur + 1, total: views.length }); }
+    if (dotsEl) {
+      dotsEl.innerHTML = m ? Array.from({ length: m + 1 }, (_, k) => `<i class="${k <= v.step ? 'on' : ''}"></i>`).join('') : '';
+    }
+    if (back) { back.disabled = cur === 0 && v.step === 0; }
+    if (next) {
+      next.disabled = cur === views.length - 1 && v.step >= m;
+      next.textContent = v.step < m ? `${t.reveal} →` : `${t.next} →`;
+      next.setAttribute('aria-description', m ? fill(t.steps, { n: v.step + 1, total: m + 1 }) : '');
+    }
+    $$('button', trail).forEach((b, j) => {
+      b.classList.toggle('seen', views[j].seen);
+      if (j === cur) { b.setAttribute('aria-current', 'step'); }
+      else { b.removeAttribute('aria-current'); }
     });
+    views.forEach((vw, j) => vw.el.classList.toggle('active', j === cur));
   }
 
-  /** SVG text never renders under MIN_TEXT_PX: a drawing that would shrink further keeps its width and scrolls. */
+  function applySteps(v) {
+    for (const el of $$('[data-step]', v.el)) {
+      el.classList.toggle('wait', Number(el.dataset.step) > v.step);
+    }
+    if (v.idx === cur) { updateChrome(); }
+  }
+
+  /** Keeps SVG text legible by enforcing MIN_TEXT_PX minimum computed size. */
   function keepLegible(svg) {
     if (!svg) { return; }
     svg.style.minWidth = '';
@@ -71,109 +113,347 @@ export function boot(page, t) {
     const sizes = $$('text', svg).map(e => Number.parseFloat(getComputedStyle(e).fontSize)).filter(Boolean);
     const box = svg.viewBox.baseVal;
     if (!sizes.length || !box?.width) { return; }
-    // Both axes: a short window shrinks a drawing through its height.
     const scale = MIN_TEXT_PX / Math.min(...sizes);
-    svg.style.minWidth = `${Math.ceil(box.width * scale)}px`;
-    svg.style.minHeight = `${Math.ceil(box.height * scale)}px`;
+    if (scale > 1) {
+      svg.style.minWidth = `${Math.ceil(box.width * scale)}px`;
+      svg.style.minHeight = `${Math.ceil(box.height * scale)}px`;
+    }
   }
 
-  function draw(v) {
+  /** Runs intentional motion graphics for a screen: CSS anims, data-draw, data-travel, data-count. */
+  function animate(v) {
+    clearRafs(v);
+    const art = $('.art', v.el);
+    if (!art) { return; }
+
+    for (const el of $$('[data-delay]', art)) {
+      el.style.setProperty('--d', `${Number(el.dataset.delay) || 0}ms`);
+    }
+
+    art.classList.remove('play');
+    void art.offsetWidth;
+    art.classList.add('play');
+
+    // 1. Stroke draw-on: [data-draw]
+    $$('[data-draw]', art).forEach((el) => {
+      let len = 0;
+      try { len = el.getTotalLength(); }
+      catch { return; }
+      if (!len) { return; }
+      if (reduced.matches) {
+        el.style.strokeDasharray = '';
+        el.style.strokeDashoffset = '';
+        return;
+      }
+      const ms = Number(el.dataset.ms ?? 750);
+      const delay = Number(el.dataset.delay ?? 0);
+      el.style.strokeDasharray = `${len}`;
+      el.style.strokeDashoffset = `${len}`;
+      let start;
+      const tick = (now) => {
+        if (el.closest('.wait')) {
+          start = undefined;
+          el.style.strokeDashoffset = `${len}`;
+        }
+        else {
+          start ??= now + delay;
+          if (now >= start) {
+            const p = ease('out', (now - start) / ms);
+            el.style.strokeDashoffset = `${len * (1 - p)}`;
+            if (p >= 1) {
+              el.style.strokeDasharray = '';
+              el.style.strokeDashoffset = '';
+              return;
+            }
+          }
+        }
+        v.rafs.push(requestAnimationFrame(tick));
+      };
+      v.rafs.push(requestAnimationFrame(tick));
+    });
+
+    // 2. Path traveller: [data-travel="pathId"] with easing + optional tangent rotation
+    $$('[data-travel]', art).forEach((el) => {
+      const path = $(`#${CSS.escape(el.dataset.travel)}`, art);
+      if (!path) { return; }
+      let length = 0;
+      try { length = path.getTotalLength(); }
+      catch { return; }
+      const ms = Number(el.dataset.ms ?? 1400);
+      const delay = Number(el.dataset.delay ?? 0);
+      const easeKind = el.dataset.ease ?? 'in-out';
+      const orient = el.dataset.orient === 'auto';
+      const loop = el.dataset.loop !== undefined;
+
+      const place = (k) => {
+        const dist = length * k;
+        const p = path.getPointAtLength(dist);
+        if (orient && length > 1) {
+          const p2 = path.getPointAtLength(Math.min(length, dist + 1));
+          const p1 = path.getPointAtLength(Math.max(0, dist - 1));
+          const deg = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180 / Math.PI);
+          el.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${deg.toFixed(1)})`);
+        }
+        else {
+          el.setAttribute('transform', `translate(${p.x} ${p.y})`);
+        }
+      };
+
+      if (reduced.matches) { place(1); return; }
+      let start;
+      const tick = (now) => {
+        if (el.closest('.wait')) {
+          start = undefined;
+          place(0);
+        }
+        else {
+          start ??= now + delay;
+          if (now >= start) {
+            const raw = (now - start) / ms;
+            const k = loop ? ease(easeKind, raw % 1) : ease(easeKind, raw);
+            place(k);
+            if (!loop && raw >= 1) { return; }
+          }
+        }
+        v.rafs.push(requestAnimationFrame(tick));
+      };
+      place(0);
+      v.rafs.push(requestAnimationFrame(tick));
+    });
+
+    // 3. Number counter: [data-count="target"]
+    $$('[data-count]', art).forEach((el) => {
+      const target = Number(el.dataset.count);
+      if (!Number.isFinite(target)) { return; }
+      const from = Number(el.dataset.from ?? 0);
+      const ms = Number(el.dataset.ms ?? 900);
+      const delay = Number(el.dataset.delay ?? 0);
+      const prefix = el.dataset.prefix ?? '';
+      const suffix = el.dataset.suffix ?? '';
+      const sep = el.dataset.sep ?? '';
+      const format = (n) => {
+        const rounded = Math.round(n);
+        const str = sep ? String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, sep) : String(rounded);
+        return `${prefix}${str}${suffix}`;
+      };
+      if (reduced.matches) { el.textContent = format(target); return; }
+      let start;
+      const tick = (now) => {
+        if (el.closest('.wait')) {
+          start = undefined;
+          el.textContent = format(from);
+        }
+        else {
+          start ??= now + delay;
+          if (now >= start) {
+            const p = ease('out', (now - start) / ms);
+            el.textContent = format(from + (target - from) * p);
+            if (p >= 1) { return; }
+          }
+        }
+        v.rafs.push(requestAnimationFrame(tick));
+      };
+      el.textContent = format(from);
+      v.rafs.push(requestAnimationFrame(tick));
+    });
+  }
+
+  function renderCheck(v) {
+    const box = $('.check', v.el);
+    if (!box || !v.spec.check) { return; }
+    const { prompt, options } = v.spec.check;
+    const picked = v.checkPicked;
+    const optHtml = options.map((o, i) => {
+      const state = picked === i ? (o.ok ? 'ok' : 'no') : '';
+      return `<button type="button" class="btn check-opt" data-check="${i}"${state ? ` data-picked="${state}"` : ''} aria-pressed="${picked === i}">${o.label}</button>`;
+    }).join('');
+    const fb = picked >= 0 && options[picked]
+      ? `<strong>${options[picked].ok ? t.checkRight : t.checkTry}:</strong> ${options[picked].feedback}`
+      : '';
+    box.innerHTML = `<div class="check-q">${prompt}</div><div class="check-opts">${optHtml}</div><div class="check-fb" aria-live="polite">${fb}</div>`;
+  }
+
+  function hasMotion(v) {
+    const art = $('.art', v.el);
+    return maxStep(v) > 0 || Boolean($('[data-draw], [data-travel], [data-count], [data-anim]', art));
+  }
+
+  function draw(v, { play = false } = {}) {
     const ctx = { state: v.state, narrow: narrow.matches };
     const art = $('.art', v.el);
     const focused = document.activeElement;
-    const had = v.el.contains(focused) && focused.dataset.do;
-    const nth = had ? $$(`[data-do="${had}"]`, v.el).indexOf(focused) : -1;
-    art.innerHTML = v.spec.draw(ctx);
-    $('.controls', v.el).innerHTML = (v.spec.controls?.(ctx) ?? [])
+    const hadDo = v.el.contains(focused) && focused?.dataset?.do;
+    const hadVal = hadDo ? focused.dataset.value : undefined;
+    const nth = hadDo ? $$(`[data-do="${hadDo}"]`, v.el).indexOf(focused) : -1;
+
+    art.innerHTML = scopeSvg(v.spec.draw(ctx), v.idx);
+
+    const ctrlList = [...(v.spec.controls?.(ctx) ?? [])];
+    const hasReplayBtn = hasMotion(v) && !ctrlList.some(c => c.do === 'replay' || c.do === 'reset');
+    if (hasReplayBtn) { ctrlList.push({ do: 'replay', label: `↻ ${t.replay}` }); }
+
+    $('.controls', v.el).innerHTML = ctrlList
       .map(c => `<button type="button" class="btn" data-do="${c.do}"${c.value === undefined ? '' : ` data-value="${c.value}"`}${c.pressed === undefined ? '' : ` aria-pressed="${Boolean(c.pressed)}"`}>${c.label}</button>`)
       .join('');
+
     const out = typeof v.spec.out === 'function' ? v.spec.out(ctx) : v.spec.out ?? '';
     const live = $('.out', v.el);
     if (live.innerHTML !== out) { live.innerHTML = out; }
-    for (const el of $$('[data-do], [data-open]', art)) {
+
+    for (const el of $$('[data-do], [data-open], [data-jump]', art)) {
       el.setAttribute('tabindex', '0');
       el.setAttribute('role', 'button');
     }
-    reveal(v);
+
+    renderCheck(v);
+    applySteps(v);
+
     const svg = $('svg', art);
     svg?.classList.toggle('compact', svg.viewBox.baseVal?.width <= 360);
     keepLegible(svg);
-    travel(v);
-    if (had) { ($$(`[data-do="${had}"]`, v.el)[nth] ?? $('h2', v.el)).focus({ preventScroll: true }); }
-    cue();
-  }
+    if (play) { animate(v); }
 
-  /** Shows the "more below" button while the current screen has content under the fold. */
-  function cue() {
-    const el = views[cur]?.el;
-    if (!el) { return; }
-    below.hidden = el.scrollHeight - el.clientHeight - el.scrollTop < 8;
-  }
-
-  function show(i, { step, push = true } = {}) {
-    const to = Math.max(0, Math.min(views.length - 1, i));
-    const old = views[cur];
-    const focusWasInside = old?.el.contains(document.activeElement);
-    if (old && old !== views[to]) {
-      old.el.hidden = true;
-      $('.art', old.el).innerHTML = ''; // one drawing in the document at a time keeps SVG ids unique
+    if (hadDo) {
+      const target = (hadVal !== undefined ? $(`[data-do="${hadDo}"][data-value="${CSS.escape(hadVal)}"]`, v.el) : null)
+        ?? $$(`[data-do="${hadDo}"]`, v.el)[nth]
+        ?? heading(v.el);
+      target?.focus({ preventScroll: true });
     }
+  }
+
+  /** Schedules smooth auto-reveal of steps when a screen first enters view (zero-click scrolling). */
+  function startAutoReveal(v) {
+    clearAuto(v);
+    const m = maxStep(v);
+    if (m <= 0 || v.step >= m) { return; }
+    if (reduced.matches) {
+      v.step = m;
+      applySteps(v);
+      return;
+    }
+    const base = 550;
+    const gap = 750;
+    for (let s = v.step + 1; s <= m; s++) {
+      const id = setTimeout(() => {
+        if (v.step < s) {
+          v.step = s;
+          applySteps(v);
+        }
+      }, base + (s - v.step - 1) * gap);
+      v.autoTimers.push(id);
+    }
+  }
+
+  function activate(i, { push = true } = {}) {
+    const to = Math.max(0, Math.min(views.length - 1, i));
+    const changed = to !== cur;
     cur = to;
     const v = views[to];
-    v.el.hidden = false;
+    // A button left focused on another screen would take the next Space or Enter out of sight.
+    const focused = document.activeElement;
+    const owner = focused?.closest?.('.screen');
+    if (owner && owner !== v.el) { focused.blur(); }
     v.seen = true;
-    v.step = reduced.matches ? maxStep(v) : step ?? 0;
-    v.el.scrollTop = 0;
-    draw(v);
-    $$('button', trail).forEach((b, j) => {
-      b.classList.toggle('seen', views[j].seen);
-      if (j === cur) { b.setAttribute('aria-current', 'step'); }
-      else { b.removeAttribute('aria-current'); }
-    });
-    $('.count').textContent = fill(t.position, { n: cur + 1, total: views.length });
-    if (focusWasInside) { $('h2', v.el).focus({ preventScroll: true }); }
-    if (push) { history.replaceState(null, '', `#${v.spec.id}`); }
+    if (!v.autoPlayed) {
+      v.autoPlayed = true;
+      if (reduced.matches) { v.step = maxStep(v); }
+      applySteps(v);
+      animate(v);
+      startAutoReveal(v);
+    }
+    else if (changed) {
+      animate(v);
+      startAutoReveal(v); // finishes a reveal the keys interrupted
+    }
+    updateChrome();
+    if (push && location.hash !== `#${v.spec.id}`) {
+      history.replaceState(null, '', `#${v.spec.id}`);
+    }
+  }
+
+  function closeDialogs() {
+    for (const d of [panel, map, keysDialog]) {
+      if (d?.open) { d.close(); }
+    }
+  }
+
+  function goTo(i, { focus = false, step, instant = false, push = true } = {}) {
+    const to = Math.max(0, Math.min(views.length - 1, i));
+    closeDialogs();
+    const v = views[to];
+    if (step !== undefined) {
+      clearAuto(v);
+      v.step = reduced.matches ? maxStep(v) : Math.max(0, Math.min(maxStep(v), step));
+      applySteps(v);
+    }
+    scrollLock = true;
+    clearTimeout(scrollUnlockTimer);
+    scrollUnlockTimer = setTimeout(() => { scrollLock = false; }, instant || reduced.matches ? 80 : 620);
+
+    activate(to, { push });
+    // 'instant', since 'auto' would follow the stylesheet's smooth scrolling.
+    v.el.scrollIntoView({ behavior: instant || reduced.matches ? 'instant' : 'smooth', block: 'start' });
+    if (focus) { heading(v.el)?.focus({ preventScroll: true }); }
+  }
+
+  function replayScreen(v) {
+    clearAuto(v);
+    v.state = structuredClone(v.spec.state ?? {});
+    v.step = reduced.matches ? maxStep(v) : 0;
+    v.autoPlayed = true;
+    draw(v, { play: true });
+    startAutoReveal(v);
   }
 
   function forward() {
     const v = views[cur];
+    clearAuto(v);
     if (v.step < maxStep(v)) {
       v.step++;
-      reveal(v);
-      travel(v);
-      cue();
+      applySteps(v);
     }
-    else if (cur < views.length - 1) { show(cur + 1); }
+    else if (cur < views.length - 1) {
+      goTo(cur + 1, { focus: false });
+    }
   }
 
   function backward() {
     const v = views[cur];
+    clearAuto(v);
     if (v.step > 0 && !reduced.matches) {
       v.step--;
-      reveal(v);
-      cue();
+      applySteps(v);
     }
-    else if (cur > 0) { show(cur - 1, { step: maxStep(views[cur - 1]) }); }
+    else if (cur > 0) {
+      goTo(cur - 1, { step: maxStep(views[cur - 1]) });
+    }
   }
 
-  let opener = null;
-  function open(dialog) {
+  function openDialog(dialog) {
+    closeDialogs();
     opener = document.activeElement;
     dialog.showModal();
     dialog.scrollTop = 0;
-    $('.shut', dialog).focus();
+    $('.shut', dialog)?.focus();
   }
-  for (const dialog of [panel, map]) {
-    dialog.addEventListener('close', () => { if (opener?.isConnected) { opener.focus({ preventScroll: true }); } });
-    dialog.addEventListener('click', (e) => { if (e.target === dialog || e.target.closest('.shut')) { dialog.close(); } });
-    // showModal() makes the rest inert; wrapping Tab also keeps focus from leaving for the browser chrome.
+
+  for (const dialog of [panel, map, keysDialog].filter(Boolean)) {
+    dialog.addEventListener('close', () => {
+      if (opener?.isConnected) { opener.focus({ preventScroll: true }); }
+      opener = null;
+    });
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog || e.target.closest('.shut')) { dialog.close(); }
+    });
     dialog.addEventListener('keydown', (e) => {
-      if (e.key !== 'Tab') { return; }
-      const items = $$('button:not(:disabled), a[href], input, select, textarea, summary, [tabindex="0"]', dialog).filter(el => el.checkVisibility());
-      const edge = e.shiftKey ? items[0] : items.at(-1);
-      if (document.activeElement === edge || !items.includes(document.activeElement)) {
-        e.preventDefault();
-        (e.shiftKey ? items.at(-1) : items[0])?.focus();
+      if (e.key === 'Tab') {
+        const items = $$('button:not(:disabled), a[href], input, select, textarea, summary, [tabindex="0"]', dialog).filter(el => el.checkVisibility());
+        if (!items.length) { return; }
+        const edge = e.shiftKey ? items[0] : items.at(-1);
+        if (document.activeElement === edge || !items.includes(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? items.at(-1) : items[0])?.focus();
+        }
       }
     });
   }
@@ -181,91 +461,275 @@ export function boot(page, t) {
   function openPanel(v, key) {
     const html = key === undefined ? v.spec.more : v.spec.panels?.[key];
     if (!html) { return; }
-    $('.body', panel).innerHTML = html;
-    open(panel);
+    $('.sheet-body', panel).innerHTML = html;
+    openDialog(panel);
+  }
+
+  function toggleMore() {
+    if (panel.open) { panel.close(); return; }
+    const v = views[cur];
+    if (v?.spec.more) { openPanel(v); }
   }
 
   function openMap() {
-    $('.route', map).innerHTML = views.map((v, i) => `<li><button type="button" data-go="${i}" class="${v.seen ? 'seen' : ''}"${i === cur ? ' aria-current="step"' : ''}><b>${i + 1}</b><span>${v.spec.short ?? v.spec.title}</span><small>${i === cur ? t.here : v.seen ? t.seen : ''}</small></button></li>`).join('');
-    open(map);
+    if (map.open) { map.close(); return; }
+    const seenCount = views.filter(v => v.seen).length;
+    const pct = Math.round((seenCount / views.length) * 100);
+    const meta = $('.map-meta', map);
+    const fillBar = $('.map-fill', map);
+    if (meta) { meta.innerHTML = `<span>${fill(t.progress, { seen: seenCount, total: views.length })}</span><span>${pct}%</span>`; }
+    if (fillBar) { fillBar.style.width = `${pct}%`; }
+
+    $('.route', map).innerHTML = views.map((v, i) => {
+      const tags = [
+        i === cur ? t.here : v.seen ? t.seen : '',
+        v.spec.more ? t.hasMore : '',
+        (v.spec.actions || v.spec.check) ? t.interactive : '',
+      ].filter(Boolean).join(' · ');
+      return `<li><button type="button" data-go="${i}" class="${v.seen ? 'seen' : ''}"${i === cur ? ' aria-current="step"' : ''}><b>${i + 1}</b><span class="r-eye">${v.spec.eyebrow ?? ''}</span><span class="r-title">${v.spec.short ?? v.spec.title}</span><small>${tags}</small></button></li>`;
+    }).join('');
+    openDialog(map);
+    const currentBtn = $(`[data-go="${cur}"]`, map);
+    (currentBtn ?? $('[data-go="0"]', map))?.focus();
   }
 
+  function openKeys() {
+    if (!keysDialog) { return; }
+    if (keysDialog.open) { keysDialog.close(); return; }
+    openDialog(keysDialog);
+  }
+
+  // Map click + arrow-key navigation inside the map
   map.addEventListener('click', (e) => {
     const go = e.target.closest('[data-go]');
     if (!go) { return; }
     opener = null;
-    map.close();
-    show(Number(go.dataset.go));
-    $('h2', views[cur].el).focus({ preventScroll: true });
+    goTo(Number(go.dataset.go), { focus: true });
+  });
+  map.addEventListener('keydown', (e) => {
+    const cards = $$('[data-go]', map);
+    if (!cards.length) { return; }
+    const idx = cards.indexOf(document.activeElement);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      cards[(idx + 1 + cards.length) % cards.length]?.focus();
+    }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      cards[(idx - 1 + cards.length) % cards.length]?.focus();
+    }
+    else if (e.key === 'Home') { e.preventDefault(); cards[0]?.focus(); }
+    else if (e.key === 'End') { e.preventDefault(); cards.at(-1)?.focus(); }
+    else if (/^[1-9]$/.test(e.key)) {
+      const n = Number(e.key) - 1;
+      if (n < views.length) {
+        e.preventDefault();
+        opener = null;
+        goTo(n, { focus: true });
+      }
+    }
   });
 
-  trail.innerHTML = views.map((v, i) => `<button type="button" aria-label="${i + 1}. ${(v.spec.short ?? v.spec.title).replace(/"/g, '&quot;')}"></button>`).join('');
-  $$('button', trail).forEach((b, i) => b.addEventListener('click', () => show(i)));
-  back.addEventListener('click', backward);
-  next.addEventListener('click', forward);
-  $('#open-map').addEventListener('click', openMap);
-  below.addEventListener('click', () => views[cur].el.scrollBy({ top: views[cur].el.clientHeight * 0.8, behavior: reduced.matches ? 'auto' : 'smooth' }));
-  for (const v of views) { v.el.addEventListener('scroll', cue, { passive: true }); }
+  // Top progress trail
+  trail.innerHTML = views.map((v, i) => `<button type="button" title="${i + 1}. ${(v.spec.short ?? v.spec.title).replace(/"/g, '&quot;')}" aria-label="${i + 1}. ${(v.spec.short ?? v.spec.title).replace(/"/g, '&quot;')}"></button>`).join('');
+  $$('button', trail).forEach((b, i) => b.addEventListener('click', () => goTo(i, { focus: true })));
 
+  back?.addEventListener('click', backward);
+  next?.addEventListener('click', forward);
+  $('#open-map')?.addEventListener('click', openMap);
+  $('#open-keys')?.addEventListener('click', openKeys);
+
+  // Main screen interaction delegation (works on ANY screen in the flow!)
   $('main').addEventListener('click', (e) => {
-    const v = views[cur];
+    const sec = e.target.closest('.screen');
+    if (!sec) { return; }
+    const v = views[Number(sec.dataset.index)];
+    if (!v) { return; }
+
+    const jumpEl = e.target.closest('[data-jump]');
+    if (jumpEl) {
+      const targetIdx = views.findIndex(x => x.spec.id === jumpEl.dataset.jump);
+      if (targetIdx >= 0) { goTo(targetIdx, { focus: true }); }
+      return;
+    }
+
     if (e.target.closest('[data-more]')) { openPanel(v); return; }
     const opens = e.target.closest('[data-open]');
     if (opens) { openPanel(v, opens.dataset.open); return; }
+
+    const checkBtn = e.target.closest('[data-check]');
+    if (checkBtn) {
+      v.checkPicked = Number(checkBtn.dataset.check);
+      renderCheck(v);
+      return;
+    }
+
     const act = e.target.closest('[data-do]');
     if (!act) { return; }
     const name = act.dataset.do;
-    if (v.spec.actions?.[name]) { v.spec.actions[name](v.state, act.dataset.value); }
-    else if (name === 'reset') { v.state = structuredClone(v.spec.state ?? {}); }
-    draw(v);
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (panel.open || map.open || e.metaKey || e.ctrlKey || e.altKey) { return; }
-    if (e.target.matches('input, textarea, select')) { return; }
-    const svgButton = e.target instanceof SVGElement && e.target.matches('[data-do], [data-open]');
-    if (svgButton && (e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault();
-      e.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    if (name === 'jump') {
+      const targetIdx = views.findIndex(x => x.spec.id === act.dataset.value);
+      if (targetIdx >= 0) { goTo(targetIdx, { focus: true }); }
+      return;
     }
-    else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); forward(); }
-    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); backward(); }
-    else if (e.key === 'Home') { e.preventDefault(); show(0); }
-    else if (e.key === 'End') { e.preventDefault(); show(views.length - 1); }
-    else if (e.key.toLowerCase() === 'm') { openMap(); }
+    if (name === 'replay') {
+      replayScreen(v);
+      return;
+    }
+    if (v.spec.actions?.[name]) {
+      const beforeHash = location.hash;
+      v.spec.actions[name](v.state, act.dataset.value);
+      // If a legacy action changed location.hash to jump screens, let hashchange handle it.
+      if (location.hash !== beforeHash) { return; }
+    }
+    else if (name === 'reset') {
+      v.state = structuredClone(v.spec.state ?? {});
+    }
+    draw(v, { play: true });
   });
 
-  let touch = null;
-  $('main').addEventListener('touchstart', (e) => { touch = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
-  $('main').addEventListener('touchend', (e) => {
-    if (!touch) { return; }
-    const dx = e.changedTouches[0].clientX - touch[0];
-    const dy = e.changedTouches[0].clientY - touch[1];
-    touch = null;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { (dx < 0 ? forward : backward)(); }
-  }, { passive: true });
-
+  // Theme toggle
   const root = document.documentElement;
-  const remember = (v) => {
-    try { localStorage.setItem('illustrate-theme', v); }
+  function toggleTheme() {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('illustrate-theme', root.dataset.theme); }
     catch {}
-  };
+  }
   try {
     const saved = localStorage.getItem('illustrate-theme');
     if (saved) { root.dataset.theme = saved; }
   }
   catch {}
-  $('#theme').addEventListener('click', () => {
-    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-    root.dataset.theme = dark ? 'light' : 'dark';
-    remember(root.dataset.theme);
+  $('#theme')?.addEventListener('click', toggleTheme);
+
+  // Robot companion toggle (B key or header/avatar button)
+  const botBtn = $('#toggle-bot');
+  function syncBotBtn() {
+    if (!botBtn) { return; }
+    const on = root.dataset.bot !== 'off';
+    botBtn.setAttribute('aria-pressed', String(on));
+  }
+  function toggleBot() {
+    root.dataset.bot = root.dataset.bot === 'off' ? 'on' : 'off';
+    syncBotBtn();
+    try { localStorage.setItem('illustrate-bot', root.dataset.bot); }
+    catch {}
+  }
+  try {
+    const savedBot = localStorage.getItem('illustrate-bot');
+    if (savedBot === 'off' || savedBot === 'on') { root.dataset.bot = savedBot; }
+  }
+  catch {}
+  syncBotBtn();
+  botBtn?.addEventListener('click', toggleBot);
+  $('main').addEventListener('click', (e) => {
+    if (e.target.closest('[data-bot-toggle]')) { toggleBot(); }
   });
 
+  // Comprehensive keyboard navigation
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) { return; }
+    if (e.target instanceof Element && e.target.matches('input, textarea, select')) { return; }
+
+    // Allow toggling keys/map/panel closed even when open
+    if (e.key === '?') { e.preventDefault(); openKeys(); return; }
+    if (e.key.toLowerCase() === 'm' && !panel.open && !keysDialog?.open) { e.preventDefault(); openMap(); return; }
+    if (panel.open && e.key.toLowerCase() === 'd') { e.preventDefault(); panel.close(); return; }
+    if (panel.open || map.open || keysDialog?.open) { return; }
+
+    const svgButton = e.target instanceof SVGElement && e.target.matches('[data-do], [data-open], [data-jump]');
+    if (svgButton && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      e.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return;
+    }
+
+    const onButton = e.target instanceof Element && e.target.matches('button, a[href]');
+    const k = e.key.toLowerCase();
+
+    if (e.key === 'ArrowDown' || k === 'j' || e.key === 'PageDown') {
+      e.preventDefault();
+      goTo(cur + 1);
+    }
+    else if (e.key === 'ArrowUp' || k === 'k' || e.key === 'PageUp') {
+      e.preventDefault();
+      goTo(cur - 1);
+    }
+    else if (e.key === 'ArrowRight' || (e.key === ' ' && !onButton)) {
+      e.preventDefault();
+      forward();
+    }
+    else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      backward();
+    }
+    else if (e.key === 'Home') { e.preventDefault(); goTo(0); }
+    else if (e.key === 'End') { e.preventDefault(); goTo(views.length - 1); }
+    else if ((e.key === 'Enter' && !onButton) || k === 'd') {
+      if (views[cur]?.spec.more) { e.preventDefault(); toggleMore(); }
+    }
+    else if (k === 'r') {
+      e.preventDefault();
+      replayScreen(views[cur]);
+    }
+    else if (k === 'b' && botBtn) {
+      e.preventDefault();
+      toggleBot();
+    }
+    else if (k === 't') {
+      e.preventDefault();
+      toggleTheme();
+    }
+    else if (/^[1-9]$/.test(e.key)) {
+      const n = Number(e.key) - 1;
+      if (n < views.length) { e.preventDefault(); goTo(n); }
+    }
+  });
+
+  // IntersectionObserver for scroll-driven active screen tracking
+  const ratios = new Map();
+  const io = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      ratios.set(Number(entry.target.dataset.index), entry.intersectionRatio);
+    }
+    if (scrollLock) { return; }
+    let bestIdx = cur;
+    let bestRatio = -1;
+    for (const [idx, r] of ratios) {
+      if (r > bestRatio) { bestRatio = r; bestIdx = idx; }
+    }
+    if (bestRatio > 0.15 && bestIdx !== cur) {
+      activate(bestIdx);
+    }
+  }, { threshold: [0, 0.2, 0.4, 0.6, 0.8] });
+
+  // Render all screens initially so scrolling shows visuals immediately
+  for (const v of views) {
+    draw(v, { play: false });
+    io.observe(v.el);
+  }
+
   const fromHash = () => views.findIndex(v => `#${v.spec.id}` === location.hash);
-  addEventListener('hashchange', () => { const i = fromHash(); if (i >= 0 && i !== cur) { show(i, { push: false }); } });
-  const redraw = () => { const v = views[cur]; if (reduced.matches) { v.step = maxStep(v); } draw(v); };
-  narrow.addEventListener('change', redraw);
-  reduced.addEventListener('change', redraw);
-  new ResizeObserver(() => { keepLegible($('svg', views[cur].el)); cue(); }).observe($('main'));
-  show(Math.max(0, fromHash()));
+  addEventListener('hashchange', () => {
+    const i = fromHash();
+    if (i >= 0 && i !== cur) { goTo(i, { push: false }); }
+  });
+
+  const redrawAll = () => {
+    for (const v of views) {
+      if (reduced.matches) { v.step = maxStep(v); }
+      draw(v, { play: v.idx === cur });
+    }
+  };
+  narrow.addEventListener('change', redrawAll);
+  reduced.addEventListener('change', redrawAll);
+  new ResizeObserver(() => {
+    const v = views[cur];
+    if (v) { keepLegible($('svg', v.el)); }
+  }).observe($('main'));
+
+  const initial = Math.max(0, fromHash());
+  if (initial > 0) { goTo(initial, { instant: true, push: false }); }
+  else { activate(0, { push: false }); }
 }

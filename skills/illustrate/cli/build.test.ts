@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import strings from '../engine/strings.json';
 import { build, defaultOutDir, PageError } from './build.ts';
-import { checkPage, countWords, LOOKS } from './page.ts';
+import { checkPage, countWords, LOOKS, resolveLook } from './page.ts';
 import { isInside, SKILL_DIR, slugify } from './paths.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'illustrate-test-'));
@@ -51,6 +51,12 @@ describe('page checks', () => {
     ['an unknown panel', { draw: () => drawing('<g data-open="nope"/>') }, 'data-open="nope"'],
     ['a traveller without a path', { draw: () => drawing('<g data-travel="nope"/>') }, 'data-travel="nope"'],
     ['a step that never comes', { draw: () => drawing('<g data-step="2"/>') }, 'outside steps'],
+    ['a broken jump target', { draw: () => drawing('<g data-jump="missing"/>') }, 'jump target "missing"'],
+    ['a broken control jump', { controls: () => [{ do: 'jump', value: 'missing', label: 'Go' }] }, 'jump target "missing"'],
+    ['an incomplete check', { check: { prompt: 'Q', options: [{ label: 'Only one', feedback: 'x' }] } }, 'at least 2 options'],
+    ['an empty bot string', { bot: '   ' }, 'bot must be'],
+    ['an empty bot array', { bot: [] }, 'bot must be'],
+    ['a script inside bot', { bot: '<script>x()</script>' }, '<script>'],
     ['SMIL animation', { draw: () => drawing('<animateMotion dur="1s"/>') }, 'reduced motion'],
     ['an external image', { more: '<img src="https://example.com/a.png">' }, 'external resource'],
     ['a handler', { more: '<b onclick="x()">x</b>' }, 'on* handler'],
@@ -60,15 +66,48 @@ describe('page checks', () => {
     expect(errors(page(over))).toContain(message);
   });
 
-  test('Spanish closes questions only, also in panels', () => {
+  test('valid built-in actions (reset, replay, jump) and check pass', () => {
+    const p = page({
+      controls: () => [{ do: 'replay', label: 'Replay' }, { do: 'jump', value: 'b', label: 'Jump' }],
+      check: {
+        prompt: 'What happens on retry?',
+        options: [
+          { label: 'Charges twice', ok: false, feedback: 'No, the key deduplicates it.' },
+          { label: 'Charges once', ok: true, feedback: 'Yes, same key returns stored receipt.' },
+        ],
+      },
+    });
+    expect(checkPage(p).errors).toEqual([]);
+  });
+
+  test('Spanish closes questions only, also in panels, check feedback and bot', () => {
     const p = page({ panels: { k: '¿Si?' } }, { lang: 'es' });
     expect(errors(p)).toContain('opening marks');
+    const p2 = page({ check: { prompt: 'Prueba', options: [{ label: 'A', feedback: '¡Bien!' }, { label: 'B', feedback: 'No' }] } }, { lang: 'es' });
+    expect(errors(p2)).toContain('opening marks');
+    const p3 = page({ bot: ['Todo bien', '¿Seguro?'] }, { lang: 'es' });
+    expect(errors(p3)).toContain('opening marks');
     expect(errors({ ...p, lang: 'en' })).toBe('');
   });
 
-  test('preset roles must be present and in order, and later presets are refused', () => {
+  test('preset roles must be present and in order for concept, system, procedure, pitch', () => {
     expect(errors(page({}, { screens: [screen('a', 'rule'), screen('b', 'metaphor'), screen('c', 'case'), screen('d', 'limit')] }))).toContain('"rule" is missing or out of place');
-    expect(errors(page({}, { preset: 'system' }))).toContain('preset must be one of concept');
+    expect(errors(page({}, { preset: 'nope' }))).toContain('preset must be one of');
+    const pitchPage: Page = {
+      lang: 'en',
+      preset: 'pitch',
+      title: 'Pitch',
+      source: 'Invented',
+      screens: [screen('a', 'problem'), screen('b', 'idea'), screen('c', 'proof'), screen('d', 'decision')],
+    };
+    expect(checkPage(pitchPage).errors).toEqual([]);
+  });
+
+  test('legacy look aliases resolve cleanly', () => {
+    expect(resolveLook('ink')).toBe('editorial');
+    expect(resolveLook('clay')).toBe('mentor');
+    expect(resolveLook('signal')).toBe('executive');
+    expect(checkPage(page({}, { look: 'signal' })).errors).toEqual([]);
   });
 
   test('source is required', () => {
@@ -106,7 +145,7 @@ describe.each([...LOOKS])('look %s', (look) => {
 });
 
 describe('output', () => {
-  test('the example builds into one file with no requests, in both languages of the shell', async () => {
+  test('the example builds into one file with no requests, scroll-first without hidden screens', async () => {
     const { indexHtml, report } = await build(example, join(temp, 'example'));
     expect(report.errors).toEqual([]);
     expect(report.warnings).toEqual([]);
@@ -114,7 +153,13 @@ describe('output', () => {
     expect(html).toStartWith('<!doctype html>\n<html lang="es">');
     expect(html).not.toMatch(/(src|href)="https?:|url\(\s*["']?https?:|@import/);
     expect(html).toContain('id="i-person"');
+    expect(html).toContain('id="i-rocket"');
+    expect(html).toContain('id="i-guide-bot"');
+    expect(html).toContain('class="bot-wrap"');
+    expect(html).toContain('id="toggle-bot"');
     expect(html).toContain('prefers-reduced-motion');
+    expect(html).toContain('id="keys"');
+    expect(html).not.toContain('aria-labelledby="h-ascensor" hidden>');
     expect(readdirSync(join(temp, 'example'))).toEqual(['index.html']);
   });
 
@@ -130,13 +175,27 @@ describe('output', () => {
     expect(isInside(defaultOutDir(join(temp, 'x', 'page.js')), temp)).toBe(false);
   });
 
-  test('new then build lands under ILLUSTRATE_HOME and leaves the cwd alone', async () => {
+  test.each(['system', 'procedure', 'pitch'])('new --preset %s starts from a page that builds', async (preset) => {
+    const home = join(temp, `home-${preset}`);
+    const made = await run(['new', 'x', '--preset', preset], home, temp);
+    const built = await run(['build', join(made.stdout, '..')], home, temp);
+    expect(built.code).toBe(0);
+  });
+
+  test('new, presets, and build land under ILLUSTRATE_HOME and leave cwd alone', async () => {
     const home = join(temp, 'cli-home');
     const cwd = mkdtempSync(join(temp, 'cwd-'));
-    const made = await run(['new', 'Mi Página!'], home, cwd);
+    const listed = await run(['presets'], home, cwd);
+    expect(listed.code).toBe(0);
+    expect(listed.stdout).toContain('executive');
+    expect(listed.stdout).toContain('developer');
+    expect(listed.stdout).toContain('mentor');
+    expect(listed.stdout).toContain('playful');
+
+    const made = await run(['new', 'Mi Página!', '--look', 'developer'], home, cwd);
     expect(made.code).toBe(0);
     expect(made.stdout).toMatch(/cli-home\/\d{4}-\d\d-\d\d-mi-pagina\/page\.js$/);
-    const built = await run(['build', join(made.stdout, '..'), '--look', 'clay'], home, cwd);
+    const built = await run(['build', join(made.stdout, '..'), '--style', 'playful'], home, cwd);
     expect(built.stderr).toBe('');
     expect(built.stdout).toBe(join(made.stdout, '..', 'index.html'));
     expect(readdirSync(cwd)).toEqual([]);

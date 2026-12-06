@@ -1,9 +1,0 @@
-/* ink: cool paper, violet accent, one system sans for headings and text. */
-:root {
-  --bg: light-dark(#f7f8fc, #101119); --card: light-dark(#ffffff, #1a1c27); --ink: light-dark(#14161f, #f2f3f8);
-  --mute: light-dark(#474d61, #bcc1d3); --line: light-dark(#d5d9e6, #3a3f55); --acc: light-dark(#5a36c9, #b7a2ff);
-  --soft: light-dark(#eee9fd, #2e2854); --ok: light-dark(#0f7354, #5fd6a4); --warn: light-dark(#8a5300, #f2bd5c);
-  --bad: light-dark(#b42342, #ff8fa3); --on-acc: light-dark(#ffffff, #14161f);
-  --head: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}

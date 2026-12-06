@@ -1,0 +1,24 @@
+/* mentor: warm didactic paper — approachable terracotta & sage, soft rounded cards, gentle teaching cadence. */
+:root {
+  --bg: light-dark(#fbf6ee, #161310);
+  --card: light-dark(#fffdf9, #211c17);
+  --ink: light-dark(#231a13, #f5ede4);
+  --mute: light-dark(#5c4a3c, #c8b8a6);
+  --line: light-dark(#e4d6c4, #3f342a);
+  --acc: light-dark(#b44318, #ff9d73);
+  --soft: light-dark(#fde9dc, #3c2419);
+  --ok: light-dark(#1e6b43, #6ed49c);
+  --warn: light-dark(#855300, #f0bd5e);
+  --bad: light-dark(#ad1f3b, #ff8f9f);
+  --on-acc: light-dark(#ffffff, #231a13);
+  --head: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+  --text: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --radius: 22px;
+  --pill-radius: 999px;
+  --stage-shadow: 0 12px 30px light-dark(rgb(75 45 20 / .08), rgb(0 0 0 / .38));
+  --stage-border: 1px solid var(--line);
+  --stage-bg: var(--card);
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --motion-speed: 1.05;
+}
