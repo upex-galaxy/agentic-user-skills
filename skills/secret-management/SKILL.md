@@ -87,6 +87,27 @@ The full set, with the order, is in `references/ai-handoff.md`.
 Do not use `op read`, `op run --no-masking`, `printenv`, `env` or `cat .env` to check. Each of them can put a
 value in the conversation.
 
+## macOS keychain with `mediakey`
+
+On the owner's machine, a variable used in several places (more than one repo, tool or session) goes in the
+`mediakey` library: an explicit list of variables, each with its `op://<vault>/<item>/<field>` reference and
+no values, kept in 1Password and refreshed into the macOS keychain. Use it instead of copying the value into
+each project. A variable used by one project stays with `op run` and `.env.op`.
+
+```sh
+mediakey list                                   # names, variables, references; never values
+mediakey add <name> --env VAR --ref "op://<vault>/<item>/<field>" [--validate "<read-only command, pinned version>"]
+mediakey refresh <name|all>                     # one 1Password approval; stores only if validation passes
+mediakey run <name,name|all> -- <command>       # only those variables reach the child, output masked
+mediakey remove <name>
+```
+
+Rules: always `mediakey run`, never `security find-generic-password -w`. Rotate by editing the 1Password item
+and running `mediakey refresh <name>`. Vaults are not mapped automatically: each entry is added on purpose.
+There is one library per 1Password account (`--library personal|curacity`). Setup, rotation, the optional
+`-T` restriction and the Linux and Windows status are in `~/.config/yuki/MEDIAKEY.md`. Linux (`secret-tool`)
+is untested and Windows is a stub.
+
 ## Scope notes
 
 - 1Password facts in the references come from its official documentation (`https://www.1password.dev/`)
