@@ -99,7 +99,7 @@ orca terminal close --terminal <handle> --tab --json </dev/null
 ```
 
 Use `--tab` when the tab holds a single pane so Orca durably removes its resume record (omit `--tab`
-when another live pane shares the same tab). Continue to phase 4 only when the request or the answer
+when another live pane shares the same tab). On Windows drop `</dev/null` (PowerShell) or use `< NUL` (cmd). Continue to phase 4 only when the request or the answer
 says to resume. "What would you resume?" or a bare status question ends here.
 
 ## 4. Resume, one canary first
