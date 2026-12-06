@@ -25,6 +25,15 @@ RESUME_ENV = re.compile(r"((?:\bCLAUDE_[A-Z0-9_]+=[\w.-]+\s+)+)claude\b")
 STATUS_ID = re.compile(r"Session ID:\s*(" + UUID + ")")
 # Footers of pickers and dialogs. A working turn shows "esc to interrupt", which stays out.
 MENU = re.compile(r"Enter to (?:resume|confirm|select|continue)|Esc to (?:cancel|close|exit)|Do you want to proceed\?")
+# Usage / weekly limit gates: a live Claude process sits on this menu and cannot work, so it is NOT alive.
+USAGE_LIMIT = re.compile(
+    r"(?:hit|reached|exceeded)\s+(?:your\s+)?(?:weekly|5-hour|session|usage)\s+limit"
+    r"|weekly\s+limit\s+reached"
+    r"|stop and wait for limit to reset"
+    r"|switch to extra usage",
+    re.IGNORECASE,
+)
+HANDOFF_CHAIN = re.compile(r"(?:-handoff-(\d+))+$", re.IGNORECASE)
 GENERIC_TITLES = {"", "claude", "claude code", "claude · resume", "terminal", "zsh", "bash"}
 TAIL_BYTES = 1_000_000
 
@@ -75,6 +84,22 @@ def resume_line(tail):
 
 def has_menu(tail):
     return bool(MENU.search("\n".join(lines_of(tail)[-6:])))
+
+
+def has_usage_limit(tail):
+    return bool(USAGE_LIMIT.search("\n".join(lines_of(tail)[-20:])))
+
+
+def handoff_lineage(title):
+    """Return (base_lower, generation) for a `...-handoff-NN` chain, else (None, None)."""
+    cleaned = clean_title(title)
+    match = HANDOFF_CHAIN.search(cleaned)
+    if not match:
+        return None, None
+    base = cleaned[:match.start()].strip().lower()
+    if not base:
+        return None, None
+    return base, int(match.group(1))
 
 
 def status_id(tail):
@@ -310,6 +335,14 @@ def decide(row, warn, handoff):
         return "this session"
     if state == "chat":
         return "leave: Orca chat, not a tab to resume"
+    if state == "blocked (usage-limit)":
+        return "tell the owner: blocked on usage limit (not alive)"
+    if len(row.get("owners") or []) > 1 and state.startswith("alive"):
+        return "TWO OWNERS: confirm which tab to close"
+    if row.get("superseded_by"):
+        if state == "asleep (no terminal)":
+            return f"ghost entry: superseded by {row['superseded_by']} (no terminal handle)"
+        return f"offer to close: superseded by {row['superseded_by']} (confirm first)"
     if state in ("menu", "waiting"):
         return "tell the owner: waiting on a human"
     if state.startswith("alive"):
@@ -338,6 +371,44 @@ def decide(row, warn, handoff):
     return action
 
 
+def mark_superseded(rows):
+    """Flag tabs superseded by a newer healthy alive handoff or sharing a live session."""
+    healthy_alive = [r for r in rows if (r.get("state") or "").startswith("alive")]
+    lineages = {}
+    for row in rows:
+        base, gen = handoff_lineage(row.get("title") or "")
+        if base is not None:
+            lineages.setdefault(base, []).append((gen, row))
+    # A plain `<base>` tab in the same workspace is generation 0 of that lineage.
+    for row in rows:
+        base, gen = handoff_lineage(row.get("title") or "")
+        if base is None:
+            key = clean_title(row.get("title") or "").lower()
+            if key in lineages:
+                lineages[key].append((0, row))
+    for members in lineages.values():
+        alive_gens = [(gen, r) for gen, r in members if (r.get("state") or "").startswith("alive")]
+        if not alive_gens:
+            continue
+        newest_gen, newest = max(alive_gens, key=lambda item: item[0])
+        label = f"{newest['title']} ({newest['handle'] or 'no handle'})"
+        for gen, row in members:
+            if row is newest or gen >= newest_gen:
+                continue
+            row["superseded_by"] = label
+            row["close_candidate"] = True
+    alive_by_session = {r["session"]: r for r in healthy_alive if r.get("session")}
+    alive_by_orca = {r["orca_session_id"]: r for r in healthy_alive if r.get("orca_session_id")}
+    for row in rows:
+        if row.get("superseded_by") or (row.get("state") or "").startswith("alive") or row.get("state") == "chat":
+            continue
+        match = (alive_by_session.get(row.get("session"))
+                 or alive_by_orca.get(row.get("orca_session_id")))
+        if match and match is not row:
+            row["superseded_by"] = f"{match['title']} ({match['handle'] or 'no handle'})"
+            row["close_candidate"] = True
+
+
 def survey(selector, store, live, commands, args):
     terminals = orca("terminal", "list", "--worktree", selector)["terminals"]
     agents = orca("agent", "list", "--worktree", selector)["agents"]
@@ -363,6 +434,7 @@ def survey(selector, store, live, commands, args):
             for row in group:
                 if not row["state"].startswith("alive"):
                     row["verdict"] = "claimed by two tabs"
+    mark_superseded(rows)
     for row in rows:
         row["action"] = decide(row, args.warn, args.handoff)
     return rows
@@ -370,8 +442,9 @@ def survey(selector, store, live, commands, args):
 
 def blank_row(title, handle, pane, folder, pty):
     return {"title": title, "handle": handle, "pane": pane, "folder": folder, "pty": pty, "state": None,
-            "session": None, "verdict": "none", "evidence": [], "context": None, "model": None, "mode": None,
-            "env": "", "account": None, "problem": None, "owners": [], "notes": [], "self": False}
+            "session": None, "orca_session_id": None, "verdict": "none", "evidence": [], "context": None,
+            "model": None, "mode": None, "env": "", "account": None, "problem": None, "owners": [],
+            "notes": [], "self": False, "superseded_by": None, "close_candidate": False}
 
 
 def chat_row(agent):
@@ -391,6 +464,7 @@ def row_for(store, live, commands, terminal, pane, agent, tail):
     title = terminal.get("paneTitle") or terminal.get("title") or (agent or {}).get("title") or "(untitled)"
     mine = [p for p in live if (p["pane"] == pane or (handle and p["handle"] == handle)) and p["kind"] == "interactive"]
     row = blank_row(title, handle, pane, folder, bool(terminal.get("ptyId")))
+    row["orca_session_id"] = (agent or {}).get("orcaSessionId")
     row["self"] = bool(handle) and handle == os.environ.get("ORCA_TERMINAL_HANDLE")
     harness = terminal.get("agentIdentity") or (agent or {}).get("agent")
     value, fresh, env = resume_line(tail)
@@ -398,7 +472,14 @@ def row_for(store, live, commands, terminal, pane, agent, tail):
     if mine:
         proc = mine[0]
         status = proc["status"]
-        row["state"] = "menu" if has_menu(tail) else "waiting" if status == "waiting" else f"alive ({status or 'no status'})"
+        if has_usage_limit(tail):
+            row["state"] = "blocked (usage-limit)"
+        elif has_menu(tail):
+            row["state"] = "menu"
+        elif status == "waiting":
+            row["state"] = "waiting"
+        else:
+            row["state"] = f"alive ({status or 'no status'})"
         row.update(session=proc["session"], verdict="certain", evidence=["live-process"])
         if len(mine) > 1:
             row["notes"].append("several Claude processes in this tab: " + ", ".join(str(p["pid"]) for p in mine))
@@ -406,7 +487,9 @@ def row_for(store, live, commands, terminal, pane, agent, tail):
         row["state"] = "other-harness"
         return row
     else:
-        if has_menu(tail):
+        if has_usage_limit(tail):
+            row["state"] = "blocked (usage-limit)"
+        elif has_menu(tail):
             row["state"] = "menu"
         elif not row["pty"]:
             row["state"] = "asleep" if handle else "asleep (no terminal)"
@@ -483,7 +566,12 @@ def render(report):
             extra = list(row["notes"])
             if row["action"].startswith("would resume"):
                 extra.append(f"command: {row['env']}claude --resume {row['session']}   (last model {row['model']}, permission mode {row['mode']})")
+            if row.get("close_candidate") and row.get("handle"):
+                extra.append(f"close (after confirmation): orca terminal close --terminal {row['handle']} --tab --json")
             out += [f"- #{number}: {note}" for note in extra]
+        two_owners = [r for r in block["rows"] if len(r.get("owners") or []) > 1]
+        if two_owners:
+            out.append(f"- WARNING: {len(two_owners)} tab(s) report TWO OWNERS — confirm and close the duplicate before sending mail or starting work")
         for folder, info in block["checkouts"].items():
             line = f"- checkout `{folder}`: branch `{info['branch']}`, {info['dirty']} uncommitted paths, {info['sessions']} tabs share it"
             if info["default"] and info["branch"] != info["default"]:
@@ -518,6 +606,13 @@ def self_check():
     assert has_menu(["Type to search · Enter to resume · Esc to close"])
     assert has_menu(["Do you want to proceed?", "❯ 1. Yes", "  2. No"])
     assert not has_menu(["auto mode on · esc to interrupt"])
+    assert has_usage_limit(["You've hit your weekly limit · resets Dec 8", "❯ 1. Stop and wait for limit to reset"])
+    assert has_usage_limit(["Weekly limit reached", "  2. Switch to extra usage"])
+    assert not has_usage_limit(["auto mode on · esc to interrupt"])
+    assert handoff_lineage("dojoteca-manager-handoff-15") == ("dojoteca-manager", 15)
+    assert handoff_lineage("jitso-conductor-gaps-handoff-01-handoff-02-handoff-03") == ("jitso-conductor-gaps", 3)
+    assert handoff_lineage("✳ uiux-conductor-handoff-01") == ("uiux-conductor", 1)
+    assert handoff_lineage("uiux-conductor") == (None, None)
     assert clean_title("✳ my tab") == "my tab"
     assert judge({"resume-line": {uid}}) == (uid, "certain", ["resume-line"])
     assert judge({"title": {uid}})[1] == "doubt"
@@ -540,6 +635,24 @@ def self_check():
     assert decide(dict(base, state="menu"), 500, 700).startswith("tell the owner")
     assert decide(dict(base, context=None), 500, 700).startswith("do not resume")
     assert decide(dict(base, problem="account mismatch"), 500, 700) == "do not resume: account mismatch"
+    assert decide(dict(base, state="blocked (usage-limit)"), 500, 700).startswith("tell the owner: blocked on usage limit")
+    assert decide(dict(base, state="alive (idle)", owners=[1, 2]), 500, 700).startswith("TWO OWNERS")
+    assert decide(dict(base, state="alive (idle)", superseded_by="x-handoff-02 (term_2)"), 500, 700).startswith("offer to close")
+    assert decide(dict(base, state="asleep (no terminal)", superseded_by="x-handoff-02 (term_2)"), 500, 700).startswith("ghost entry")
+    # Superseded detection: older generation + base tab flagged only when newer generation is healthy alive.
+    r0 = dict(blank_row("uiux-conductor", "term_0", "p0", "/tmp", True), state="exited")
+    r1 = dict(blank_row("uiux-conductor-handoff-01", "term_1", "p1", "/tmp", True), state="alive (idle)")
+    r2 = dict(blank_row("uiux-conductor-handoff-02", "term_2", "p2", "/tmp", True), state="alive (idle)")
+    r_ghost = dict(blank_row("uiux-conductor-handoff-02", None, "p3", "/tmp", False), state="asleep (no terminal)", orca_session_id="o2")
+    r2["orca_session_id"] = "o2"
+    mark_superseded([r0, r1, r2, r_ghost])
+    assert r0["close_candidate"] and r1["close_candidate"] and r_ghost["close_candidate"]
+    assert not r2["close_candidate"]
+    # Blocked on usage-limit does NOT supersede an older healthy tab.
+    b1 = dict(blank_row("m-handoff-01", "term_1", "p1", "/tmp", True), state="alive (idle)")
+    b2 = dict(blank_row("m-handoff-02", "term_2", "p2", "/tmp", True), state="blocked (usage-limit)")
+    mark_superseded([b1, b2])
+    assert not b1["close_candidate"] and not b2["close_candidate"]
     chat = chat_row({"orcaSessionId": uid, "worktreeId": "r::/tmp/x", "state": "done"})
     assert chat["folder"] == "/tmp/x" and decide(chat, 500, 700).startswith("leave")
     import tempfile

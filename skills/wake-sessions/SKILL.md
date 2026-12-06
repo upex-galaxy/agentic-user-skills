@@ -31,6 +31,7 @@ Load the owner of each subject instead of working from memory:
 | waiting for events at zero tokens | `wake-on` |
 | cloud sessions | `claude-cloud` |
 | writing a handoff file | the project's `session-handoff`, when it has one |
+| closing the predecessor tab after a handoff | `session-handoff-close` |
 
 ## 1. Survey and map (the dry run)
 
@@ -48,6 +49,7 @@ python3 $S --all                                      # every workspace with ter
 | State | Meaning |
 |---|---|
 | `alive (busy / idle / shell)` | a live process holds the tab. `shell` is idle with a background command running |
+| `blocked (usage-limit)` | stopped on a weekly / 5-hour / usage limit menu. Treat as **not alive**: do not mail it and do not count it as an active successor |
 | `menu`, `waiting` | stopped on a picker or a dialog: a human answers it |
 | `exited` | the tab is at a shell prompt, usually under "Resume this session with" |
 | `asleep` | the tab has no live process behind it. `(no terminal)`: Orca remembers the agent but lists no tab |
@@ -78,11 +80,27 @@ The check left to you is the **shared checkout**: the footer shows branch, uncom
 many tabs share the folder. A branch off its default is reported to the owner before anyone resumes
 there.
 
-## 3. Show the dry run, then wait for the go
+## 3. Show the dry run, flag superseded tabs, then wait for the go
 
-Give the owner the table: what would be resumed, with which account and command, and what would be
-left alone and why. Continue only when the request or the answer says to resume. "What would you
-resume?" or a bare status question ends here.
+Give the owner the table: what would be resumed (with account and command), what would be left alone
+and why, and every **close candidate** the survey flagged:
+
+- **Superseded handoffs:** an older tab in a `<base>` / `...-handoff-NN` chain while a newer
+  generation is healthy and `alive`.
+- **Duplicate owners (`TWO OWNERS`):** two tabs holding the same transcript or `orcaSessionId`.
+- **Usage-limit blocked tabs (`blocked (usage-limit)`):** not alive; report so the owner or
+  coordinator can switch account, hand off from the transcript, or close it.
+
+Offer close candidates for confirmation; close a live/exited/asleep tab that has a terminal handle
+only after explicit owner approval:
+
+```bash
+orca terminal close --terminal <handle> --tab --json </dev/null
+```
+
+Use `--tab` when the tab holds a single pane so Orca durably removes its resume record (omit `--tab`
+when another live pane shares the same tab). Continue to phase 4 only when the request or the answer
+says to resume. "What would you resume?" or a bare status question ends here.
 
 ## 4. Resume, one canary first
 
@@ -103,11 +121,15 @@ Resume one tab, verify it, then do the rest one at a time.
    | Claude loading or at its prompt, your command not on the prompt line | the tab was asleep: Orca relaunched the session itself, with its own flags, and dropped your text | send no Enter; clear with `orca terminal send --terminal <handle> --text $'\x15' --json` (Ctrl+U), or Orca holds mail for "typed text that is not sent yet" |
    | your command inside Claude's input box | it landed in an agent | clear with the same Ctrl+U, then verify |
 
-4. If the send is refused, or the tab has no terminal, open a new one and report both tabs:
-   `orca terminal create --worktree path:<folder> --title <name> --command '<command>' --json`
-   (add `--keep-open` when you are an Orca worker, or the tab closes with you).
-5. Verify: `orca terminal wait --terminal <handle> --for tui-idle --timeout-ms 120000`, then the
-   survey. Done for this tab means `alive`, that session id, exactly one owner.
+4. **Never replace a sleeping tab with a new terminal.** If a tab is `asleep` or `asleep (no terminal)`
+   and `terminal send` is refused, do **not** run `orca terminal create` to substitute it: Orca keeps
+   the sleeping resume record and will wake a second copy when the workspace is next opened, creating
+   `TWO OWNERS` on the same transcript. Report the tab and follow **Ghost entries** below (or hand off
+   to a fresh session only when the owner explicitly asks for a handoff over 700k).
+5. Verify: `orca terminal wait --terminal <handle> --for tui-idle --timeout-ms 120000`, then run the
+   survey again. Done for this tab means `alive`, that session id, and **zero `TWO OWNERS` across the
+   workspace**. If any `TWO OWNERS` warning appears, stop and report both PIDs/handles to the owner
+   before resuming anything else or sending mail.
 
 Add no flags to the command, above all permission modes: those come from the owner. The survey shows
 the last permission mode so you can tell them what changed.
@@ -121,7 +143,7 @@ asks.
 
 ## 5. Ask each session for its state
 
-Only to tabs that are `alive` and not in a menu. `orca orchestration send` is the channel; an agent's
+Only to tabs that are `alive` (never `blocked (usage-limit)`, `menu`, or `waiting`). `orca orchestration send` is the channel; an agent's
 input takes no message from you. Write the request to a file in your scratch folder (the `orca` guides
 rule out heredocs):
 
@@ -173,9 +195,31 @@ One front per row:
 | Front | Tab / session | Done | Pending (verified today) | Listening | Needs | Closable |
 |---|---|---|---|---|---|---|
 
-End with what you resumed, what you left alone and why, and the branch of each shared checkout. A tab
+End with what you resumed, what you closed (with confirmation), what you left alone and why, the
+branch of each shared checkout, and an explicit check that **zero tabs report `TWO OWNERS`**. A tab
 is closed when the owner says so, after its reply is in the map. A bot that tracks work as items may
 file one item per front with the same fields.
+
+## Ghost entries (`asleep (no terminal)`)
+
+Orca remembers finished terminal agents in `orca agent list` (`kind: terminal`, `state: done`) even
+when their workspace is asleep and `orca terminal list` shows no live handle. Because they have no
+runtime handle, `orca terminal close --terminal <handle>` cannot remove them, and the Orca CLI has
+no single-record purge command by `paneKey`.
+
+Handle them according to whether the workspace has live tabs you want to keep:
+
+- **Workspace has no live tabs to keep:** with owner confirmation, run
+  `orca terminal close --worktree <selector> --all --json </dev/null`. That stops any remaining
+  terminals in that workspace and durably removes its tabs, layouts, and resume records.
+- **Workspace has live tabs to keep:** do **not** run `--all`, and do **not** open replacement
+  terminals with `orca terminal create`. Either let the owner open the workspace in Orca and close
+  the unwanted restored tabs, or — with owner confirmation — run `orca worktree activate --worktree
+  <selector> --json </dev/null` to issue handles and immediately close each unwanted tab with
+  `orca terminal close --terminal <handle> --tab --json </dev/null`, then run `survey.py` to confirm
+  zero `TWO OWNERS`.
+- **Prevention:** close superseded tabs during handoff while they still have a handle
+  (`session-handoff-close`).
 
 ## Cloud sessions
 
@@ -186,6 +230,9 @@ conversation to this machine) to the owner. The survey does not classify cloud s
 ## Hard rules
 
 - Another session's permission menu is answered by a human: report it.
+- A tab on a usage-limit menu (`blocked (usage-limit)`) is not alive: never mail it or treat it as a live successor.
+- Never replace a sleeping tab (`asleep` or `asleep (no terminal)`) with `orca terminal create`.
+- Verify zero `TWO OWNERS` before messaging resumed tabs and before closing the wake-up report.
 - Production actions, and messages in the owner's name, need the owner's explicit permission.
 - The context lines of phase 2 apply to your own session too.
 - A shared checkout stays on its branch while other sessions use it.
