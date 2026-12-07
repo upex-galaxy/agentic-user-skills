@@ -17,6 +17,8 @@ the next workspace open.
 For the drop-in snippet that project-level `session-handoff` skills can embed, see
 [`references/canonical-patch.md`](references/canonical-patch.md).
 
+Where this fits in the session lifecycle (warm, cold, dropped, full, waiting): [`session-rescue/references/lifecycle.md`](../session-rescue/references/lifecycle.md). A cold predecessor that cannot run a handoff itself is rescued with `session-rescue`, then closed by the steps below.
+
 ## Hard invariant
 
 - **The predecessor never closes itself before the successor is verified alive.** A session that

@@ -17,6 +17,8 @@ happened between that wake-up and the next arm would be lost. Here the watcher n
 the log remembers what `wake` has already delivered, so an event written while the session was busy is
 handed over on the next `wake`.
 
+A session that waits for an event is warm only while the wait is short: for a long wait, pair it with `cache-heartbeat`, or let `session-rescue` bring it back if the cache went cold ([`session-rescue/references/lifecycle.md`](../session-rescue/references/lifecycle.md)).
+
 ## Vocabulary
 
 | Term | Meaning |

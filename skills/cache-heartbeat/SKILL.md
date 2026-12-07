@@ -17,6 +17,8 @@ cache-heartbeat sends the idle session a tiny turn ("Cache heartbeat: reply only
 the cache, which restarts its one-hour clock, and costs about a twentieth of one rewrite. After a few pings in a row it stops,
 and Claude Code's own idle compaction takes over for long sessions.
 
+The heartbeat only protects a cache that is still warm. A session whose cache already expired (status line `Cache: ❄️ COLD`) gets `session-rescue`, not a ping; the table of which skill when is in [`session-rescue/references/lifecycle.md`](../session-rescue/references/lifecycle.md).
+
 ## How it works
 
 Three hooks, all calling `scripts/cache-heartbeat.sh`:

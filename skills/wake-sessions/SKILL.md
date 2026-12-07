@@ -15,6 +15,8 @@ holds, which ones are safe to resume, what each still has pending **today**, and
 By default this skill **resumes and reports**. Any further autonomy (follow-up work, merges, closing
 tabs) is granted by the owner in each use, and ends with that use.
 
+Phase 2b gates every resume and message on the prompt cache; the lifecycle table (which skill when) is in [`../session-rescue/references/lifecycle.md`](../session-rescue/references/lifecycle.md).
+
 Read [`references/gotchas.md`](references/gotchas.md) before phase 4. It holds the failures that
 already happened.
 
@@ -32,6 +34,7 @@ Load the owner of each subject instead of working from memory:
 | cloud sessions | `claude-cloud` |
 | writing a handoff file | the project's `session-handoff`, when it has one |
 | closing the predecessor tab after a handoff | `session-handoff-close` |
+| a session idle over 1 hour (cold cache) | `session-rescue`; the whole lifecycle table is in its [`references/lifecycle.md`](../session-rescue/references/lifecycle.md) |
 
 ## 1. Survey and map (the dry run)
 
@@ -80,6 +83,21 @@ The check left to you is the **shared checkout**: the footer shows branch, uncom
 many tabs share the folder. A branch off its default is reported to the owner before anyone resumes
 there.
 
+## 2b. Cache gate: before any resume or message
+
+The prompt cache lives one hour. A cold session re-pays its whole context on the first write, and both a
+resume and a status message are writes. The survey's `Cache` column decides: `warm`, `cold`, or `?`.
+
+- **`warm`** follows phases 3 to 6 as written.
+- **`cold`** (idle over 1 hour, or the tab's status line shows `Cache: ❄️ COLD`; `--cold-after <seconds>`
+  moves the line): resume nothing, message nothing. List these tabs apart, with context size, and route them
+  to `session-rescue`. Rescue pays off above about 100k tokens of context and with pending work, and only with
+  the owner's OK each time; below that the owner may prefer a cheap restart.
+- **`?`** (no transcript, or a chat): a chat has no status line, so take the time since its last activity
+  from `orca agent list`; with no time at all, treat it as cold.
+
+A tab on a menu or a usage limit is reported as before: reading it costs nothing.
+
 ## 3. Show the dry run, flag superseded tabs, then wait for the go
 
 Give the owner the table: what would be resumed (with account and command), what would be left alone
@@ -103,6 +121,8 @@ when another live pane shares the same tab). On Windows drop `</dev/null` (Power
 says to resume. "What would you resume?" or a bare status question ends here.
 
 ## 4. Resume, one canary first
+
+Only `warm` tabs (phase 2b). A resumed session that is waiting on an event arms `wake-on`; one that will idle for hours arms `cache-heartbeat`.
 
 Resume one tab, verify it, then do the rest one at a time.
 
@@ -143,7 +163,7 @@ asks.
 
 ## 5. Ask each session for its state
 
-Only to tabs that are `alive` (never `blocked (usage-limit)`, `menu`, or `waiting`). `orca orchestration send` is the channel; an agent's
+Only to tabs that are `alive` and `warm` (never `blocked (usage-limit)`, `menu`, or `waiting`). `orca orchestration send` is the channel; an agent's
 input takes no message from you. Write the request to a file in your scratch folder (the `orca` guides
 rule out heredocs):
 

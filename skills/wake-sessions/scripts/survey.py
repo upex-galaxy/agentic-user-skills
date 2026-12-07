@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 RESUME_HEAD = "Resume this session with"
@@ -36,6 +37,9 @@ USAGE_LIMIT = re.compile(
 HANDOFF_CHAIN = re.compile(r"(?:-handoff-(\d+))+$", re.IGNORECASE)
 GENERIC_TITLES = {"", "claude", "claude code", "claude · resume", "terminal", "zsh", "bash"}
 TAIL_BYTES = 1_000_000
+# The status line of a live Claude tab prints "Cache: ... COLD" once the one-hour prompt cache expired.
+CACHE_COLD = re.compile(r"Cache:\s*\S*\s*COLD")
+COLD_AFTER = 3600  # seconds idle before a prompt cache is cold
 
 
 def run(cmd, env=None, timeout=60):
@@ -329,7 +333,27 @@ def checkout(folder):
 
 # --- survey ----------------------------------------------------------------
 
+def cache_state(row, now, cold_after, tail=()):
+    """warm / cold / ? for a row. The status line wins; else time since the transcript last moved."""
+    if CACHE_COLD.search("\n".join(lines_of(tail)[-12:])):
+        return "cold"
+    idle = row.get("idle")
+    if idle is None:
+        return "?"
+    if row["state"] == "alive (busy)" or idle < cold_after:
+        return "warm"
+    return "cold"
+
+
 def decide(row, warn, handoff):
+    """The action for a row, behind the cold-cache gate: a cold session is never resumed or messaged."""
+    action = decide_state(row, warn, handoff)
+    if row.get("cache") == "cold" and action.startswith(("would resume", "hand off", "leave: already running")):
+        return f"cold cache: do not resume or message; route to session-rescue ({action})"
+    return action
+
+
+def decide_state(row, warn, handoff):
     state = row["state"]
     if row.get("self"):
         return "this session"
@@ -410,6 +434,8 @@ def mark_superseded(rows):
 
 
 def survey(selector, store, live, commands, args):
+    global COLD_AFTER
+    COLD_AFTER = args.cold_after
     terminals = orca("terminal", "list", "--worktree", selector)["terminals"]
     agents = orca("agent", "list", "--worktree", selector)["agents"]
     by_pane = {a.get("paneKey"): a for a in agents if a.get("kind") == "terminal"}
@@ -444,7 +470,7 @@ def blank_row(title, handle, pane, folder, pty):
     return {"title": title, "handle": handle, "pane": pane, "folder": folder, "pty": pty, "state": None,
             "session": None, "orca_session_id": None, "verdict": "none", "evidence": [], "context": None,
             "model": None, "mode": None, "env": "", "account": None, "problem": None, "owners": [],
-            "notes": [], "self": False, "superseded_by": None, "close_candidate": False}
+            "notes": [], "idle": None, "cache": "?", "self": False, "superseded_by": None, "close_candidate": False}
 
 
 def chat_row(agent):
@@ -510,7 +536,8 @@ def row_for(store, live, commands, terminal, pane, agent, tail):
     if paths:
         newest = max(paths, key=os.path.getmtime)
         info = store.info(newest)
-        row.update(context=info["context"], model=info["model"], mode=info["mode"])
+        row.update(context=info["context"], model=info["model"], mode=info["mode"],
+                   idle=max(0, int(time.time() - os.path.getmtime(newest))))
         config = os.path.dirname(os.path.dirname(os.path.dirname(newest)))
         row["account"] = os.path.basename(config)
         if not mine:
@@ -530,6 +557,7 @@ def row_for(store, live, commands, terminal, pane, agent, tail):
         row["notes"].append("no transcript yet: a picker or a brand-new session, so no conversation is loaded")
     elif row["session"]:
         row["problem"] = "no transcript on this machine"
+    row["cache"] = cache_state(row, time.time(), COLD_AFTER, tail)
     if mine:
         row["owners"] = [p["pid"] for p in live if p["session"] == row["session"]]
         if len(row["owners"]) > 1:
@@ -552,15 +580,15 @@ def render(report):
         if not block["rows"]:
             out += ["No terminals or agents.", ""]
             continue
-        out += ["| # | Tab | Terminal | State | Session (evidence) | Context | Account | Action |",
-                "|---|---|---|---|---|---|---|---|"]
+        out += ["| # | Tab | Terminal | State | Session (evidence) | Context | Cache | Account | Action |",
+                "|---|---|---|---|---|---|---|---|---|"]
         for number, row in enumerate(block["rows"], 1):
             session = f"{row['session'][:8]} {row['verdict']}" if row["session"] else row["verdict"]
             if row["evidence"]:
                 session += f" ({', '.join(row['evidence'])})"
             out.append("| " + " | ".join(cell(v) for v in (
                 number, row["title"][:60], row["handle"] or "none", row["state"], session,
-                tokens(row["context"]), row["account"] or "?", row["action"])) + " |")
+                tokens(row["context"]), row["cache"], row["account"] or "?", row["action"])) + " |")
         out.append("")
         for number, row in enumerate(block["rows"], 1):
             extra = list(row["notes"])
@@ -666,6 +694,15 @@ def self_check():
                 handle.write(json.dumps(row) + "\n")
         info = read_transcript(path)
         assert info["context"] == 4321 and info["titles"] == {"my tab"}
+    now = 10_000
+    assert cache_state({"state": "exited", "idle": 4000}, now, 3600) == "cold"
+    assert cache_state({"state": "exited", "idle": 100}, now, 3600) == "warm"
+    assert cache_state({"state": "alive (busy)", "idle": 9999}, now, 3600) == "warm"
+    assert cache_state({"state": "exited", "idle": None}, now, 3600) == "?"
+    assert cache_state({"state": "alive (idle)", "idle": 5}, now, 3600, ["Cache: \u2744\ufe0f COLD"]) == "cold"
+    assert decide(dict(base, cache="cold"), 500, 700).startswith("cold cache: do not resume")
+    assert decide(dict(base, cache="warm"), 500, 700) == "would resume"
+    assert decide(dict(base, cache="cold", state="menu"), 500, 700).startswith("tell the owner")
     print("self-check ok")
 
 
@@ -678,6 +715,7 @@ def main():
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true")
     output.add_argument("--watch", action="store_true", help="one stable line per tab, for a wake-on command watch")
+    parser.add_argument("--cold-after", type=int, default=COLD_AFTER, help="idle seconds after which the prompt cache counts as cold (default 3600)")
     parser.add_argument("--self-check", action="store_true")
     args = parser.parse_args()
     if args.self_check:
