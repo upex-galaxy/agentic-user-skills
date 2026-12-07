@@ -408,6 +408,13 @@ describe('fill-env-secrets.sh', () => {
       expect(clipCalls()).toBe('');
     }
   });
+  test('no open session: exits 9 and names the missing precondition, nothing copied', () => {
+    reset();
+    const r = sh('fill-env-secrets.sh', base, env({ PW_FOCUS: '' }));
+    expect(r.code).toBe(9);
+    expect(r.err).toContain('no answer from the playwright-cli session');
+    expect(clipCalls()).toBe('');
+  });
   test('failed paste, clean recovery: empties the element, exits 2, clipboard cleared', () => {
     reset();
     const r = sh('fill-env-secrets.sh', base, env({ PW_READBACK: '', PW_LOCATE: 'DIV|1' }));

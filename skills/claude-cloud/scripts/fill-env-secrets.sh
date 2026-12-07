@@ -1,9 +1,12 @@
 #!/bin/bash
 # fill-env-secrets.sh --env-file FILE --names A,B,C [--session NAME] [--dry-run]
 #
-# NOT THE DEFAULT PATH. The agent puts non-secret variables in the environment's "Environment variables"
-# field by itself. This script is for secrets only, and only after the person was told the field is visible
-# to everyone who can use the environment and said yes in this session.
+# NOT THE DEFAULT PATH. The default for loading a .env into a cloud environment is the clipboard route in
+# references/environment-variables.md: the agent copies the lines, the person pastes. This script is for
+# real secrets only, and only after the person was told the field is visible to everyone who can use the
+# environment and said yes in this session.
+# Preconditions it checks and names when one is missing: CLAUDE_CLOUD_PLAYWRIGHT_PROFILE (exit 6), a clipboard
+# tool (exit 8), an open playwright-cli session (exit 9), the focused "Environment variables" field (exit 9).
 #
 # What it does: reads FILE (a local `.env`) inside this process, keeps only the listed NAMES that are set and
 # non-empty, removes from the field the lines that already set those names, puts the new `NAME=value` lines on
@@ -133,6 +136,10 @@ pw() { playwright-cli -s="$session" "$@"; }
 
 # Focus guard. Describes the focused element with no value, then decides in bash. Runs BEFORE the clipboard.
 desc=$(pw --raw eval "(()=>{/*focus-check*/const e=document.activeElement;if(!e)return 'none';window.__ccEnvField=e;let l=e.getAttribute('aria-label')||'';if(!l){l=(e.getAttribute('aria-labelledby')||'').split(' ').map(i=>(document.getElementById(i)||{}).textContent||'').join(' ')}if(!l.trim()&&e.labels&&e.labels[0]){l=e.labels[0].textContent||''}return [e.tagName,e.getAttribute('role')||'',e.closest('[role=dialog]')?'dialog':'nodialog',l.trim().replace(/\\s+/g,' ').replace(/[|\"]/g,'')].join('|')})()" 2>/dev/null | tr -d '"')
+if [ -z "$desc" ]; then
+  echo "precondition missing: no answer from the playwright-cli session '$session'. Open it first, headed, on the profile $CLAUDE_CLOUD_PROFILE_DIR (references/configure-environment.md, section 1), go to the environment's settings and click inside the Environment variables field, then run this again. Nothing was copied or pasted." >&2
+  exit 9
+fi
 IFS='|' read -r f_tag f_role f_dlg f_label <<EOF_DESC
 $desc
 EOF_DESC
@@ -142,7 +149,7 @@ label_ok=0
 case "$f_label_lc" in *"variables de entorno"*|*"environment variables"*) label_ok=1 ;; esac
 [ -n "$want_lc" ] && case "$f_label_lc" in *"$want_lc"*) label_ok=1 ;; esac
 if [ "$f_tag" != TEXTAREA ] || [ "$f_dlg" != dialog ] || [ "$label_ok" != 1 ]; then
-  echo "focus guard: the focused element is not the Environment variables textarea in a dialog (tag=${f_tag:-?} role=${f_role:-none} ${f_dlg:-?} label='${f_label:-}'). Nothing was copied or pasted. Click inside the field and run again; set CLAUDE_CLOUD_ENV_FIELD_LABEL if the label differs." >&2
+  echo "precondition missing (focus guard): the focus is not in the field. The focused element is not the Environment variables textarea in a dialog (tag=${f_tag:-?} role=${f_role:-none} ${f_dlg:-?} label='${f_label:-}'). Nothing was copied or pasted. Click inside the field and run again; set CLAUDE_CLOUD_ENV_FIELD_LABEL if the label differs." >&2
   exit 9
 fi
 

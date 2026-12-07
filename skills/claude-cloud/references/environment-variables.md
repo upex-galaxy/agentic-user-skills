@@ -1,4 +1,4 @@
-# Which variables the agent sets, the secrets routes and the secrets variant
+# Which variables the agent sets, the secrets routes, loading a `.env` and the secrets variant
 
 claude.ai warns that anyone who can use the environment can read its "Environment variables" field. That
 sets the rule.
@@ -8,7 +8,7 @@ sets the rule.
 | Kind | Examples | Who puts it in the field |
 |---|---|---|
 | Not secret | Public base URLs, feature flags, `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS`, `CLAUDE_CODE_SUBAGENT_MODEL`, public client ids, `NEXT_PUBLIC_*`-style values | The agent, by itself |
-| Secret | API keys, tokens, service-role keys, passwords, client secrets, webhook URLs that carry a token | The secrets variant (below) after the person's yes, or the person by hand |
+| Secret | API keys, tokens, service-role keys, passwords, client secrets, webhook URLs that carry a token | The person pastes (clipboard route below), or the script (secrets variant) after the person's yes |
 | `OP_SERVICE_ACCOUNT_TOKEN` | The token of a **read-only** 1Password service account, scoped to a development vault or Environment, never production | A secret: the same rule as the row above |
 
 When unsure, treat it as secret. The agent never reads a real `.env` to decide: it works from names
@@ -37,7 +37,7 @@ environment and an API reachable from the internet (doc).
 
 These touch accounts, so the person does them. The agent gives the steps, and does only what this skill
 already permits: network access and domains, the setup script and non-secret variables
-(`configure-environment.md`), and the secrets variant after a yes.
+(`configure-environment.md`), and the clipboard route or the secrets variant after a yes.
 
 1. **Create the service account, with an expiry.** Make a development vault first if none exists (a service
    account cannot reach the Personal, Private, Employee or default Shared vault). Access cannot be changed
@@ -51,7 +51,7 @@ already permits: network access and domains, the setup script and non-secret var
 2. **Save the token in 1Password.** It is shown once. Do not paste it in a chat.
 3. **Add the token to the environment.** At claude.ai/code, open the environment's settings >
    **Environment variables**, add the line `OP_SERVICE_ACCOUNT_TOKEN=<token>`, then **Save changes**. Or keep
-   it in a local file and say yes to the secrets variant below.
+   it in a local file and use the clipboard route below.
 4. **Add the network secrets.** Same dialog > **Network secrets** > **Add secret**: type **Bearer** for a key
    in a header, **Allowed websites** (the API's hosts), the header name and prefix (`Authorization` and
    `Bearer`, or for example `X-Api-Key` with no prefix), the key as the value, **Add**. The value cannot be
@@ -69,9 +69,47 @@ already permits: network access and domains, the setup script and non-secret var
 
 Before company secrets go into an environment or a vault, the person confirms the company allows it.
 
+## Loading a `.env` into the environment
+
+**Default: the agent copies, the person pastes.** The agent puts the `NAME=value` lines on the clipboard and
+the person decides where to paste them and pastes them. The agent prints names and a count, never a value.
+
+```bash
+# macOS. Linux: wl-copy or `xclip -selection clipboard`. Windows: `clip`. Only pbcopy is tested.
+f=<path to the project .env>
+grep -E '^(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=' "$f" | sed -E 's/^export[[:space:]]+//' | pbcopy
+grep -Ec '^(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=' "$f"                              # count
+grep -E '^(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=' "$f" | sed -E 's/^(export[[:space:]]+)?([^=]+)=.*/\2/'  # names
+```
+
+Narrow it to the names the person agreed on (`grep -E '^(A_KEY|B_TOKEN)='`) when the `.env` holds more than
+the environment needs. Tell the person: how many lines and which names are on the clipboard, that the
+"Environment variables" field is visible to everyone who can use the environment, that a clipboard manager may
+keep a copy, and that you did not see the values. Then offer one of three ways to paste, and let the person
+choose:
+
+1. **Playwright, person pastes.** Open the profile headed, in a named session (`configure-environment.md`,
+   section 1), at the environment's settings. Click inside the "Environment variables" field by selector
+   (`textarea[name=environment-variables]`) and take no snapshot of it. Stop and wait. The person presses
+   Cmd+V (Ctrl+V on Linux and Windows) in the window, saves the dialog and tells you. Then verify through the
+   API, names only, no values, and close the session. If the field already holds lines, the paste goes at
+   the cursor: the person clears or edits the old lines first.
+2. **Manual.** The person opens claude.ai/code in their own normal session, opens the environment's
+   settings, clicks the field and pastes.
+3. **The script**, for real secrets only (below).
+
+Clear the clipboard when the paste is done (`printf '' | pbcopy`).
+
+**An agent cannot paste credentials into claude.ai for the person.** Claude Code's auto mode permission
+classifier blocks an agent that pastes credentials into claude.ai, even when the person authorizes it in chat
+(seen 2026-12-07). Do not look for a way around the block. The person's own Cmd+V in the window is not the
+agent pasting: that is why routes 1 and 2 exist.
+
 ## The secrets variant
 
-Not the default path and never silent. Three conditions, in order.
+Only for real secrets, and only when the person wants the script to paste instead of doing it themselves.
+It runs under that same classifier, so expect the block above and fall back to route 1 or 2. Three conditions,
+in order.
 
 1. **Warn.** Tell the person, in plain words: the field is visible to everyone who can use this environment;
    which names would go there; that the values go through the clipboard for a moment and are cleared; that
@@ -80,7 +118,9 @@ Not the default path and never silent. Three conditions, in order.
    No answer is no.
 3. **Run the script, never print its input.** `scripts/fill-env-secrets.sh` reads the `.env` inside its own
    process, removes from the focused field the lines that set the listed names, puts only those names on the
-   clipboard through stdin, pastes, clears the clipboard and reads back **names only**.
+   clipboard through stdin, pastes, clears the clipboard and reads back **names only**. Its preconditions are
+   an open playwright-cli session on `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` and the focus in the field; when one
+   is missing it says which, and pastes nothing.
 
 Steps, with the session from `configure-environment.md` already open:
 
@@ -127,7 +167,7 @@ Exit codes of `fill-env-secrets.sh`:
 | 6 | No `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` | Ask the person to set it |
 | 7 | The person did not confirm, or no terminal | Give the person the command to run |
 | 8 | No clipboard tool | Set `CLAUDE_CLOUD_CLIP_CMD`, or paste by hand |
-| 9 | Focus is not the "Environment variables" textarea in a dialog | Nothing was pasted. Click the field, run again |
+| 9 | No open playwright-cli session, or focus is not the "Environment variables" textarea in a dialog (the message says which) | Nothing was pasted. Open the session or click the field, run again |
 | 10 | Paste failed and the page could not be shown clean | Stop. The person checks the page and clears any field holding the names. No snapshot, no screenshot |
 | 11 | The old lines could not be removed or checked (focus moved, read-only, the app reverted the value, a quoted value over several lines) | Nothing was pasted. Close the dialog **without saving**, open it again and retry; a multi-line value is edited by hand |
 

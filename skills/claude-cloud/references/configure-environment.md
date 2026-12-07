@@ -32,11 +32,11 @@ Open the profile only for setup, to fix a failure or to attach MCP connectors (S
    ```
 
    One browser per profile: `wake.sh` takes `<profile>.lock`, so do not run it while this session is open.
-5. A settings dialog that holds or will receive secrets stays open only while you work in it, never while you
-   wait on another agent or the person. Before `scripts/fill-env-secrets.sh`, the focus must be in the
-   "Environment variables" textarea: the script refuses (exit 9) to paste anywhere else, and it replaces the lines
-   of the names it pastes. Its exit codes are in
-   `environment-variables.md`.
+5. Loading a `.env` is the person's paste, not yours: copy the lines to the clipboard, leave the focus in the
+   "Environment variables" textarea, wait for the person's Cmd+V and verify by API (names only). The routes,
+   including the `scripts/fill-env-secrets.sh` variant for real secrets, are in `environment-variables.md`
+   ("Loading a `.env` into the environment"). A dialog that holds or will receive secrets stays open only while
+   the person works in it, never while you wait on another agent.
 6. Work, then `playwright-cli -s="$S" close`. Snapshots land in `~/.claude-cloud/.playwright-cli/` and show
    signed-in pages. Never commit them. Delete them when you finish.
 
@@ -147,7 +147,7 @@ Creating or editing an environment spends no credits. Running a session does.
 ## 4. Save and read back
 
 Closing a dialog with unsaved changes (Escape, for example) asks to confirm «Descartar» / "Discard" (seen on
-the creation dialog). Confirm it when you mean to drop the changes, as after a failed `fill-env-secrets.sh`; the
+the creation dialog). Confirm it when you mean to drop the changes, as after a failed `fill-env-secrets.sh` or a wrong paste; the
 dialog stays open until you do.
 
 claude.ai asks for a recent login before it saves network access or the setup script. A 403 `Sign in again

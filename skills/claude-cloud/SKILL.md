@@ -242,12 +242,17 @@ environment (irreversible). The same folder holds the rest:
 
 | Need | File |
 |---|---|
-| Which variables you may set, the secrets routes, the person's setup steps and the secrets variant (warn first, person's yes) | `references/environment-variables.md` |
+| Which variables you may set, the secrets routes, loading a `.env` by clipboard, the person's setup steps and the secrets variant (warn first, person's yes) | `references/environment-variables.md` |
 | The first-run test (one short session) and what to do when it fails | `references/verify-and-diagnose.md` |
 
-You set the non-secret variables yourself. A secret goes in only through `scripts/fill-env-secrets.sh`, after
-the person is warned that the field is visible to everyone who can use the environment and says yes in this
-session, or the person types it. A pilot ran the templates on a real VM
+You set the non-secret variables yourself. To load a `.env`, copy its `NAME=value` lines to the clipboard
+(`pbcopy` on macOS; `wl-copy`/`xclip` on Linux and `clip` on Windows, untested) and say only the names and the
+count: the person pastes with their own Cmd+V, in a Playwright window you leave focused on the field or in their
+own claude.ai/code session, then tells you, and you verify by API, names only. The auto mode permission
+classifier blocks an agent that pastes credentials into claude.ai even with the person's yes, so do not try to
+get around it. `scripts/fill-env-secrets.sh` stays for real secrets, after the person is warned that the field
+is visible to everyone who can use the environment and says yes in this session
+(`references/environment-variables.md`). A pilot ran the templates on a real VM
 (`references/verify-and-diagnose.md`, "What a pilot measured"). Run the first-run test on every new
 environment.
 
@@ -467,7 +472,7 @@ ref of the repo you are in, checks the Playwright profile and resolves the state
 | `scripts/worktree.sh up\|down\|status` | Creates, refreshes and removes the launch worktree (section 4) | `CLAUDE_CLOUD_REPO_ROOT`, `CLAUDE_CLOUD_WORKTREE`, `CLAUDE_CLOUD_RETURN_REF` |
 | `scripts/render-setup.sh [--op]` | Fills the setup template (dependencies; with `--op` or `--op-version X.Y.Z`, a pinned 1Password CLI); writes `~/.claude-cloud/setup/<label>.sh` and prints the path. The old `--names` and `--names-file` are ignored with a notice | `--name`, `CLAUDE_CLOUD_HOME` |
 | `scripts/session-start-template.sh` | Not run locally: copy it into the repo as a `SessionStart` hook. In a cloud session it reports the setup result, variable names, the `op` sign-in, runs credentialed installs under `op run` and starts services. Prints no values | `CLAUDE_CLOUD_OP_ENV_FILE` (`.env.op`), `CLAUDE_CLOUD_OP_ENVIRONMENT_ID`, `CLAUDE_CLOUD_EXPECT_NAMES`, `CLAUDE_CLOUD_AUTH_INSTALL`, `CLAUDE_CLOUD_SERVICES` |
-| `scripts/fill-env-secrets.sh --env-file F --names A,B` | The secrets variant, never the default: asks the person for `yes` on the terminal, replaces by name in the focused "Environment variables" field (old lines of the listed names removed, others kept; exit 11 if it cannot), pastes only those names through the clipboard (cleared after), reads back names only; refuses (exit 9) unless the focus is the dialog's "Environment variables" textarea. `--dry-run` prints names and counts | `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` (required), `CLAUDE_CLOUD_ACK_DEVICE`, `CLAUDE_CLOUD_CLIP_CMD`, `CLAUDE_CLOUD_ENV_FIELD_LABEL` |
+| `scripts/fill-env-secrets.sh --env-file F --names A,B` | Real secrets only, never the default (the default is the clipboard route, the person pastes): needs an open session and the focused field, and names the missing one; asks the person for `yes` on the terminal, replaces by name in the focused "Environment variables" field (old lines of the listed names removed, others kept; exit 11 if it cannot), pastes only those names through the clipboard (cleared after), reads back names only; refuses (exit 9) unless the focus is the dialog's "Environment variables" textarea. `--dry-run` prints names and counts | `CLAUDE_CLOUD_PLAYWRIGHT_PROFILE` (required), `CLAUDE_CLOUD_ACK_DEVICE`, `CLAUDE_CLOUD_CLIP_CMD`, `CLAUDE_CLOUD_ENV_FIELD_LABEL` |
 | `scripts/assemble.sh <unit> <destination>` | Reassembles the chunks from the remote branch and checks the sha256. **Only with the machine owner's explicit approval** for that unit | `CLAUDE_CLOUD_BRANCH_PREFIX`, `CLAUDE_CLOUD_REPO` |
 
 Minimal example (a generic fleet, from the repo's checkout):
