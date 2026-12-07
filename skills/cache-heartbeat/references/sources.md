@@ -1,4 +1,4 @@
-# Sources behind latido (checked 2026-12-04)
+# Sources behind cache-heartbeat (checked 2026-12-04)
 
 ## Claude Code cache lifetime
 
@@ -24,6 +24,6 @@
 - claude-code-cache-keepalive pings every 4 minutes for the five-minute TTL and warns that on Pro/Max "quota is gated by request count", so it makes things worse there. https://github.com/yujiachen-y/claude-code-cache-keepalive
 - Measurements contradict the request-count claim: cache reads weigh about 0.1x of input against the 5-hour window in three datasets (https://github.com/anthropics/claude-code/issues/45756), about zero in another (https://github.com/cwy433-png/claude-quota-meter); one Max user found 20 pings cost the same as one re-cache (https://github.com/anthropics/claude-code/issues/87646). Anthropic does not publish the formula (https://aicost.tools/blog/claude-code-cache-misses-usage-limits/).
 
-## The numbers latido is built on
+## The numbers cache-heartbeat is built on
 
 One hourly ping reads the context at 0.1x and writes a few hundred new tokens; one rewrite writes the whole context at 2x. Measured in the test session (54k context): a ping read 54k and wrote about 275 tokens with 4 output tokens.

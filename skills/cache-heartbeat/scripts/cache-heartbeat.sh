@@ -1,35 +1,53 @@
 #!/bin/bash
-# latido: keep the prompt cache of an idle Claude Code session warm with a cheap ping.
+# cache-heartbeat: keep the prompt cache of an idle Claude Code session warm with a cheap ping.
 #
 # Hook entry points (stdin: the hook's JSON input):
-#   latido.sh stop     Stop hook, run with asyncRewake. Sleeps, then exits 2 to wake the session.
-#   latido.sh prompt   UserPromptSubmit hook. Cancels the pending ping and resets the counter.
-#   latido.sh end      SessionEnd hook. Cancels the pending ping.
+#   cache-heartbeat.sh stop     Stop hook, run with asyncRewake. Sleeps, then exits 2 to wake the session.
+#   cache-heartbeat.sh prompt   UserPromptSubmit hook. Cancels the pending ping and resets the counter.
+#   cache-heartbeat.sh end      SessionEnd hook. Cancels the pending ping.
 # Commands for people:
-#   latido.sh allow <session-id|dir:/abs/path>   add to the allowlist
-#   latido.sh deny  <session-id|dir:/abs/path>   remove from the allowlist
-#   latido.sh list                               show the allowlist and the settings in effect
-#   latido.sh off | on                           global kill switch
-#   latido.sh report [session-id]                pings and their cost, from the logs
-#   latido.sh install <settings.json> [--apply]  print (or apply) the hooks for one settings file
-#   latido.sh uninstall <settings.json> [--apply]
+#   cache-heartbeat.sh allow <session-id|dir:/abs/path>   add to the allowlist
+#   cache-heartbeat.sh deny  <session-id|dir:/abs/path>   remove from the allowlist
+#   cache-heartbeat.sh list                               show the allowlist and the settings in effect
+#   cache-heartbeat.sh off | on                           global kill switch
+#   cache-heartbeat.sh report [session-id]                pings and their cost, from the logs
+#   cache-heartbeat.sh install <settings.json> [--apply]  print (or apply) the hooks for one settings file
+#   cache-heartbeat.sh uninstall <settings.json> [--apply]
 #
-# State lives under $LATIDO_HOME, by default <CLAUDE_CONFIG_DIR or ~/.claude>/latido, so each
+# State lives under $CACHE_HEARTBEAT_HOME, by default <CLAUDE_CONFIG_DIR or ~/.claude>/cache-heartbeat, so each
 # Claude profile (for example ~/.claude-curacity) keeps its own allowlist and logs.
 set -u
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-HOME_DIR="${LATIDO_HOME:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/latido}"
+PROFILE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+HOME_DIR="${CACHE_HEARTBEAT_HOME:-$PROFILE_DIR/cache-heartbeat}"
+LEGACY_DIR="$PROFILE_DIR/latido"   # the skill's first name; its state is copied over once
 CONFIG="$HOME_DIR/config"
+
+# First run under the new name: copy the old state (allowlist, switch, config, session logs and
+# counters) so the pilot carries on. Copy into a temp folder and rename it, so two hooks starting at
+# once cannot half-migrate. The old folder stays: a ping already pending under the old name still
+# writes there, and the person can delete it.
+migrate_legacy() {
+  [ -z "${CACHE_HEARTBEAT_HOME:-}" ] && [ ! -e "$HOME_DIR" ] && [ -d "$LEGACY_DIR" ] || return 0
+  local tmp="$HOME_DIR.migrating.$$" f
+  cp -R "$LEGACY_DIR" "$tmp" 2>/dev/null || { rm -rf "$tmp"; return 0; }
+  for f in "$tmp"/sessions/*/latido.log; do
+    [ -f "$f" ] && mv "$f" "$(dirname "$f")/cache-heartbeat.log"
+  done
+  mv "$tmp" "$HOME_DIR" 2>/dev/null || rm -rf "$tmp"
+}
+migrate_legacy
 [ -f "$CONFIG" ] && . "$CONFIG"
 
-INTERVAL="${LATIDO_INTERVAL:-3000}"        # seconds after Stop; must stay under the 1h TTL
-MAX="${LATIDO_MAX:-8}"                     # pings in a row without a real prompt
-MAX_TOKENS="${LATIDO_MAX_TOKENS:-700000}"  # above this the session needs a handoff, not a ping
-SETTLE="${LATIDO_SETTLE:-4}"               # seconds to let the transcript catch up before reading it
-MESSAGE="${LATIDO_MESSAGE:-Latido: respondé solo 'ok', sin pensar ni usar herramientas.}"
-MENU_RE="${LATIDO_MENU_RE:-Esc to cancel|Enter to (select|confirm)|to navigate|Do you want to}"
-MENU_RETRIES="${LATIDO_MENU_RETRIES:-3}"  # re-checks, one minute apart, while a menu is open
+INTERVAL="${CACHE_HEARTBEAT_INTERVAL:-3000}"        # seconds after Stop; must stay under the 1h TTL
+MAX="${CACHE_HEARTBEAT_MAX:-8}"                     # pings in a row without a real prompt
+MAX_TOKENS="${CACHE_HEARTBEAT_MAX_TOKENS:-700000}"  # above this the session needs a handoff, not a ping
+SETTLE="${CACHE_HEARTBEAT_SETTLE:-4}"               # seconds to let the transcript catch up before reading it
+MESSAGE="${CACHE_HEARTBEAT_MESSAGE:-Cache heartbeat: reply only 'ok', no thinking, no tools.}"
+LEGACY_MESSAGE="Latido: respondé solo 'ok'"   # pings sent under the old name still count as pings
+MENU_RE="${CACHE_HEARTBEAT_MENU_RE:-Esc to cancel|Enter to (select|confirm)|to navigate|Do you want to}"
+MENU_RETRIES="${CACHE_HEARTBEAT_MENU_RETRIES:-3}"  # re-checks, one minute apart, while a menu is open
 HOOK_TIMEOUT=3600
 # The hook is killed at its timeout, and the cache dies an hour after the last request started.
 if [ $((INTERVAL + MENU_RETRIES * 60 + SETTLE)) -gt 3400 ]; then INTERVAL=$((3400 - MENU_RETRIES * 60 - SETTLE)); fi
@@ -41,7 +59,7 @@ mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; 
 sdir() { printf '%s/sessions/%s' "$HOME_DIR" "$1"; }
 log() { # session event details...
   local d; d="$(sdir "$1")"; mkdir -p "$d"
-  printf '%s\t%s\t%s\n' "$(now)" "$2" "${3:-}" >>"$d/latido.log"
+  printf '%s\t%s\t%s\n' "$(now)" "$2" "${3:-}" >>"$d/cache-heartbeat.log"
 }
 
 # Last API usage in the transcript: "<context> <cache_read> <cache_write> <input> <output>".
@@ -82,10 +100,10 @@ kill_pending() { # session
   local d pid; d="$(sdir "$1")"
   [ -f "$d/pid" ] || return 0
   pid="$(cat "$d/pid" 2>/dev/null)"
+  rm -f "$d/pid" "$d/token"   # first, so the victim can tell this kill from someone else's
   if [ -n "$pid" ] && [ "$pid" != "$$" ]; then
     pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null
   fi
-  rm -f "$d/pid" "$d/token"
 }
 
 # A menu, a permission dialog or text half typed: Orca can show the terminal, the hook cannot.
@@ -110,6 +128,10 @@ hook_stop() {
   kill_pending "$sid"
   echo $$ >"$d/pid"
   token="$(epoch).$$"; echo "$token" >"$d/token"
+  # A pending ping that vanished without a trace is the pilot's open question: log who killed it.
+  # (Our own cancels remove the pid file before they kill, so only foreign kills are logged.)
+  trap '[ -f "$d/pid" ] && log "$sid" killed "TERM, pending ping dropped (pid $$)"; exit 143' TERM
+  trap '[ -f "$d/pid" ] && log "$sid" killed "HUP, pending ping dropped (pid $$)"; exit 129' HUP
 
   # Record what the turn that just ended cost. After a ping, that turn was the ping itself.
   sleep "$SETTLE"
@@ -126,13 +148,13 @@ hook_stop() {
   if [ "$ctx" -gt "$MAX_TOKENS" ]; then
     log "$sid" skip "context $ctx > $MAX_TOKENS, needs a handoff"; rm -f "$d/pid" "$d/token"; exit 0
   fi
-  log "$sid" scheduled "in ${INTERVAL}s (ping $((count + 1)) of $MAX)"
+  log "$sid" scheduled "in ${INTERVAL}s (ping $((count + 1)) of $MAX, pid $$)"
 
   sleep "$INTERVAL" & wait $!
 
   # Wake-up: ping only if nothing happened since this Stop.
   [ "$(cat "$d/token" 2>/dev/null)" = "$token" ] || exit 0
-  rm -f "$d/pid" "$d/token"
+  rm -f "$d/pid" "$d/token"; trap - TERM HUP
   [ -f "$HOME_DIR/off" ] && { log "$sid" skip "global off"; exit 0; }
   allowed "$sid" "$cwd" || { log "$sid" skip "left the allowlist"; exit 0; }
   if [ -n "$tp" ] && [ "$(mtime "$tp")" -gt "$(( ${token%%.*} + SETTLE + 5 ))" ]; then
@@ -159,7 +181,7 @@ hook_prompt() {
   sid="$(jq -r '.session_id // empty' <<<"$input")"
   [ -n "$sid" ] || exit 0
   # The ping itself comes back through UserPromptSubmit as "Stop hook feedback": not a real prompt.
-  jq -e --arg m "$MESSAGE" '(.prompt // "") | contains($m)' <<<"$input" >/dev/null 2>&1 && exit 0
+  jq -e --arg m "$MESSAGE" --arg l "$LEGACY_MESSAGE" '(.prompt // "") | contains($m) or contains($l)' <<<"$input" >/dev/null 2>&1 && exit 0
   d="$(sdir "$sid")"; [ -d "$d" ] || exit 0
   [ -f "$d/pid" ] && log "$sid" cancelled "real prompt"
   kill_pending "$sid"; rm -f "$d/count" "$d/fired"
@@ -180,7 +202,7 @@ list_cmd() {
 
 edit_allow() { # add|del entry
   mkdir -p "$HOME_DIR"; local f="$HOME_DIR/allowlist"; touch "$f"
-  [ -n "${2:-}" ] || { echo "usage: latido.sh allow|deny <session-id|dir:/abs/path>" >&2; exit 64; }
+  [ -n "${2:-}" ] || { echo "usage: cache-heartbeat.sh allow|deny <session-id|dir:/abs/path>" >&2; exit 64; }
   if [ "$1" = add ]; then grep -qxF "$2" "$f" || echo "$2" >>"$f"
   else grep -vxF "$2" "$f" >"$f.tmp"; mv "$f.tmp" "$f"; fi
   list_cmd
@@ -190,7 +212,7 @@ report_cmd() {
   local dirs=() d sid
   if [ -n "${1:-}" ]; then dirs=("$(sdir "$1")"); else dirs=("$HOME_DIR"/sessions/*); fi
   for d in "${dirs[@]}"; do
-    [ -f "$d/latido.log" ] || continue
+    [ -f "$d/cache-heartbeat.log" ] || continue
     sid="$(basename "$d")"
     awk -F'\t' -v sid="$sid" '
       function v(k,  m) { return match($3, k "=[0-9]+") ? substr($3, RSTART + length(k) + 1, RLENGTH - length(k) - 1) + 0 : 0 }
@@ -199,12 +221,13 @@ report_cmd() {
       $2 == "turn" { if (v("cache_write") > big) big = v("cache_write"); if (v("ctx") > ctx) ctx = v("ctx") }
       $2 == "cap" { caps++ }
       $2 == "skip" { skips++ }
+      $2 == "killed" { killed++ }
       END {
-        printf "%s  pings=%d pongs=%d caps=%d skips=%d\n", sid, fired, pongs, caps, skips
+        printf "%s  pings=%d pongs=%d caps=%d skips=%d killed=%d\n", sid, fired, pongs, caps, skips, killed
         printf "  pong tokens: cache_read=%d cache_write=%d output=%d\n", pr, pw, po
         # Token-equivalents at list multipliers: read 0.1x, 1h write 2x, output not counted.
         if (ctx > 0) printf "  one rewrite of the largest context (%d) at 2x = %d tok-eq; pings at 0.1x read + 2x write = %d tok-eq\n", ctx, ctx * 2, pr * 0.1 + pw * 2
-      }' "$d/latido.log"
+      }' "$d/cache-heartbeat.log"
   done
 }
 
@@ -218,24 +241,25 @@ HOOKS_JSON() { # script path
 
 install_cmd() { # install|uninstall file [--apply]
   local mode="$1" file="${2:-}" apply="${3:-}" new
-  [ -n "$file" ] || { echo "usage: latido.sh $mode <settings.json> [--apply]" >&2; exit 64; }
-  [ -f "$file" ] || echo '{}' >"${file}.latido-new"
-  local src="$file"; [ -f "$file" ] || src="${file}.latido-new"
-  # Drop any earlier latido entry first, so install is idempotent and uninstall is exact.
-  new="$(jq --arg c "latido.sh" '
+  [ -n "$file" ] || { echo "usage: cache-heartbeat.sh $mode <settings.json> [--apply]" >&2; exit 64; }
+  [ -f "$file" ] || echo '{}' >"${file}.cache-heartbeat-new"
+  local src="$file"; [ -f "$file" ] || src="${file}.cache-heartbeat-new"
+  # Drop any earlier entry first (this name and the old `latido.sh` one), so install is idempotent,
+  # uninstall is exact, and one write swaps old hooks for new with no gap and no duplicates.
+  new="$(jq --arg c "cache-heartbeat.sh" --arg o "/latido.sh" '
     .hooks |= ((. // {})
-      | with_entries(.value |= (map(.hooks |= map(select((.command // "") | contains($c) | not)))
+      | with_entries(.value |= (map(.hooks |= map(select((.command // "") | (contains($c) or contains($o)) | not)))
                                 | map(select(.hooks | length > 0))))
-      | with_entries(select(.value | length > 0)))' "$src")" || { echo "latido: could not read $src" >&2; exit 1; }
+      | with_entries(select(.value | length > 0)))' "$src")" || { echo "cache-heartbeat: could not read $src" >&2; exit 1; }
   if [ "$mode" = install ]; then
     new="$(jq --argjson h "$(HOOKS_JSON "$SELF")" '.hooks |= (. // {}) | reduce ($h | keys[]) as $k (.; .hooks[$k] = ((.hooks[$k] // []) + $h[$k]))' <<<"$new")"
   fi
-  rm -f "${file}.latido-new"
-  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$new" || { echo "latido: refusing to write $file (bad JSON)" >&2; exit 1; }
+  rm -f "${file}.cache-heartbeat-new"
+  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$new" || { echo "cache-heartbeat: refusing to write $file (bad JSON)" >&2; exit 1; }
   if [ "$apply" != "--apply" ]; then
     echo "# dry run: hooks section of $file after $mode (add --apply to write it)"; jq '.hooks' <<<"$new"; return
   fi
-  [ -f "$file" ] && cp "$file" "$file.latido-backup-$(date +%Y%m%d%H%M%S)"
+  [ -f "$file" ] && cp "$file" "$file.cache-heartbeat-backup-$(date +%Y%m%d%H%M%S)"
   printf '%s\n' "$new" >"$file.tmp" && mv "$file.tmp" "$file"
   echo "$mode applied to $file (backup next to it)"
 }
@@ -247,8 +271,8 @@ case "${1:-}" in
   allow) edit_allow add "${2:-}" ;;
   deny) edit_allow del "${2:-}" ;;
   list) list_cmd ;;
-  off) mkdir -p "$HOME_DIR"; touch "$HOME_DIR/off"; echo "latido off ($HOME_DIR)" ;;
-  on) rm -f "$HOME_DIR/off"; echo "latido on ($HOME_DIR)" ;;
+  off) mkdir -p "$HOME_DIR"; touch "$HOME_DIR/off"; echo "cache-heartbeat off ($HOME_DIR)" ;;
+  on) rm -f "$HOME_DIR/off"; echo "cache-heartbeat on ($HOME_DIR)" ;;
   report) report_cmd "${2:-}" ;;
   install | uninstall) install_cmd "$1" "${2:-}" "${3:-}" ;;
   *) sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//'; exit 64 ;;
