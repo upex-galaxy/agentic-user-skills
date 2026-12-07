@@ -32,6 +32,7 @@ Everything here has a path that works with no runtime at all: the same briefs an
 | hand this whole session to a fresh one | the project's session-handoff flow, if any |
 | branch, commit, PR mechanics, or a plain worktree with no fleet | the project's git skill (in the boilerplates, `/git-flow-master`) |
 | one long task, one session, no siblings | just do the task |
+| the unit needs no `.env`, local secrets or Mac-only tool, and nobody must steer it while it runs | a `claude --cloud` session: load `claude-cloud` instead of opening a persistent local worker |
 
 ---
 
