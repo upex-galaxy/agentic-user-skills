@@ -148,9 +148,8 @@ describe('cache-heartbeat', () => {
     mkdirSync(join(profile, 'latido', 'sessions', 'old-session'), { recursive: true });
     writeFileSync(join(profile, 'latido', 'allowlist'), 'old-session\n');
     writeFileSync(join(profile, 'latido', 'sessions', 'old-session', 'latido.log'), '2026-12-05T00:00:00Z\tturn\tctx=1 cache_read=1 cache_write=0 input=0 output=0\n');
-    const migrated = (args: string[]) => spawnSync('bash', [SCRIPT, ...args], {
-      encoding: 'utf8', timeout: 20_000, env: { ...base, HOME: root, CLAUDE_CONFIG_DIR: profile },
-    });
+    const profileEnv = { ...base, HOME: root, CLAUDE_CONFIG_DIR: profile };
+    const migrated = (args: string[]) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', timeout: 20_000, env: profileEnv });
     expect(migrated(['list']).stdout).toContain('old-session');
     expect(readFileSync(join(profile, 'cache-heartbeat', 'allowlist'), 'utf8')).toBe('old-session\n');
     expect(existsSync(join(profile, 'cache-heartbeat', 'sessions', 'old-session', 'cache-heartbeat.log'))).toBe(true);
