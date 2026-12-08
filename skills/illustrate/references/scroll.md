@@ -4,7 +4,7 @@ One HTML file from [templates/scroll.html](../templates/scroll.html). Baseline: 
 
 ## What is built in (do not rebuild)
 
-Light/dark (system first, manual override saved, applied before paint), EN/ES toggle (saved, falls back to the browser language), section nav with scroll spy, reading progress, reveal and count-up (content stays visible if scripting fails), `<details>` read-more, help sheet (`?`), keys (`←` `→` `J` `K` `1`-`9` `T` `L`), skip link, print styles, reduced motion.
+Command palette (`Ctrl/Cmd+K` or `/`, plus a visible search button for phones): the section index first, then type any keyword to list the passages that match, with the words marked; `Enter` jumps there, opens any `<details>` around it and highlights the hit (CSS Custom Highlight API, with an outline fallback). Built on a modal `<dialog closedby="any">` with a combobox and listbox, arrows, `Enter`, `Esc`. Light/dark (system first, manual override saved, applied before paint), EN/ES toggle (saved, falls back to the browser language), section nav with scroll spy, reading progress, reveal and count-up (content stays visible if scripting fails), `<details>` read-more, help sheet (`?`), keys (`←` `→` `J` `K` `1`-`9` `T` `L`), skip link, print styles, reduced motion.
 
 ## Edit only
 
@@ -22,6 +22,14 @@ Light/dark (system first, manual override saved, applied before paint), EN/ES to
 - One focal colour per diagram; the rest stay neutral (`--rule`, `--muted`).
 - Draw with tokens (`var(--good)`), never hex, so both themes work. SVG text 11px or larger, `aria-label` on every `<svg>`, motion only for cause and effect (`.draw` for a path that traces).
 - Complex types (sequence, ER, swimlane, Sankey, Gantt): build them with the `diagram-design` skill, then paste the SVG into a `.fig` and swap its colours for tokens.
+
+## Long reference pages
+
+- Filter chips: `<div class="chips" data-filter="#list">` with `<button class="chip" data-f="tag">`; rows carry `data-tags="a b"`; wrap a group in `data-empty-if-hidden` to hide it when all its rows are filtered out.
+- Capability rows: `details.row` with a summary (`.id`, `.nm`, `.pl` pills) and a `dl.kv` body. Pills: `.pill.good|warn|bad|info|alt|new|mute`.
+- Other components: `.sbar` stacked status bars, `.gantt` day grid (24 columns, bars placed with `grid-column`), `.pipe` + `.stage` stage flow, `.lanes2` + `.bridge` parallel lanes, `.dgrid` + `.dcard` decision cards.
+- Past a few dozen blocks, generate the page from a script that registers each string once as an `en`/`es` pair and writes the HTML and the dictionary together, so the languages cannot drift.
+- Long source text that is not translated goes in an `"enOnly": [keys]` array in the dictionary: the page shows it with `lang="en"` in Spanish and the check allows it. Say so to the reader; translate headings, labels and summaries.
 
 ## Fonts
 

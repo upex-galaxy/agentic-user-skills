@@ -250,6 +250,24 @@ describe('scroll template', () => {
     expect(has(base.replace('<h1 ', '<h2 '), 'exactly one <h1>')).toBe(true);
   });
 
+  test('the template ships the command palette, keyboard-first and phone-friendly', () => {
+    const html = readFileSync(SCROLL_TEMPLATE, 'utf8');
+    expect(html).toContain('<dialog class="pal" id="palette" closedby="any"');
+    expect(html).toContain('aria-keyshortcuts="Control+K Meta+K /"');
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('id="bSearch"');
+    expect(html).toContain('k0===\'/\'');
+    expect(html).toContain('CSS.highlights');
+  });
+
+  test('keys listed in enOnly may be missing in es, others may not', () => {
+    const base = readFileSync(SCROLL_TEMPLATE, 'utf8');
+    const without = base.replace('"skip":"Saltar al contenido",', '');
+    expect(checkScroll(without).join()).toContain('missing in es');
+    const allowed = without.replace(/\n \}\n\}\n<\/script>/, '\n },\n "enOnly": ["skip"]\n}\n</script>');
+    expect(checkScroll(allowed).join()).not.toContain('missing in es');
+  });
+
   test('new --format scroll copies the template under the output root, check passes', async () => {
     const home = join(temp, 'scroll-home');
     const made = await run(['new', 'Mi Doc', '--format', 'scroll'], home);

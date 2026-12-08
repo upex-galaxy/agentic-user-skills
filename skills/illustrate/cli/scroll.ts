@@ -20,7 +20,7 @@ export function checkScroll(source: string): string[] {
   const html = source.replace(/<!--[\s\S]*?-->/g, '');
   const out: string[] = [];
   const json = /<script type="application\/json" id="i18n">([\s\S]*?)<\/script>/.exec(html)?.[1];
-  let dict: Record<string, Record<string, string>> = {};
+  let dict: { en?: Record<string, string>, es?: Record<string, string>, enOnly?: string[] } = {};
   if (!json) { out.push('missing <script type="application/json" id="i18n">'); }
   else {
     try { dict = JSON.parse(json) as typeof dict; }
@@ -29,7 +29,9 @@ export function checkScroll(source: string): string[] {
   const { en, es } = dict;
   if (json && (!en || !es)) { out.push('the i18n dictionary needs both "en" and "es"'); }
   if (en && es) {
-    for (const k of Object.keys(en)) { if (!(k in es)) { out.push(`key "${k}" is missing in es`); } }
+    // Keys listed in "enOnly" are long source text kept in English; the page shows them with lang="en" in Spanish.
+    const enOnly = new Set(dict.enOnly ?? []);
+    for (const k of Object.keys(en)) { if (!(k in es) && !enOnly.has(k)) { out.push(`key "${k}" is missing in es`); } }
     for (const k of Object.keys(es)) { if (!(k in en)) { out.push(`key "${k}" is missing in en`); } }
     const used = [...html.matchAll(/\sdata-k(?:-[a-z-]+)?="([^"]+)"/g)].map(m => m[1]);
     for (const k of new Set(used)) { if (!(k in en)) { out.push(`data-k="${k}" has no entry in the dictionary`); } }
