@@ -49,7 +49,7 @@ export interface Page {
   screens: Screen[]
   symbols?: string
   css?: string
-  /** Visual preset: executive, developer, mentor, playful, editorial (legacy aliases: ink, clay, signal). */
+  /** Visual preset: executive, developer, mentor, playful, editorial, folio (legacy aliases: ink, clay, signal). */
   look?: string
 }
 
@@ -62,7 +62,7 @@ export const PRESETS: Record<string, { roles: string[], description: string }> =
 };
 
 /** Visual presets: colour, typography, surface, shadow and motion character. */
-export const LOOKS = ['executive', 'developer', 'mentor', 'playful', 'editorial'] as const;
+export const LOOKS = ['executive', 'developer', 'mentor', 'playful', 'editorial', 'folio'] as const;
 export type Look = typeof LOOKS[number];
 
 export const LOOK_DESCRIPTIONS: Record<Look, string> = {
@@ -71,6 +71,7 @@ export const LOOK_DESCRIPTIONS: Record<Look, string> = {
   mentor: 'Warm didactic paper: cream & terracotta, rounded cards, welcoming cadence (teaching beginners, onboarding, "con manzanas")',
   playful: 'Expressive poster: bold violet & coral, crisp borders, springy motion (launches, pitches, storytelling)',
   editorial: 'Minimalist Tufte-style: pure paper & ink, high contrast, zero clutter (data, essays, reference)',
+  folio: 'Soft editorial paper: warm off-white / charcoal, ink blue, serif headings, low-noise day and night reading (long reads, briefs, reports)',
 };
 
 /** Legacy v1 look names mapped to their upgraded v2 counterparts. */

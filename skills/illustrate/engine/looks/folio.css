@@ -1,0 +1,24 @@
+/* folio: soft editorial paper, comfortable in daylight and at night. Warm off-white / warm charcoal, ink blue accent, quiet semantic colours, serif headings over a humanist sans. Fonts are local-first stacks: nothing is fetched. */
+:root {
+  --bg: light-dark(#f6f4ee, #12110e);
+  --card: light-dark(#ffffff, #1b1a16);
+  --ink: light-dark(#1b1a17, #ece8df);
+  --mute: light-dark(#5c5850, #a49f93);
+  --line: light-dark(#dcd6c9, #2f2c26);
+  --acc: light-dark(#2a4c9c, #93b2f2);
+  --soft: light-dark(#dde0e4, #212429);
+  --ok: light-dark(#18663d, #6fd09c);
+  --warn: light-dark(#774c00, #e2b45c);
+  --bad: light-dark(#b23a1e, #f08b6e);
+  --on-acc: light-dark(#ffffff, #12110e);
+  --head: Newsreader, "Iowan Old Style", "Palatino Linotype", Charter, Georgia, serif;
+  --text: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --radius: 14px;
+  --pill-radius: 999px;
+  --stage-shadow: none;
+  --stage-border: 1px solid var(--line);
+  --stage-bg: var(--card);
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --motion-speed: 1;
+}
