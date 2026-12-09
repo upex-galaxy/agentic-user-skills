@@ -17,10 +17,37 @@ export class PageError extends Error {
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/**
+ * light-dark() is newly available (2024). A browser without it would drop every colour token, so the
+ * colour pairs are also written as plain values (system preference, then the manual data-theme) and the
+ * light-dark() form is applied only where `@supports` proves it works.
+ */
+export function withSchemeFallback(css: string): string {
+  const pair = /^(\s*--[\w-]+):\s*light-dark\((#\w{6}), (#\w{6})\);[ \t]*$/gm;
+  const pairs = [...css.matchAll(pair)];
+  if (!pairs.length) { return css; }
+  const decl = (i: 2 | 3) => pairs.map(m => `${m[1].trim()}: ${m[i]};`).join(' ');
+  const modern = pairs.map(m => m[0].trim()).join('\n    ');
+  const rest = css.replace(pair, '').replace(/:root \{\s*\}/, '');
+  return `${rest}
+:root { ${decl(2)} }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${decl(3)} } }
+:root[data-theme="dark"] { ${decl(3)} }
+@supports (color: light-dark(#000, #fff)) {
+  :root, :root[data-theme] {
+    ${modern}
+  }
+}
+`;
+}
+
+/** Fonts the folio look names. Other looks stay offline; a browser without the network keeps the local stacks. */
+export const FOLIO_FONTS = 'https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap';
+
 export function renderHtml(page: Page, bundle: string): string {
   const t = strings[page.lang];
   const lookName = resolveLook(page.look) ?? LOOKS[0];
-  const css = readFileSync(join(ENGINE, 'looks', `${lookName}.css`), 'utf8')
+  const css = withSchemeFallback(readFileSync(join(ENGINE, 'looks', `${lookName}.css`), 'utf8'))
     + readFileSync(join(ENGINE, 'shell.css'), 'utf8')
     + (page.css ?? '');
   const symbols = readFileSync(join(ENGINE, 'symbols.svg'), 'utf8') + (page.symbols ?? '');
@@ -57,7 +84,9 @@ export function renderHtml(page: Page, bundle: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="illustrate">
-<link rel="icon" href="data:,">
+<meta name="color-scheme" content="light dark">
+<script>try{var v=localStorage.getItem('illustrate-theme');if(v==='light'||v==='dark')document.documentElement.dataset.theme=v}catch(e){}</script>
+${lookName === 'folio' ? `<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="${FOLIO_FONTS}">\n` : ''}<link rel="icon" href="data:,">
 <title>${escape(page.title)}</title>
 <style>
 ${css}</style>

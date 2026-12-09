@@ -10,10 +10,15 @@ import { parseArgs } from 'node:util';
 import { build, PageError } from './build.ts';
 import { LOOK_DESCRIPTIONS, LOOKS, PRESETS, resolveLook } from './page.ts';
 import { datedDir, SKILL_DIR, slugify } from './paths.ts';
+import { checkScroll, createScroll } from './scroll.ts';
 
 const USAGE = `illustrate <command>
-  new <slug> [--preset concept|system|procedure|pitch] [--look executive|developer|mentor|playful|editorial]
+  new <slug> [--preset concept|system|procedure|pitch] [--look executive|developer|mentor|playful|editorial|folio]
       Create <root>/<yyyy-mm-dd>-<slug>/page.js from the starting page; prints its path.
+  new <slug> --format scroll
+      Create <root>/<yyyy-mm-dd>-<slug>/index.html from the scroll template (EN/ES + light/dark, one file); prints its path.
+  check <index.html>
+      Check a scroll page (dictionary parity, no requests, aria, one h1); prints problems, exit 1 if any.
   build <dir|page.js> [--out <dir>] [--look <name>]
       Check the page and write index.html; prints its path. (--style aliases --look)
   presets
@@ -68,6 +73,7 @@ export async function main(argv: string[]): Promise<number> {
         out: { type: 'string' },
         look: { type: 'string' },
         style: { type: 'string' },
+        format: { type: 'string' },
         help: { type: 'boolean' },
       },
     });
@@ -79,6 +85,19 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (command === 'presets') {
       console.log(listPresets());
+      return 0;
+    }
+    if (command === 'check') {
+      if (!target) { throw new UsageError('check needs an index.html'); }
+      const problems = checkScroll(readFileSync(resolve(target), 'utf8'));
+      for (const p of problems) { console.error(`error: ${p}`); }
+      if (!problems.length) { console.log(resolve(target)); }
+      return problems.length ? 1 : 0;
+    }
+    if (command === 'new' && values.format === 'scroll') {
+      const clean = slugify(target ?? '');
+      if (!clean) { throw new UsageError('new needs a slug with letters or digits'); }
+      console.log(createScroll(clean));
       return 0;
     }
     if (command === 'new') {

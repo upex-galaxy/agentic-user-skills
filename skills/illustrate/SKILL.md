@@ -11,7 +11,7 @@ metadata:
 
 # illustrate: teach through motion, scroll, and visual clarity
 
-You write one `page.js`: an array of screens, animated SVG scenes, and optional active checks. The bundled CLI compiles it with the engine into a single offline `index.html` (`file://`, zero network requests). The engine handles continuous scroll flow, full keyboard navigation, smart progressive reveal, the interactive map, light/dark themes, and motion graphics; **you design how the idea is taught and visually proven**.
+You write one `page.js`: an array of screens, animated SVG scenes, and optional active checks. The bundled CLI compiles it with the engine into a single offline `index.html` (`file://`, zero network requests, except the Google Fonts link of the `folio` look and of the scroll format). The engine handles continuous scroll flow, full keyboard navigation, smart progressive reveal, the interactive map, light/dark themes, and motion graphics; **you design how the idea is taught and visually proven**.
 
 ## Core principle: the illustration shapes the content
 
@@ -40,6 +40,11 @@ See [references/presets.md](references/presets.md) (or run `bun <skill>/cli/inde
 | `mentor` | Warm didactic paper: cream + terracotta, rounded cards, friendly cadence | Teaching beginners, onboarding, "con manzanas" |
 | `playful` | Expressive poster: bold violet + coral, crisp borders, springy motion | Product launches, storytelling, broad audiences |
 | `editorial` | Minimalist Tufte-style: pure paper & ink, high contrast, zero clutter | Data-heavy explainers, essays, reference |
+| `folio` | Soft editorial paper: warm off-white / charcoal, ink blue, serif headings, easy day and night reading | Long reads, briefs, audits, reports |
+
+## Scroll format (long information page)
+
+For a **dense, scrollable read** (audit, brief, report) instead of one-idea-per-screen: `bun <skill>/cli/index.ts new <slug> --format scroll` copies [templates/scroll.html](templates/scroll.html), one file with EN/ES, light/dark, section nav, progress, reveal, read-more and a help sheet built in. Edit only the sections and the two `#i18n` dictionaries, then `bun <skill>/cli/index.ts check <index.html>`. Rules, components and diagram guidance: [references/scroll.md](references/scroll.md). A finished example: [examples/scroll.harness.html](examples/scroll.harness.html).
 
 ## Loop
 
@@ -54,6 +59,7 @@ See [references/presets.md](references/presets.md) (or run `bun <skill>/cli/inde
    - Pure scrolling reveals every screen and step with zero required clicks.
    - Keyboard: `↓`/`↑` (screens), `→`/`Space` (steps), `Enter`/`d` (centered `more` popup), `b` (show/hide robot), `m` (map open/close + arrow keys), `1`–`9` (jump), `r` (replay), `t` (theme), `?` (shortcuts), `Esc`.
    - Map: jumping to screen 1 (`h1`), last screen, and back after pressing interactive buttons leaves zero console errors.
+   Scroll format: also check both languages, both themes and `390px` width (no sideways scroll).
    Two fixing passes at most, then report what remains.
 7. **Deliver** the absolute path of `index.html` and note anything not verified.
 

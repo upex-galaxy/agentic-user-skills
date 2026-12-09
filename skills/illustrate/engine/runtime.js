@@ -598,7 +598,7 @@ export function boot(page, t) {
   }
   try {
     const saved = localStorage.getItem('illustrate-theme');
-    if (saved) { root.dataset.theme = saved; }
+    if (saved === 'light' || saved === 'dark') { root.dataset.theme = saved; }
   }
   catch {}
   $('#theme')?.addEventListener('click', toggleTheme);

@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import strings from '../engine/strings.json';
-import { build, defaultOutDir, PageError } from './build.ts';
+import { build, defaultOutDir, PageError, withSchemeFallback } from './build.ts';
 import { checkPage, countWords, LOOKS, overlapWarnings, resolveLook } from './page.ts';
 import { isInside, SKILL_DIR, slugify } from './paths.ts';
+import { checkScroll, SCROLL_TEMPLATE } from './scroll.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'illustrate-test-'));
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
@@ -228,5 +229,89 @@ describe('output', () => {
 
   test('slugs', () => {
     expect(slugify(' Qué es: la Idempotencia? ')).toBe('que-es-la-idempotencia');
+  });
+});
+
+describe('browser compatibility', () => {
+  test('light-dark() pairs also ship as plain values, and the modern form sits behind @supports', () => {
+    const css = withSchemeFallback(':root {\n  --bg: light-dark(#ffffff, #000000);\n  --head: serif;\n}\n');
+    expect(css).toContain('--head: serif;');
+    expect(css).toContain(':root { --bg: #ffffff; }');
+    expect(css).toContain('@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #000000; } }');
+    expect(css).toMatch(/@supports \(color: light-dark\(#000, #fff\)\) \{[\s\S]*--bg: light-dark\(#ffffff, #000000\);/);
+  });
+
+  test('only the folio look fetches fonts, with its local fallbacks kept', async () => {
+    const { indexHtml } = await build(example, join(temp, 'folio'), 'folio');
+    const html = readFileSync(indexHtml, 'utf8');
+    expect(html).toContain('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader');
+    expect(html).toContain('Newsreader, "Iowan Old Style"');
+    const plain = readFileSync((await build(example, join(temp, 'plain'))).indexHtml, 'utf8');
+    expect(plain).not.toContain('fonts.googleapis.com');
+  });
+
+  test('every page declares both schemes and applies a saved theme before paint', async () => {
+    const { indexHtml } = await build(example, join(temp, 'compat'));
+    const html = readFileSync(indexHtml, 'utf8');
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html.indexOf('localStorage.getItem(\'illustrate-theme\')')).toBeLessThan(html.indexOf('<body>'));
+    expect(html).toContain('@supports (color: light-dark(#000, #fff))');
+  });
+});
+
+describe('scroll template', () => {
+  test('the template and the Harness example pass the check', () => {
+    expect(checkScroll(readFileSync(SCROLL_TEMPLATE, 'utf8'))).toEqual([]);
+    expect(checkScroll(readFileSync(join(SKILL_DIR, 'examples', 'scroll.harness.html'), 'utf8'))).toEqual([]);
+  });
+
+  test('the check catches the usual breakage', () => {
+    const base = readFileSync(SCROLL_TEMPLATE, 'utf8');
+    const has = (html: string, text: string) => checkScroll(html).join('\n').includes(text);
+    expect(has(base.replace('"skip":"Saltar al contenido",', ''), 'missing in es')).toBe(true);
+    expect(has(base.replace('data-k="brand"', 'data-k="nope"'), 'no entry in the dictionary')).toBe(true);
+    expect(has(base.replace('</head>', '<link rel="stylesheet" href="https://x.test/a.css"></head>'), 'external resource')).toBe(true);
+    expect(has(base.replace('</head>', '<script src="https://x.test/a.js"></script></head>'), 'script src')).toBe(true);
+    expect(has(base, 'external resource')).toBe(false);
+    // plain navigation links are allowed
+    expect(has(base.replace('</main>', '<a href="https://example.test/" target="_blank" rel="noopener">x</a></main>'), 'external resource')).toBe(false);
+    expect(has(base.replace('"Tu título"', '"¿Tu título?"'), 'closes questions')).toBe(true);
+    expect(has(base.replace('<h1 ', '<h2 '), 'exactly one <h1>')).toBe(true);
+  });
+
+  test('the template loads the Google Fonts it names, with real fallbacks', () => {
+    const html = readFileSync(SCROLL_TEMPLATE, 'utf8');
+    expect(html).toContain('href="https://fonts.googleapis.com/css2?family=Newsreader');
+    expect(html).toContain('display=swap');
+    expect(html).toContain('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>');
+    expect(html).toContain('Newsreader,"Iowan Old Style"');
+    expect(html).toContain('"IBM Plex Sans",system-ui');
+    expect(html).toContain('<meta name="claude:search"');
+  });
+
+  test('the template ships the command palette, keyboard-first and phone-friendly', () => {
+    const html = readFileSync(SCROLL_TEMPLATE, 'utf8');
+    expect(html).toContain('<dialog class="pal" id="palette" closedby="any"');
+    expect(html).toContain('aria-keyshortcuts="Control+K Meta+K /"');
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('id="bSearch"');
+    expect(html).toContain('k0===\'/\'');
+    expect(html).toContain('CSS.highlights');
+  });
+
+  test('keys listed in enOnly may be missing in es, others may not', () => {
+    const base = readFileSync(SCROLL_TEMPLATE, 'utf8');
+    const without = base.replace('"skip":"Saltar al contenido",', '');
+    expect(checkScroll(without).join()).toContain('missing in es');
+    const allowed = without.replace(/\n \}\n\}\n<\/script>/, '\n },\n "enOnly": ["skip"]\n}\n</script>');
+    expect(checkScroll(allowed).join()).not.toContain('missing in es');
+  });
+
+  test('new --format scroll copies the template under the output root, check passes', async () => {
+    const home = join(temp, 'scroll-home');
+    const made = await run(['new', 'Mi Doc', '--format', 'scroll'], home);
+    expect(made.code).toBe(0);
+    expect(made.stdout).toMatch(/scroll-home\/\d{4}-\d\d-\d\d-mi-doc\/index\.html$/);
+    expect((await run(['check', made.stdout], home)).code).toBe(0);
   });
 });
