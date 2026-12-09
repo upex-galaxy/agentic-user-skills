@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import strings from '../engine/strings.json';
 import { build, defaultOutDir, PageError } from './build.ts';
-import { checkPage, countWords, LOOKS, resolveLook } from './page.ts';
+import { checkPage, countWords, LOOKS, overlapWarnings, resolveLook } from './page.ts';
 import { isInside, SKILL_DIR, slugify } from './paths.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'illustrate-test-'));
@@ -26,6 +26,22 @@ function page(first: Partial<Screen> = {}, over: Partial<Page> = {}): Page {
   return { lang: 'en', preset: 'concept', title: 'T', source: 'Invented', screens: [screen('a', 'metaphor', first), screen('b', 'rule'), screen('c', 'case'), screen('d', 'limit')], ...over };
 }
 const errors = (p: Page) => checkPage(p).errors.join('\n');
+
+describe('text overlap lint', () => {
+  const t = (x: number, y: number, label: string, cls = '') => `<text x="${x}" y="${y}"${cls ? ` class="${cls}"` : ''}>${label}</text>`;
+
+  test('warns when two centered labels share a left edge', () => {
+    expect(overlapWarnings(drawing(t(20, 40, 'Orders queue') + t(20, 44, 'Payments'))).length).toBe(1);
+    expect(checkPage(page({ draw: () => drawing(t(20, 40, 'Orders queue') + t(20, 44, 'Payments')) })).warnings.join()).toContain('add class="start"');
+  });
+
+  test('stays quiet for stacked, distant or left-aligned labels, and never fails the build', () => {
+    expect(overlapWarnings(drawing(t(100, 40, 'Orders') + t(100, 80, 'Payments')))).toEqual([]);
+    expect(overlapWarnings(drawing(t(40, 40, 'Orders') + t(300, 40, 'Payments')))).toEqual([]);
+    expect(overlapWarnings(drawing(t(20, 40, 'Orders queue', 'start') + t(20, 80, 'Payments', 'start')))).toEqual([]);
+    expect(errors(page({ draw: () => drawing(t(20, 40, 'Orders queue') + t(20, 44, 'Payments')) }))).toBe('');
+  });
+});
 
 describe('page checks', () => {
   test('a minimal concept page passes', () => {
