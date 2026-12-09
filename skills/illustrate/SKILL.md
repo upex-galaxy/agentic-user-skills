@@ -50,7 +50,7 @@ See [references/presets.md](references/presets.md) (or run `bun <skill>/cli/inde
 3. **Reshape & storyboard.** Apply [references/teaching-guide.md](references/teaching-guide.md): define the mission, the recurring metaphor, the motion on each screen, and at least one `check`.
 4. **Write.** `bun <skill>/cli/index.ts new <slug> --preset <preset> --look <look>` prints the path to `page.js`. Replace it whole following [references/page-js.md](references/page-js.md).
 5. **Build.** `bun <skill>/cli/index.ts build <dir>` prints the path to `index.html` (override look with `--look <name>` or `--style <name>`). Fix every error; for word warnings, move detail into `more` or `panels`.
-6. **Verify in a real browser.** Open `index.html` at desktop width, narrow width (`400px`), and dark theme. Test:
+6. **Verify in a real browser.** Playwright blocks `file://`: serve the output folder first (`python3 -m http.server <port>` inside it, `py -m http.server` on Windows without `python3`) and open `http://localhost:<port>/index.html`. Check `index.html` at desktop width, narrow width (`400px`), and dark theme. Test:
    - Pure scrolling reveals every screen and step with zero required clicks.
    - Keyboard: `↓`/`↑` (screens), `→`/`Space` (steps), `Enter`/`d` (centered `more` popup), `b` (show/hide robot), `m` (map open/close + arrow keys), `1`–`9` (jump), `r` (replay), `t` (theme), `?` (shortcuts), `Esc`.
    - Map: jumping to screen 1 (`h1`), last screen, and back after pressing interactive buttons leaves zero console errors.
