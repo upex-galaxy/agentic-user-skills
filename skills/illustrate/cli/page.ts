@@ -106,7 +106,7 @@ export function overlapWarnings(svg: string): string[] {
   const boxes: Array<{ label: string, x1: number, x2: number, y1: number, y2: number }> = [];
   for (const m of svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/gi)) {
     const a = m[1];
-    const num = (n: string) => { const v = new RegExp(`\\s${n}="(-?[\\d.]+)`).exec(a)?.[1]; return v === undefined ? NaN : Number(v); };
+    const num = (n: string) => { const v = new RegExp(`\\s${n}="(-?[\\d.]+)`).exec(a)?.[1]; return v === undefined ? Number.NaN : Number(v); };
     const x = num('x');
     const y = num('y');
     const label = plain(m[2]).replace(/\s+/g, ' ').trim();
