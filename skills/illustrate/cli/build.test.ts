@@ -257,6 +257,8 @@ describe('scroll template', () => {
     expect(has(base.replace('</head>', '<link rel="stylesheet" href="https://x.test/a.css"></head>'), 'external resource')).toBe(true);
     expect(has(base.replace('</head>', '<script src="https://x.test/a.js"></script></head>'), 'script src')).toBe(true);
     expect(has(base, 'external resource')).toBe(false);
+    // plain navigation links are allowed
+    expect(has(base.replace('</main>', '<a href="https://example.test/" target="_blank" rel="noopener">x</a></main>'), 'external resource')).toBe(false);
     expect(has(base.replace('"Tu título"', '"¿Tu título?"'), 'closes questions')).toBe(true);
     expect(has(base.replace('<h1 ', '<h2 '), 'exactly one <h1>')).toBe(true);
   });

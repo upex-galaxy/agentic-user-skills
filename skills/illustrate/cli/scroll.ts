@@ -39,9 +39,9 @@ export function checkScroll(source: string): string[] {
     if (Object.values(es).some(v => /[¿¡]|&iquest;|&iexcl;/.test(v))) { out.push('Spanish text closes questions and exclamations only: remove the opening marks'); }
   }
   const markup = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '');
-  // Only Google Fonts may be fetched (the artifact CSP allows nothing else); everything else is inline.
+  // Only Google Fonts may be fetched (the artifact CSP allows nothing else); everything else is inline. Plain <a href> links are navigation, not requests.
   const fonts = /^https:\/\/fonts\.(?:googleapis|gstatic)\.com(?:[/?]|$)/;
-  const remote = [...markup.matchAll(/\s(?:src|href)="((?:https?:)?\/\/[^"]*)"/gi)].map(m => m[1]);
+  const remote = [...markup.matchAll(/\ssrc="((?:https?:)?\/\/[^"]*)"/gi)].map(m => m[1]);
   const badLink = (markup.match(/<link\s[^>]*>/gi) ?? []).some(l => /rel="(?:stylesheet|preconnect|preload|prefetch)"/i.test(l) && !fonts.test(/href="([^"]*)"/i.exec(l)?.[1] ?? ''));
   if (remote.some(u => !fonts.test(u)) || badLink || /@import|url\(["' ]*(?:https?:)?\/\//i.test(html)) {
     out.push('an external resource: only the Google Fonts stylesheet may be fetched');

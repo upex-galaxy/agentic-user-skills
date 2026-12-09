@@ -55,6 +55,7 @@ html{scroll-behavior:smooth;scroll-padding-top:calc(var(--bar-h) + 8px)}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 body{margin:0;font-size-adjust:from-font;background:var(--paper);color:var(--ink);font:var(--fs-base)/1.6 var(--sans);-webkit-font-smoothing:antialiased;text-size-adjust:100%}
 h1,h2,h3,h4,p,ul,ol,figure{margin:0}
+main a{color:var(--info);text-underline-offset:3px}
 code{font:.84em var(--mono);background:color-mix(in oklab,var(--ink) 7%,var(--paper));padding:1px 6px;border-radius:4px;word-break:break-word}
 button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:2px solid var(--info);outline-offset:2px}
@@ -371,7 +372,7 @@ dialog button{border:1px solid var(--rule);background:transparent;border-radius:
   "navDetail": "Coverage",
   "coverKick": "Audit for the Vista team · <b>updated December 8, 2026<\/b>",
   "coverTitle": "From prompt and pray to the <i>harness<\/i>",
-  "coverLead": "We no longer write the code: we maintain the space where the agent writes it. This version measures Vista after #458 against a real project that applies the dev boilerplate (content-pulse), and takes the QA layer from the QA boilerplate and qa-automation.",
+  "coverLead": "We no longer write the code: we maintain the space where the agent writes it. This version measures Vista after #458 against a real project that applies the dev boilerplate, and takes the QA layer from the QA boilerplate and qa-automation.",
   "stat1": "<b data-count=\"7\">0<\/b><span>axes where Vista is now solid<\/span>",
   "stat2": "<b data-count=\"4\">0<\/b><span>partial axes<\/span>",
   "stat3": "<b data-count=\"1\">0<\/b><span>big piece left: the QA layer<\/span>",
@@ -389,10 +390,10 @@ dialog button{border:1px solid var(--rule);background:transparent;border-radius:
   "ideaH": "The idea",
   "idea": "A project starts happy. It gets serious when it scales into a real product. You avoid snowballs by building the harness now, while the cost is low. The dev and QA baselines are that source of work for agents, and they keep getting updated.",
   "moreLabel": "Read more",
-  "moreBody": "Qualitative assessment based on what was read in each repo, not a measurement. The middle column is now content-pulse, a real app built with the dev boilerplate; the QA column is still the QA boilerplate, because content-pulse has no QA.",
+  "moreBody": "Qualitative assessment based on what was read in each repo, not a measurement. The middle column is now a real app built with the dev boilerplate; the QA column is still the QA boilerplate, because that app has no QA.",
   "tblKick": "<b>02<\/b> / Coverage",
   "tblTitle": "Vista is solid on 7 of 11 axes. The reference app, on <em>8<\/em>.",
-  "tblCap": "Qualitative assessment based on what was read in each repo, not a measurement. The middle column is now content-pulse, a real app built with the dev boilerplate; the QA column is still the QA boilerplate, because content-pulse has no QA.",
+  "tblCap": "Qualitative assessment based on what was read in each repo, not a measurement. The middle column is now a real app built with the dev boilerplate; the QA column is still the QA boilerplate, because that app has no QA.",
   "take": "Vista is solid on 7 of 11 axes. The reference app, on <em>8<\/em>.",
   "foot": "Source: the Harness audit for the Vista team.",
   "kNext": "Next section",
@@ -444,7 +445,7 @@ dialog button{border:1px solid var(--rule);background:transparent;border-radius:
   "navDetail": "Cobertura",
   "coverKick": "Auditoría para el equipo de Vista · <b>actualizada el 8 de diciembre de 2026<\/b>",
   "coverTitle": "Del prompt y rezar al <i>arnés<\/i>",
-  "coverLead": "Ya no escribimos el código: mantenemos el espacio donde el agente lo escribe. Esta versión mide a Vista después del #458 contra un proyecto real que aplica el boilerplate de desarrollo (content-pulse), y saca la capa de QA del boilerplate de QA y de qa-automation.",
+  "coverLead": "Ya no escribimos el código: mantenemos el espacio donde el agente lo escribe. Esta versión mide a Vista después del #458 contra un proyecto real que aplica el boilerplate de desarrollo, y saca la capa de QA del boilerplate de QA y de qa-automation.",
   "stat1": "<b data-count=\"7\">0<\/b><span>ejes donde Vista ya es sólida<\/span>",
   "stat2": "<b data-count=\"4\">0<\/b><span>ejes parciales<\/span>",
   "stat3": "<b data-count=\"1\">0<\/b><span>pieza grande pendiente: la capa de QA<\/span>",
@@ -462,10 +463,10 @@ dialog button{border:1px solid var(--rule);background:transparent;border-radius:
   "ideaH": "La idea",
   "idea": "Un proyecto empieza feliz. Se vuelve serio cuando escala a producto real. Las bolas de nieve se evitan construyendo el arnés ahora, mientras el costo es bajo. Los baselines de desarrollo y de QA son esa fuente de trabajo para agentes, y se siguen actualizando.",
   "moreLabel": "Ver más",
-  "moreBody": "Valoración cualitativa sobre lo leído en cada repo, no una medición. La columna del medio ahora es content-pulse, una app real hecha con el boilerplate de desarrollo; la de QA sigue siendo el boilerplate de QA, porque content-pulse no tiene QA.",
+  "moreBody": "Valoración cualitativa sobre lo leído en cada repo, no una medición. La columna del medio ahora es una app real hecha con el boilerplate de desarrollo; la de QA sigue siendo el boilerplate de QA, porque esa app no tiene QA.",
   "tblKick": "<b>02<\/b> / Cobertura",
   "tblTitle": "Vista es sólida en 7 de 11 ejes. La app de referencia, en <em>8<\/em>.",
-  "tblCap": "Valoración cualitativa sobre lo leído en cada repo, no una medición. La columna del medio ahora es content-pulse, una app real hecha con el boilerplate de desarrollo; la de QA sigue siendo el boilerplate de QA, porque content-pulse no tiene QA.",
+  "tblCap": "Valoración cualitativa sobre lo leído en cada repo, no una medición. La columna del medio ahora es una app real hecha con el boilerplate de desarrollo; la de QA sigue siendo el boilerplate de QA, porque esa app no tiene QA.",
   "take": "Vista es sólida en 7 de 11 ejes. La app de referencia, en <em>8<\/em>.",
   "foot": "Fuente: la auditoría del arnés para el equipo de Vista.",
   "kNext": "Sección siguiente",
