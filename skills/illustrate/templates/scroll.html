@@ -4,7 +4,8 @@
   Copy it, then edit ONLY: the <title>, the sections inside <main>, and the two dictionaries in #i18n.
   Rules the check enforces (bun <skill>/cli/index.ts check <file>):
     - every visible string lives in #i18n under the same key in "en" and "es" (use data-k="key")
-    - no remote URLs, no inline event handlers, every <svg> has an aria-label
+    - no remote URLs except the Google Fonts stylesheet in <head> (fonts.googleapis.com, fonts.gstatic.com); the stacks below fall back to Georgia and system fonts offline
+    - no inline event handlers, every <svg> has an aria-label
     - es text closes ? and ! only (never the opening marks)
   Palette and type are tokens in :root. Never hardcode a colour outside the token block.
 -->
@@ -14,6 +15,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="generator" content="illustrate scroll">
+<meta name="claude:search" content="A scrollable information page in English and Spanish with light and dark themes. Replace this sentence with what the page covers and who it is for.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script>try{var t=localStorage.getItem("illustrate-scroll-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="icon" href="data:,">
 <title>Your title</title>

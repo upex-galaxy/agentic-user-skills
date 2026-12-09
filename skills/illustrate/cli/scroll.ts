@@ -39,8 +39,12 @@ export function checkScroll(source: string): string[] {
     if (Object.values(es).some(v => /[¿¡]|&iquest;|&iexcl;/.test(v))) { out.push('Spanish text closes questions and exclamations only: remove the opening marks'); }
   }
   const markup = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '');
-  if (/(?:src|href)="(?:https?:)?\/\/(?!\S*")/i.test(markup) || /@import|url\(["' ]*(?:https?:)?\/\//i.test(html) || /<link\s[^>]*rel="(?:stylesheet|preconnect)"/i.test(html)) {
-    out.push('an external resource: the page makes no requests');
+  // Only Google Fonts may be fetched (the artifact CSP allows nothing else); everything else is inline.
+  const fonts = /^https:\/\/fonts\.(?:googleapis|gstatic)\.com(?:[/?]|$)/;
+  const remote = [...markup.matchAll(/\s(?:src|href)="((?:https?:)?\/\/[^"]*)"/gi)].map(m => m[1]);
+  const badLink = (markup.match(/<link\s[^>]*>/gi) ?? []).some(l => /rel="(?:stylesheet|preconnect|preload|prefetch)"/i.test(l) && !fonts.test(/href="([^"]*)"/i.exec(l)?.[1] ?? ''));
+  if (remote.some(u => !fonts.test(u)) || badLink || /@import|url\(["' ]*(?:https?:)?\/\//i.test(html)) {
+    out.push('an external resource: only the Google Fonts stylesheet may be fetched');
   }
   if (/\son[a-z]+=/i.test(markup)) { out.push('an on* handler: attach behaviour in the script'); }
   if (/<script[^>]*\ssrc=/i.test(html)) { out.push('a <script src>: the page is one file'); }

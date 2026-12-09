@@ -41,6 +41,9 @@ export function withSchemeFallback(css: string): string {
 `;
 }
 
+/** Fonts the folio look names. Other looks stay offline; a browser without the network keeps the local stacks. */
+export const FOLIO_FONTS = 'https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap';
+
 export function renderHtml(page: Page, bundle: string): string {
   const t = strings[page.lang];
   const lookName = resolveLook(page.look) ?? LOOKS[0];
@@ -83,7 +86,7 @@ export function renderHtml(page: Page, bundle: string): string {
 <meta name="generator" content="illustrate">
 <meta name="color-scheme" content="light dark">
 <script>try{var v=localStorage.getItem('illustrate-theme');if(v==='light'||v==='dark')document.documentElement.dataset.theme=v}catch(e){}</script>
-<link rel="icon" href="data:,">
+${lookName === 'folio' ? `<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="${FOLIO_FONTS}">\n` : ''}<link rel="icon" href="data:,">
 <title>${escape(page.title)}</title>
 <style>
 ${css}</style>

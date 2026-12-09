@@ -1,4 +1,4 @@
-/* folio: soft editorial paper, comfortable in daylight and at night. Warm off-white / warm charcoal, ink blue accent, quiet semantic colours, serif headings over a humanist sans. Fonts are local-first stacks: nothing is fetched. */
+/* folio: soft editorial paper, comfortable in daylight and at night. Warm off-white / warm charcoal, ink blue accent, quiet semantic colours, serif headings over a humanist sans. The build links Newsreader and IBM Plex from Google Fonts for this look only; the stacks fall back to Georgia and system fonts offline. */
 :root {
   --bg: light-dark(#f6f4ee, #12110e);
   --card: light-dark(#ffffff, #1b1a16);

@@ -11,7 +11,7 @@ metadata:
 
 # illustrate: teach through motion, scroll, and visual clarity
 
-You write one `page.js`: an array of screens, animated SVG scenes, and optional active checks. The bundled CLI compiles it with the engine into a single offline `index.html` (`file://`, zero network requests). The engine handles continuous scroll flow, full keyboard navigation, smart progressive reveal, the interactive map, light/dark themes, and motion graphics; **you design how the idea is taught and visually proven**.
+You write one `page.js`: an array of screens, animated SVG scenes, and optional active checks. The bundled CLI compiles it with the engine into a single offline `index.html` (`file://`, zero network requests, except the Google Fonts link of the `folio` look and of the scroll format). The engine handles continuous scroll flow, full keyboard navigation, smart progressive reveal, the interactive map, light/dark themes, and motion graphics; **you design how the idea is taught and visually proven**.
 
 ## Core principle: the illustration shapes the content
 

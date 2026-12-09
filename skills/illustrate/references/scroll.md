@@ -33,7 +33,7 @@ Command palette (`Ctrl/Cmd+K` or `/`, plus a visible search button for phones): 
 
 ## Fonts
 
-Stacks are local-first (Newsreader, IBM Plex Sans/Mono, then Georgia/system): nothing is fetched, so the page works offline and in any preview. Machines without those fonts fall back and `font-size-adjust: from-font` keeps the size steady. Embedding woff2 as base64 would make it identical everywhere at about +150 KB; only do it when asked.
+The template links Newsreader and IBM Plex Sans/Mono from Google Fonts (`display=swap`, the only hosts a published artifact may reach: `fonts.googleapis.com`, `fonts.gstatic.com`). The stacks keep real fallbacks (Georgia, system fonts), so an offline or blocked page still reads well, and `font-size-adjust: from-font` limits the shift when the web font arrives. The `folio` look in the screen engine links the same fonts; the other looks stay fully offline. Keep the `claude:search` meta description (what the page covers and for whom) when a page is published as an artifact.
 
 ## Verify
 

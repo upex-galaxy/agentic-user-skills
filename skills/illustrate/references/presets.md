@@ -13,7 +13,7 @@ Run `bun <skill>/cli/index.ts presets` to print the current list.
 | `mentor` | Warm cream paper / espresso dark, terracotta + sage, Charter/Georgia book serif | Generous 22px rounded cards, warm soft shadows, welcoming cadence | Teaching beginners, onboarding, "con manzanas" tutorials |
 | `playful` | Vivid violet + coral + sunshine on clean bright/deep violet surfaces, geometric sans | Crisp 2px ink borders, hard offset shadow, springy overshoot easing | Product launches, storytelling, creative explainers, broad audiences |
 | `editorial` | Pure paper & ink, restrained cobalt accent, Tufte-style serif + sans | Flat, zero shadow, maximum contrast and breathing room | Data-focused explainers, essays, crisp technical references |
-| `folio` | Warm paper / charcoal, ink blue accent, serif headings over a humanist sans (local-first font stacks, nothing fetched) | Flat cards, hairline rules, calm motion | Long reads, audits, briefs, reports; pairs with the scroll format |
+| `folio` | Warm paper / charcoal, ink blue accent, serif headings over a humanist sans (Newsreader and IBM Plex from Google Fonts, Georgia and system fallbacks offline) | Flat cards, hairline rules, calm motion | Long reads, audits, briefs, reports; pairs with the scroll format |
 
 All six looks are tested to meet **WCAG 4.5:1 contrast** for every text token on both `bg` and `card`, in both light and dark modes.
 

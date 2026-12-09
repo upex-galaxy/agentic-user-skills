@@ -225,6 +225,15 @@ describe('browser compatibility', () => {
     expect(css).toMatch(/@supports \(color: light-dark\(#000, #fff\)\) \{[\s\S]*--bg: light-dark\(#ffffff, #000000\);/);
   });
 
+  test('only the folio look fetches fonts, with its local fallbacks kept', async () => {
+    const { indexHtml } = await build(example, join(temp, 'folio'), 'folio');
+    const html = readFileSync(indexHtml, 'utf8');
+    expect(html).toContain('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader');
+    expect(html).toContain('Newsreader, "Iowan Old Style"');
+    const plain = readFileSync((await build(example, join(temp, 'plain'))).indexHtml, 'utf8');
+    expect(plain).not.toContain('fonts.googleapis.com');
+  });
+
   test('every page declares both schemes and applies a saved theme before paint', async () => {
     const { indexHtml } = await build(example, join(temp, 'compat'));
     const html = readFileSync(indexHtml, 'utf8');
@@ -246,8 +255,20 @@ describe('scroll template', () => {
     expect(has(base.replace('"skip":"Saltar al contenido",', ''), 'missing in es')).toBe(true);
     expect(has(base.replace('data-k="brand"', 'data-k="nope"'), 'no entry in the dictionary')).toBe(true);
     expect(has(base.replace('</head>', '<link rel="stylesheet" href="https://x.test/a.css"></head>'), 'external resource')).toBe(true);
+    expect(has(base.replace('</head>', '<script src="https://x.test/a.js"></script></head>'), 'script src')).toBe(true);
+    expect(has(base, 'external resource')).toBe(false);
     expect(has(base.replace('"Tu título"', '"¿Tu título?"'), 'closes questions')).toBe(true);
     expect(has(base.replace('<h1 ', '<h2 '), 'exactly one <h1>')).toBe(true);
+  });
+
+  test('the template loads the Google Fonts it names, with real fallbacks', () => {
+    const html = readFileSync(SCROLL_TEMPLATE, 'utf8');
+    expect(html).toContain('href="https://fonts.googleapis.com/css2?family=Newsreader');
+    expect(html).toContain('display=swap');
+    expect(html).toContain('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>');
+    expect(html).toContain('Newsreader,"Iowan Old Style"');
+    expect(html).toContain('"IBM Plex Sans",system-ui');
+    expect(html).toContain('<meta name="claude:search"');
   });
 
   test('the template ships the command palette, keyboard-first and phone-friendly', () => {
