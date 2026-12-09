@@ -2,7 +2,7 @@
 name: session-handoff-close
 description: 'Close the predecessor terminal tab cleanly after a session handoff so Orca leaves no duplicate live tabs or sleeping ghost entries. Use when handing off a session (outgoing predecessor passing its handle, or incoming successor verifying startup, registering its new handle, closing the old tab with `orca terminal close --tab`, and notifying the coordinator/owner), or when a predecessor is blocked on a usage limit and a coordinator closes it after the successor is up. Spanish triggers include "cerrar la sesión vieja", "cierre de relevo", "cerrar el predecesor", "handoff close". Not for waking dropped tabs after a reboot (wake-sessions) or delegating a scoped worker task (agent-orchestration).'
 license: MIT
-compatibility: Works on macOS, Linux, WSL and Windows wherever the `orca` CLI is installed. Without Orca (plain terminal or cloud session), records `close_status: manual` and asks the owner to close the old tab.
+compatibility: 'Works on macOS, Linux, WSL and Windows wherever the `orca` CLI is installed. Without Orca (plain terminal or cloud session), records `close_status: manual` and asks the owner to close the old tab.'
 metadata:
   author: UPEX Galaxy
 ---
