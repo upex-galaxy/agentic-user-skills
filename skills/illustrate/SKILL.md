@@ -55,7 +55,7 @@ For a **dense, scrollable read** (audit, brief, report) instead of one-idea-per-
 3. **Reshape & storyboard.** Apply [references/teaching-guide.md](references/teaching-guide.md): define the mission, the recurring metaphor, the motion on each screen, and at least one `check`.
 4. **Write.** `bun <skill>/cli/index.ts new <slug> --preset <preset> --look <look>` prints the path to `page.js`. Replace it whole following [references/page-js.md](references/page-js.md).
 5. **Build.** `bun <skill>/cli/index.ts build <dir>` prints the path to `index.html` (override look with `--look <name>` or `--style <name>`). Fix every error; for word warnings, move detail into `more` or `panels`.
-6. **Verify in a real browser.** Open `index.html` at desktop width, narrow width (`400px`), and dark theme. Test:
+6. **Verify in a real browser.** Playwright blocks `file://`: serve the output folder first (`python3 -m http.server <port>` inside it, `py -m http.server` on Windows without `python3`) and open `http://localhost:<port>/index.html`. Check `index.html` at desktop width, narrow width (`400px`), and dark theme. Test:
    - Pure scrolling reveals every screen and step with zero required clicks.
    - Keyboard: `↓`/`↑` (screens), `→`/`Space` (steps), `Enter`/`d` (centered `more` popup), `b` (show/hide robot), `m` (map open/close + arrow keys), `1`–`9` (jump), `r` (replay), `t` (theme), `?` (shortcuts), `Esc`.
    - Map: jumping to screen 1 (`h1`), last screen, and back after pressing interactive buttons leaves zero console errors.
@@ -68,6 +68,7 @@ For a **dense, scrollable read** (audit, brief, report) instead of one-idea-per-
 - **Scroll-first, zero-click story:** a reader who only scrolls (or presses `↓`) must get the complete explanation. Interactive buttons and `check` deepen understanding; they never lock away essential meaning.
 - **Short visible copy:** aim at **25 visible words** per screen; the build fails past **45**. Put nuance, edge cases, links and exact terms in `more`, `panels`, or `check` feedback.
 - **Robot companion per screen (`bot`):** write 1–2 short rectangular chat bubbles on every screen in a natural, informal, human companion voice (see [references/teaching-guide.md](references/teaching-guide.md)). Explain *why* the slide matters as if chatting beside the reader; never repeat the headline verbatim. Readers can hide or show the robot any time with `B`.
+- **SVG text is centered:** the engine sets `text-anchor: middle`, so `x` is the label's middle. Left-aligned labels need `class="start"` (right-aligned: `end`). The build warns on overlapping `<text>` boxes; fix them (details in [references/page-js.md](references/page-js.md)).
 - **Intentional motion:** use `data-draw`, `data-travel`, `data-count`, `data-anim`, and `data-step` to show *cause and effect*, never decoration. The still end state must say the same thing for `prefers-reduced-motion`.
 - **Clean cross-links:** use built-in `{ do: 'jump', value: 'screen-id' }` or `data-jump="screen-id"` instead of mutating `location.hash`.
 - **Zero repo footprint:** output lands under `~/illustrations/<yyyy-mm-dd>-<slug>/` (`ILLUSTRATE_HOME` overrides it). Never write inside the consumer repo or inside the skill folder.

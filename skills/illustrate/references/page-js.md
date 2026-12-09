@@ -41,6 +41,7 @@ Visible words counted per screen: `eyebrow`, `title`, `say`, SVG text, `controls
 - Every `<svg>` needs a `viewBox` and an `aria-label`. Use `role="group"` whenever it holds `data-do`, `data-open`, or `data-jump`.
 - Desktop can use a comfortable canvas (e.g. `viewBox="0 0 520 320"` or `360 290`); when `ctx.narrow` is true, `viewBox` width must be **<= 360**.
 - Internal SVG `id`s are auto-scoped per screen at runtime, so you can reuse `#wire` or `#route` freely across screens.
+- **SVG text is centered by default** (`text-anchor: middle` in the engine CSS, so `x` is the middle of the label). A left-aligned label needs `class="start"`, a right-aligned one `class="end"`. Forgetting `start` makes labels that share an `x` overlap; the build warns when two `<text>` boxes clearly overlap.
 - Text classes: default (15px), `s` (secondary/muted), `b` (bold), `big` (32px), `mono`, `start`, `end`, `ok`, `bad`, `warn`, `acc`, `on-acc`. Any explicit `font-size` must be `>= 13`.
 - Shape & line classes: `box`, `soft`, `card-fill`, `fill-acc`, `fill-ok`, `fill-warn`, `fill-bad`, `ln`, `ln-acc`, `ln-ok`, `ln-bad`, `dash`, `flow`, `shadow`, `glow`.
 - Built-in symbols (`<use href="#i-name" width="40" height="40" color="var(--acc)"/>`):

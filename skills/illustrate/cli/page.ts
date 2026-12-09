@@ -95,6 +95,44 @@ const plain = (html: string) => html.replace(/<(style|title|desc)\b[\s\S]*?<\/\1
 export const countWords = (html: string) => plain(html).split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 const attrs = (html: string, name: string) => [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map(m => m[1]);
 
+const FONT_BY_CLASS: Record<string, number> = { big: 32, b: 16, s: 14 };
+
+/**
+ * Warns when two <text> boxes in one drawing clearly overlap. No browser: each box is estimated
+ * from x, y, font-size (attribute, style, or class) and character count (0.55 em per character).
+ * The engine centers text by default, so a forgotten `start` class is the usual cause.
+ */
+export function overlapWarnings(svg: string): string[] {
+  const boxes: Array<{ label: string, x1: number, x2: number, y1: number, y2: number }> = [];
+  for (const m of svg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/gi)) {
+    const a = m[1];
+    const num = (n: string) => { const v = new RegExp(`\\s${n}="(-?[\\d.]+)`).exec(a)?.[1]; return v === undefined ? NaN : Number(v); };
+    const x = num('x');
+    const y = num('y');
+    const label = plain(m[2]).replace(/\s+/g, ' ').trim();
+    if (!label || Number.isNaN(x) || Number.isNaN(y) || /\stransform=/.test(a)) { continue; }
+    const classes = (/\sclass="([^"]*)"/.exec(a)?.[1] ?? '').split(/\s+/);
+    const size = Number(/font-size[=:]["' ]*([\d.]+)/.exec(a)?.[1]) || (classes.map(c => FONT_BY_CLASS[c]).find(Boolean) ?? 15);
+    const width = [...label].length * size * 0.55;
+    const anchor = /text-anchor[=:]["' ]*(start|end|middle)/.exec(a)?.[1] ?? (classes.includes('start') ? 'start' : classes.includes('end') ? 'end' : 'middle');
+    const x1 = anchor === 'start' ? x : anchor === 'end' ? x - width : x - width / 2;
+    boxes.push({ label, x1, x2: x1 + width, y1: y - size * 0.8, y2: y + size * 0.2 });
+  }
+  const out: string[] = [];
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const ix = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+      const iy = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+      if (ix <= 0 || iy <= 0) { continue; }
+      const smaller = Math.min((a.x2 - a.x1) * (a.y2 - a.y1), (b.x2 - b.x1) * (b.y2 - b.y1));
+      if (ix * iy / smaller > 0.3) { out.push(`text "${a.label}" overlaps "${b.label}": text is centered by default, add class="start" to left-aligned labels, or move one`); }
+    }
+  }
+  return out;
+}
+
 /** Markup a page may not carry, in any of its HTML strings. */
 function forbidden(html: string): string[] {
   const tags = html.match(/<[a-z][^>]*>/gi) ?? [];
@@ -154,8 +192,9 @@ function renderProblems(s: Screen, ctx: Ctx): { problems: string[], words: numbe
 }
 
 /** Renders the first state and the state after each action, wide and narrow. */
-function screenReport(s: Screen): { problems: string[], words: number, text: string[], jumps: string[] } {
+function screenReport(s: Screen): { problems: string[], warnings: string[], words: number, text: string[], jumps: string[] } {
   const problems = new Set<string>();
+  const warnings = new Set<string>();
   const jumps = new Set<string>();
   const checkTexts = s.check ? [s.check.prompt, ...s.check.options.flatMap(o => [o.label, o.feedback])] : [];
   const botLines = typeof s.bot === 'string' ? [s.bot] : Array.isArray(s.bot) ? s.bot : [];
@@ -187,6 +226,7 @@ function screenReport(s: Screen): { problems: string[], words: number, text: str
         if (action) { s.actions?.[action](state, control?.value === undefined ? undefined : String(control.value)); }
         const ctx = { state, narrow };
         const r = renderProblems(s, ctx);
+        for (const w of overlapWarnings(s.draw(ctx))) { warnings.add(w); }
         for (const p of r.problems) { problems.add(p); }
         for (const j of r.jumps) { jumps.add(j); }
         words = Math.max(words, r.words);
@@ -195,7 +235,7 @@ function screenReport(s: Screen): { problems: string[], words: number, text: str
       catch (err) { problems.add(`${action ? `action "${action}"` : 'rendering'} throws: ${err instanceof Error ? err.message : String(err)}`); }
     }
   }
-  return { problems: [...problems], words, text, jumps: [...jumps] };
+  return { problems: [...problems], warnings: [...warnings], words, text, jumps: [...jumps] };
 }
 
 export function checkPage(value: unknown): Report {
@@ -236,6 +276,7 @@ export function checkPage(value: unknown): Report {
     text.push(...r.text);
     report.words[s.id] = r.words;
     for (const p of r.problems) { fail(`${at}: ${p}`); }
+    for (const w of r.warnings) { report.warnings.push(`${at}: ${w}`); }
     for (const target of r.jumps) { allJumps.push({ at, target }); }
     if (r.words > WORD_CAP) { fail(`${at}: ${r.words} visible words, the cap is ${WORD_CAP}: move detail into more`); }
     else if (r.words > WORD_GOAL) { report.warnings.push(`${at}: ${r.words} visible words, the goal is ${WORD_GOAL}`); }
