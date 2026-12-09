@@ -35,7 +35,7 @@
     {
       "title": "Orchestration",
       "description": "Skills that run, watch and supervise agent sessions.",
-      "skills": ["agent-orchestration", "claude-cloud", "wake-on"]
+      "skills": ["agent-orchestration", "claude-cloud", "codex-cloud", "antigravity-cloud", "agent-cloud", "wake-on"]
     },
     {
       "title": "Secrets and accounts",
