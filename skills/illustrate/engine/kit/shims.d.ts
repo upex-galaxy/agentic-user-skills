@@ -5,3 +5,4 @@ declare module '*/layered.js';
 declare module '*/compose.js';
 declare module '*/dagre.js';
 declare module '*/diagrams.js';
+declare module '*/motion.js';

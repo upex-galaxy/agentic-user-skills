@@ -27,7 +27,8 @@ const at = (walk, n) => (walk ? n : 0);
 /**
  * Things moving through parts. spec: label, nodes (ids or { id, text, sub, icon, accent }), edges ([from, to] pairs, default
  * a chain in node order), dir ('right' | 'down'), w, h, layout (a layout function with the `layered` signature, for example
- * `layeredDagre` from 'illustrate/kit/dagre' for bigger graphs), walk. One step per rank of the graph.
+ * `layeredDagre` from 'illustrate/kit/dagre' for bigger graphs), walk (true: reveal rank by rank; 'light': everything shows,
+ * dim until its rank lights up; false: all at once). One step per rank of the graph.
  */
 export function flow(spec) {
   need(spec, 'flow');
@@ -39,14 +40,16 @@ export function flow(spec) {
   const rank = new Map(probe.ranks.flatMap((r, i) => r.map(id => [id, i])));
   const widest = Math.max(...probe.ranks.map(r => r.length));
   const walk = spec.walk !== false;
+  const light = spec.walk === 'light';
   const place = spec.layout ?? layered;
   const h = spec.h ?? 68;
   return make(at(walk, probe.ranks.length - 1), (narrow) => {
     const run = w => place(ids.map(id => ({ id, w, h })), edges, { dir: narrow ? 'down' : (spec.dir ?? 'right'), gapRank: 56, gapNode: 28, x: 0, y: 0 });
     let L = run(spec.w ?? 104);
     if (narrow && L.bounds.w > NARROW_W) { L = run(Math.floor((NARROW_W - 28 * (widest - 1)) / widest)); }
-    const spec2 = Object.fromEntries(items.map(n => [n.id, { text: n.text, sub: n.sub, icon: n.icon, cls: n.accent ? 'soft' : 'box', step: at(walk, rank.get(n.id)) }]));
-    return scene(spec.label, L.bounds, `${nodes(L, spec2)}${links(L, { cls: 'ln-acc', draw: walk, each: ([, b]) => ({ step: at(walk, rank.get(b)) }) })}`);
+    const spec2 = Object.fromEntries(items.map(n => [n.id, { text: n.text, sub: n.sub, icon: n.icon, cls: n.accent ? 'soft' : 'box', ...(light ? { lit: rank.get(n.id) } : { step: at(walk, rank.get(n.id)) }) }]));
+    const each = ([, b]) => (light ? { lit: rank.get(b) } : { step: at(walk, rank.get(b)) });
+    return scene(spec.label, L.bounds, `${nodes(L, spec2)}${links(L, { cls: 'ln-acc', draw: walk && !light, each })}`);
   });
 }
 

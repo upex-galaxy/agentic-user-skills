@@ -102,6 +102,15 @@ export function boot(page, t) {
     for (const el of $$('[data-step]', v.el)) {
       el.classList.toggle('wait', Number(el.dataset.step) > v.step);
     }
+    // data-lit="n": dim until step n, marked `now` at step n, normal after. data-focus="n m": dim except at those steps.
+    for (const el of $$('[data-lit]', v.el)) {
+      const n = Number(el.dataset.lit);
+      el.classList.toggle('dim', v.step < n);
+      el.classList.toggle('now', v.step === n && maxStep(v) > 0);
+    }
+    for (const el of $$('[data-focus]', v.el)) {
+      el.classList.toggle('dim', !el.dataset.focus.split(' ').map(Number).includes(v.step));
+    }
     if (v.idx === cur) { updateChrome(); }
   }
 
@@ -258,6 +267,64 @@ export function boot(page, t) {
     });
   }
 
+  /**
+   * Continuity (the persistent stage): elements with data-key keep their identity across redraws and across screens.
+   * snapshot() records where each keyed element is and how its shapes are classed; morphIn() then moves the same-keyed
+   * elements of the new drawing from the old position to the new one and fades their shape classes (FLIP in SVG user
+   * units, only when both drawings share a viewBox size). Reduced motion skips it: the end state is the drawing as is.
+   */
+  function snapshot(art) {
+    const svg = $('svg', art);
+    const box = svg?.viewBox.baseVal;
+    if (!svg || !box?.width) { return null; }
+    const map = new Map();
+    for (const el of $$('[data-key]', svg)) {
+      try {
+        const b = el.getBBox();
+        map.set(el.dataset.key, { x: b.x, y: b.y, classes: $$('rect, circle, ellipse, path', el).map(s => s.getAttribute('class')) });
+      }
+      catch {}
+    }
+    return { map, w: box.width, h: box.height };
+  }
+
+  function morphIn(v, prev) {
+    if (!prev || reduced.matches) { return; }
+    const svg = $('svg', $('.art', v.el));
+    const box = svg?.viewBox.baseVal;
+    if (!svg || !box || box.width !== prev.w || box.height !== prev.h) { return; }
+    const setClass = (node, value) => (value === null ? node.removeAttribute('class') : node.setAttribute('class', value));
+    for (const el of $$('[data-key]', svg)) {
+      const from = prev.map.get(el.dataset.key);
+      if (!from) { continue; }
+      let b;
+      try { b = el.getBBox(); }
+      catch { continue; }
+      const shapes = $$('rect, circle, ellipse, path', el);
+      if (shapes.length === from.classes.length) {
+        shapes.forEach((shape, i) => {
+          const own = shape.getAttribute('class');
+          if (from.classes[i] === own) { return; }
+          setClass(shape, from.classes[i]);
+          requestAnimationFrame(() => requestAnimationFrame(() => setClass(shape, own)));
+        });
+      }
+      const dx = from.x - b.x;
+      const dy = from.y - b.y;
+      if (Math.abs(dx) + Math.abs(dy) < 0.5) { continue; }
+      el.setAttribute('transform', `translate(${dx} ${dy})`);
+      let start;
+      const tick = (now) => {
+        start ??= now;
+        const p = ease('out', (now - start) / 650);
+        if (p >= 1) { el.removeAttribute('transform'); return; }
+        el.setAttribute('transform', `translate(${dx * (1 - p)} ${dy * (1 - p)})`);
+        v.rafs.push(requestAnimationFrame(tick));
+      };
+      v.rafs.push(requestAnimationFrame(tick));
+    }
+  }
+
   function renderCheck(v) {
     const box = $('.check', v.el);
     if (!box || !v.spec.check) { return; }
@@ -286,6 +353,7 @@ export function boot(page, t) {
     const hadVal = hadDo ? focused.dataset.value : undefined;
     const nth = hadDo ? $$(`[data-do="${hadDo}"]`, v.el).indexOf(focused) : -1;
 
+    const before = art.firstElementChild && !reduced.matches ? snapshot(art) : null;
     art.innerHTML = scopeSvg(v.spec.draw(ctx), v.idx);
 
     const ctrlList = [...(v.spec.controls?.(ctx) ?? [])];
@@ -312,6 +380,7 @@ export function boot(page, t) {
     svg?.classList.toggle('compact', svg.viewBox.baseVal?.width <= 360);
     keepLegible(svg);
     if (play) { animate(v); }
+    morphIn(v, before);
 
     if (hadDo) {
       const target = (hadVal !== undefined ? $(`[data-do="${hadDo}"][data-value="${CSS.escape(hadVal)}"]`, v.el) : null)
@@ -347,6 +416,7 @@ export function boot(page, t) {
   function activate(i, { push = true } = {}) {
     const to = Math.max(0, Math.min(views.length - 1, i));
     const changed = to !== cur;
+    const left = changed && !reduced.matches ? snapshot($('.art', views[cur].el)) : null;
     cur = to;
     const v = views[to];
     // A button left focused on another screen would take the next Space or Enter out of sight.
@@ -365,6 +435,7 @@ export function boot(page, t) {
       animate(v);
       startAutoReveal(v); // finishes a reveal the keys interrupted
     }
+    morphIn(v, left);
     updateChrome();
     if (push && location.hash !== `#${v.spec.id}`) {
       history.replaceState(null, '', `#${v.spec.id}`);

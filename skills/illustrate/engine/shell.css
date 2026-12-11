@@ -340,6 +340,12 @@ main { display: block; }
 [data-step] { transition: opacity .42s var(--ease), transform .42s var(--ease), visibility 0s; }
 [data-step].wait { visibility: hidden; opacity: 0; transform: translateY(12px); transition: none; }
 
+/* Motion helpers: data-lit (progressive light), data-focus (spotlight), data-key (continuity across redraws and screens) */
+[data-lit], [data-focus] { transition: opacity .4s var(--ease), filter .4s var(--ease); }
+.art .dim { opacity: .28; }
+.art .now > :is(rect, circle) { stroke: var(--acc); stroke-width: 3; }
+.art [data-key] :is(rect, circle, ellipse, path) { transition: fill .5s var(--ease), stroke .5s var(--ease), opacity .5s var(--ease); }
+
 /* Floating bottom dock */
 .dock {
   position: fixed;
