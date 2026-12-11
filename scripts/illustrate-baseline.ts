@@ -58,7 +58,7 @@ const SIZES = [{ tag: 'wide', w: 1280, h: 800, dark: false }, { tag: 'narrow', w
 async function shots(outDir: string, dir = PAGES) {
   const binary = findChrome();
   if (!binary) { throw new Error('no Chrome or Chromium found'); }
-  const { htmlDirs } = await measure(dir, [join(SKILL, 'examples/kit.page.js')]);
+  const { htmlDirs } = await measure(dir, readdirSync(join(SKILL, 'examples')).filter(f => /^kit.*\.page\.js$/.test(f)).map(f => join(SKILL, 'examples', f)));
   mkdirSync(outDir, { recursive: true });
   const port = 9300 + Math.floor(Math.random() * 500);
   const chrome = launchChrome('about:blank', binary, { args: [`--remote-debugging-port=${port}`, '--hide-scrollbars', '--disable-gpu', '--no-sandbox'] });

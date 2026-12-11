@@ -22,6 +22,30 @@ draw: (ctx) => {
 
 A worked page: [examples/kit.page.js](../examples/kit.page.js).
 
+## Diagrams (start here)
+
+Pick by the question the screen answers. Each takes data and returns `{ steps, draw }`: spread it into the screen, `{ id, role, title, ...flow({...}) }`. Every one needs a `label` (the drawing's aria-label), lays itself out, switches to a phone layout on its own, and walks: elements appear in reading order, one engine step each, so scrolling tells the whole story. `walk: false` shows everything at once.
+
+| Question | Component | Data | Example |
+|---|---|---|---|
+| What moves through which parts? | `flow` | `nodes` (ids or `{ id, text, sub, icon, accent }`), `edges`, `dir`, `layout` | [kit-flow](../examples/kit-flow.page.js) |
+| What does a person do, in order? | `steps` | `items` (strings or `{ text }`), `dir: 'right'` for up to 5 short ones | [kit-steps](../examples/kit-steps.page.js) |
+| Which option is better? | `compare` | 2 or 3 `options` `{ name, points, pick, icon }` | [kit-compare](../examples/kit-compare.page.js) |
+| What happened when? | `timeline` | `events` `{ when, text }` | [kit-timeline](../examples/kit-timeline.page.js) |
+| What are the parts of one whole? | `map` | `hub`, `regions` `{ text, sub, icon }` | [kit-map](../examples/kit-map.page.js) |
+| Who says what to whom? | `sequence` | 2 to 5 `actors`, `messages` `{ from, to, text, reply }` | [kit-sequence](../examples/kit-sequence.page.js) |
+
+```js
+{ id: 'path', role: 'rule', title: 'The order is saved first', say: 'Mail waits in a queue.',
+  ...flow({ label: 'Orders save to the store and queue a mail', nodes: ['orders', { id: 'store', icon: 'db' }, { id: 'queue', accent: true }, 'mail'],
+    edges: [['orders', 'store'], ['orders', 'queue'], ['queue', 'mail']] }) }
+```
+
+- The first element is visible at once; `steps` counts the rest. Do not set `steps` yourself on a screen that spreads a diagram.
+- `flow` with more than about 12 nodes or crossing edges: `import { layeredDagre } from 'illustrate/kit/dagre'` and pass `layout: layeredDagre`.
+- Text wraps by width. A `sequence` label that cannot fit between its lanes, or an actor name that cannot fit its box, throws at build: shorten it or move the actors closer.
+- Done when `build` prints no overlap warning and the phone drawing stays at 360 wide or less. The components give both by construction; your own `draw` code does not.
+
 ## Layouts
 
 All take items as ids or `{ id, w, h }` and return `{ rects, list, bounds }`. Options common to all: `w`, `h` (default size), `gap`, `x`, `y` (origin) or `area` (`{x, y, w, h}`: centers the layout and shrinks it to fit; shrinking shrinks boxes, not text).
@@ -37,7 +61,7 @@ All take items as ids or `{ id, w, h }` and return `{ rects, list, bounds }`. Op
 
 `connect(registry, from, to, { route: 'elbow' })`, `createRegistry`, `anchors`, `nearestEdge` and `union` are exported for custom edges.
 
-## Components
+## Components (base)
 
 | Function | Draws | Main options |
 |---|---|---|

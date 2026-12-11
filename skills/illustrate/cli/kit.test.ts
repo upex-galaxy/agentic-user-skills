@@ -37,6 +37,19 @@ describe('example page built with the kit', () => {
   });
 });
 
+describe('diagram example pages', () => {
+  for (const name of ['flow', 'steps', 'compare', 'timeline', 'map', 'sequence']) {
+    test(`kit-${name}.page.js passes every check with no overlap warning, and builds`, async () => {
+      const file = join(SKILL_DIR, 'examples', `kit-${name}.page.js`);
+      const report = checkPage(await loadPage(file));
+      expect(report.errors).toEqual([]);
+      expect(report.warnings.filter(w => w.includes('overlaps'))).toEqual([]);
+      const { indexHtml } = await build(file, join(tmp, `ex-${name}`));
+      expect(readFileSync(indexHtml, 'utf8')).not.toMatch(/(?:src|href)="https?:/);
+    });
+  }
+});
+
 describe('kit import and icons', () => {
   const pageWith = (imports: string, body: string) => `${imports}
 export default { lang: 'en', preset: 'concept', title: 'T', source: 'Invented.', screens: ['metaphor', 'rule', 'case', 'limit'].map(role => ({ id: role, role, title: 'Hello', draw: () => ${body} })) };`;
