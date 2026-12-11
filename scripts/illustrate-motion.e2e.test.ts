@@ -38,7 +38,10 @@ async function finalFrames(html: string, reduce: boolean): Promise<string[]> {
     await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }] });
     await cdp.send('Page.navigate', { url: pathToFileURL(html).href });
     await Bun.sleep(1000);
-    const evalJs = async (expression: string) => (await cdp.send('Runtime.evaluate', { expression, returnByValue: true })).result.value as unknown;
+    const evalJs = async (expression: string): Promise<unknown> => {
+      const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true }) as { result: { value: unknown } };
+      return r.result.value;
+    };
     const ids = await evalJs('[...document.querySelectorAll(".screen")].map(s => s.id.slice(2))') as string[];
     for (const id of ids) {
       await evalJs(`location.hash = '#${id}'`);

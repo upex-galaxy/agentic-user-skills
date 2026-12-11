@@ -46,6 +46,24 @@ Pick by the question the screen answers. Each takes data and returns `{ steps, d
 - Text wraps by width. A `sequence` label that cannot fit between its lanes, or an actor name that cannot fit its box, throws at build: shorten it or move the actors closer.
 - Done when `build` prints no overlap warning and the phone drawing stays at 360 wide or less. The components give both by construction; your own `draw` code does not.
 
+## Motion
+
+Place these inside your own `draw`, next to diagram or base components. Each draws the END state; the runtime animates toward it, and with reduced motion that end state shows at once (a browser test checks it).
+
+| Piece | Use it for | Call |
+|---|---|---|
+| `token(pts, { id, label, ms, step, loop })` | a packet travelling a route (a request, a message) | `pts` is an edge route; `id` is unique in the drawing |
+| `focus(at, children)` | a spotlight: dim except at step(s) `at` | `at` is a number or a list |
+| `lit(n, children)` | progress: dim until step `n`, marked at `n`, normal after | |
+| `flow({ walk: 'light' })` | a flow whose ranks light up, nothing hidden | |
+| `morph(key, children)` | same thing, new place or colour: moves and fades instead of cutting | also the `key` option of `node`, `group`, `edge`, `chip` |
+| `queue(rect, { items, slots, step, label })` | jobs waiting; one item per step and a depth counter | |
+| `evaluate({ x, y, w }, { rows, verdict, step })` | rules checked in order, one per step, a last verdict row | rows `{ text, pass }` |
+
+**Persistent stage.** Give the same `key` to an element on several screens, with the same viewBox size, and moving from one screen to the next (or redrawing after a control) slides the element from where it was to where it is. Draw such screens with one shared `box` in `scene(label, box, ...)`. Example: [kit-motion](../examples/kit-motion.page.js).
+
+Rules: one motion idea per screen; show cause and effect, not decoration; `loop` only on a token that stands for a continuous flow.
+
 ## Layouts
 
 All take items as ids or `{ id, w, h }` and return `{ rects, list, bounds }`. Options common to all: `w`, `h` (default size), `gap`, `x`, `y` (origin) or `area` (`{x, y, w, h}`: centers the layout and shrinks it to fit; shrinking shrinks boxes, not text).
