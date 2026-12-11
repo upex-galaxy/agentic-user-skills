@@ -18,6 +18,7 @@ export default antfu({
     'skills/*/cli/ui/**',
     // Vendored third-party browser libraries and fonts (Rough.js, Mediabunny, woff2): not our code.
     'skills/explain/vendor/**',
+    'skills/illustrate/engine/kit/vendor/**',
   ],
   rules: {
     'no-console': 'off',
@@ -44,9 +45,9 @@ export default antfu({
     ],
   },
 }, {
-  // The explain engine is plain browser JS imported untyped (see skills/explain/engine/shims.d.ts),
+  // The explain and illustrate kit engines are plain browser JS imported untyped (see skills/explain/engine/shims.d.ts),
   // so type-aware "unsafe any" rules cannot say anything useful about the code that drives it.
-  files: ['skills/explain/**/*.test.ts', 'skills/explain/engine/stub-ctx.ts'],
+  files: ['skills/explain/**/*.test.ts', 'skills/explain/engine/stub-ctx.ts', 'skills/illustrate/engine/kit/*.test.ts'],
   rules: {
     'ts/no-unsafe-argument': 'off',
     'ts/no-unsafe-assignment': 'off',

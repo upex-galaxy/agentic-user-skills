@@ -1,6 +1,6 @@
 # page.js contract
 
-An ES module whose default export is the page. `build` imports it in Bun and bundles it for the browser, so its top level stays free of `window` and `document`. Drawings are functions that return SVG strings. Relative imports work.
+An ES module whose default export is the page. `build` imports it in Bun and bundles it for the browser, so its top level stays free of `window` and `document`. Drawings are functions that return SVG strings. Relative imports work, and so does `import { ... } from 'illustrate/kit'` ([kit.md](kit.md)).
 
 ```js
 export default {
