@@ -24,10 +24,17 @@ export function wrap(text, maxPx, size = 15) {
   return lines;
 }
 
-/** Motion attributes shared by every component: step, anim, delay, ms. */
-function motion(o = {}) {
+/**
+ * Motion attributes shared by every component: step (reveal at step n), lit (dim until step n, `now` at n),
+ * focus (dim except at the listed steps), key (identity kept across redraws and screens), anim, delay.
+ */
+export function motion(o = {}) {
+  const list = v => [].concat(v).join(' ');
   return [
     o.step ? ` data-step="${o.step}"` : '',
+    o.lit === undefined ? '' : ` data-lit="${o.lit}"`,
+    o.focus === undefined ? '' : ` data-focus="${list(o.focus)}"`,
+    o.key ? ` data-key="${esc(o.key)}"` : '',
     o.anim ? ` data-anim="${o.anim}"` : '',
     o.delay ? ` data-delay="${o.delay}"` : '',
   ].join('');

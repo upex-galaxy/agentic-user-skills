@@ -38,7 +38,7 @@ describe('example page built with the kit', () => {
 });
 
 describe('diagram example pages', () => {
-  for (const name of ['flow', 'steps', 'compare', 'timeline', 'map', 'sequence']) {
+  for (const name of ['flow', 'steps', 'compare', 'timeline', 'map', 'sequence', 'motion']) {
     test(`kit-${name}.page.js passes every check with no overlap warning, and builds`, async () => {
       const file = join(SKILL_DIR, 'examples', `kit-${name}.page.js`);
       const report = checkPage(await loadPage(file));
