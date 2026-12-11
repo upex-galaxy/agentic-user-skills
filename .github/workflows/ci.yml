@@ -46,3 +46,22 @@ jobs:
           EOF
           bun skills/mkd/cli/index.ts /tmp/spec-ci.json --copy --no-open
           test -s ~/.mkd/deck-ci.html
+
+  illustrate-shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Baseline pages build and sizes
+        run: bun scripts/illustrate-baseline.ts measure
+      - name: Screenshots of the baseline pages
+        run: bun scripts/illustrate-baseline.ts shots "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: illustrate-baseline-shots
+          path: ${{ runner.temp }}/shots
+          retention-days: 30
