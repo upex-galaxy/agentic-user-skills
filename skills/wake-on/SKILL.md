@@ -1,6 +1,6 @@
 ---
 name: wake-on
-description: Watch something until a condition changes and wake the session when it does, at zero model tokens while waiting. Use this whenever the user wants to be told when something happens without polling by hand or spending tokens, even if they never say "watch" or "sentinel". Typical asks are waiting for a PR approval or review comment, a CI run to finish, a ticket status to change, a Playwright or CLI output to change, a file or endpoint to change. Spanish triggers include "centinela", "avísame cuando", "espera hasta que", "quédate escuchando", "vigila el PR", "despiértame cuando". A watcher keeps running through any number of events and ends when the user says so, or by itself when a PR it watches is merged or closed.
+description: Watch something until a condition changes and wake the session when it does, at zero model tokens while waiting. Use this whenever the user wants to be told when something happens without polling by hand or spending tokens, even if they never say "watch" or "sentinel". Typical asks are waiting for a PR approval or review comment, a Slack reply from someone, a CI run to finish, a ticket status to change, a Playwright or CLI output to change, a file or endpoint to change. Spanish triggers include "centinela", "avísame cuando", "espera hasta que", "quédate escuchando", "vigila el PR", "despiértame cuando". A watcher keeps running through any number of events and ends when the user says so, or by itself when a PR it watches is merged or closed.
 license: MIT
 metadata:
   author: UPEX Galaxy
@@ -83,6 +83,7 @@ still be running and its events are waiting in the log.
 |---|---|---|
 | `pr-review` | reviews, inline and plain comments (and their edits), PR state and review decision, from anyone except the PR author, any `IGNORE` logins and bots (whole logins, any case). Ends itself when the PR is merged or closed | `REPO`, `PR`, optional `IGNORE` (comma list), `INTERVAL` (120) |
 | `gh-run` | a GitHub Actions run and each of its jobs, every status or conclusion change | `REPO`, `RUN`, optional `INTERVAL` (60) |
+| `slack-reply` | every message (and edit) one person writes in one Slack conversation or thread after the watch started. Read-only, with a Slack user token cached outside the session, so the wait costs no Slack MCP calls. Setup and token order: [`references/slack-wait.md`](references/slack-wait.md) | `CHANNEL`, `FROM` (user id), optional `THREAD`, `OLDEST`, `INTERVAL` (60, min 30) |
 | `command` | anything a shell command prints. A line that appears or disappears is an event | `CMD`, optional `INTERVAL` (120) |
 
 `command` is the agnostic one and covers most new needs without writing a preset. Examples:

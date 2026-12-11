@@ -178,7 +178,7 @@ cmd_start() {
     sleep 0.5; i=$((i + 1))
   done
   echo "watch '$name' did NOT start. daemon.log / daemon.out say why:" >&2
-  tail -n 5 "$DLOG" "$D/daemon.out" 2>/dev/null >&2
+  tail -n 5 "$DLOG" "$D/daemon.out" >&2 2>/dev/null   # stdout to stderr first, then hide tail's own errors
   return 1
 }
 
