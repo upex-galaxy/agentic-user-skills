@@ -2,7 +2,7 @@
 
 `illustrate` separates **how the page looks** (`--look` / `--style`) from **how the argument is structured** (`--preset`). Any `page.js` can be rebuilt in any visual look without changing its drawings, because drawings use semantic CSS tokens (`--bg`, `--card`, `--ink`, `--mute`, `--acc`, `--soft`, `--ok`, `--warn`, `--bad`, `--on-acc`).
 
-Run `bun <skill>/cli/index.ts presets` to print the current list.
+Run `bun <skill>/cli/index.ts presets` to print the current list. A third choice, the **form** (what the screens draw), sits beside these two: [forms.md](forms.md).
 
 ## Visual looks (`--look` / `--style`)
 

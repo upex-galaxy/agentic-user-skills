@@ -1,5 +1,5 @@
 // Composition helpers: turn a layout result into drawn nodes and edges in one call each.
-import { edge, node } from './base.js';
+import { edge, esc, motion, node } from './base.js';
 import { connect, createRegistry } from './layout.js';
 
 /**
@@ -28,4 +28,23 @@ export function links(L, opts = {}) {
     const pts = L.points?.[`${a}>${b}`] ?? connect(reg, a, b, { route, gap: 4 }).pts;
     return edge(pts, { ...common, ...each?.(pair, i) });
   }).join('');
+}
+
+/**
+ * A boundary around some layout rects: a dashed rounded box with a label chip on its top edge. Draw it BEFORE the nodes.
+ * `ids` names rects of the layout `L`. opts: label, pad (default 16), step, anim, key. Use it for ownership, trust zones
+ * and "everything in here belongs together".
+ */
+export function contain(L, ids, o = {}) {
+  const rects = ids.map((id) => {
+    if (!L.rects[id]) { throw new Error(`Unknown node "${id}" (known: ${Object.keys(L.rects).join(', ')})`); }
+    return L.rects[id];
+  });
+  const pad = o.pad ?? 16;
+  const x = Math.min(...rects.map(r => r.x)) - pad;
+  const y = Math.min(...rects.map(r => r.y)) - pad - 8;
+  const w = Math.max(...rects.map(r => r.x + r.w)) + pad - x;
+  const h = Math.max(...rects.map(r => r.y + r.h)) + pad - y;
+  const tag = o.label ? `<text x="${x + 14}" y="${y + 6}" class="s start" font-size="13">${esc(o.label)}</text>` : '';
+  return `<g${motion(o)}><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" class="soft dash"/>${tag}</g>`;
 }

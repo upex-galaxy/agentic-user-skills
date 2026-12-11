@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { callout, chip, edge, esc, fitWidth, group, icon, label, node, scene, textWidth } from './base.js';
-import { links, nodes } from './compose.js';
+import { contain, links, nodes } from './compose.js';
 import { layeredDagre } from './dagre.js';
 import { layered } from './layered.js';
 import { createRegistry } from './layout.js';
@@ -178,6 +178,18 @@ describe('compose', () => {
     const d = /d="M([\d.]+) [\d.]+/.exec(links(L, { route: 'straight' }))!;
     const x = Number(d[1]);
     expect(x).toBeGreaterThanOrEqual(L.rects.a.x + L.rects.a.w);
+  });
+});
+
+describe('contain', () => {
+  test('draws a labelled boundary around the named rects, padded, and rejects unknown ids', () => {
+    const L = layered(['a', 'b', 'c'], [['a', 'b'], ['b', 'c']], { w: 80, h: 40, x: 0, y: 0 });
+    const svg = contain(L, ['b', 'c'], { label: 'Private zone', pad: 10 });
+    expect(svg).toContain('Private zone');
+    expect(svg).toContain('class="soft dash"');
+    const x = Number(/<rect x="([-\d.]+)"/.exec(svg)![1]);
+    expect(x).toBe(L.rects.b.x - 10);
+    expect(() => contain(L, ['zzz'])).toThrow('Unknown node "zzz"');
   });
 });
 
