@@ -64,7 +64,7 @@ async function shots(outDir: string, dir = PAGES) {
   const chrome = launchChrome('about:blank', binary, { args: [`--remote-debugging-port=${port}`, '--hide-scrollbars', '--disable-gpu', '--no-sandbox'] });
   try {
     let target: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 50 && !target; i++) {
+    for (let i = 0; i < 150 && !target; i++) {
       try {
         const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as Array<{ type: string, webSocketDebuggerUrl: string }>;
         target = list.find(t => t.type === 'page');
