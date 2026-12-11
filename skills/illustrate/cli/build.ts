@@ -1,6 +1,8 @@
 // Joins the engine and one page.js into a self-contained index.html (works from file://, no requests).
+import type { BunPlugin } from 'bun';
 import type { Page, Report } from './page.ts';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import strings from '../engine/strings.json';
@@ -8,6 +10,22 @@ import { checkPage, LOOKS, resolveLook } from './page.ts';
 import { datedDir, isInside, outputRoot, SKILL_DIR, slugify } from './paths.ts';
 
 const ENGINE = join(SKILL_DIR, 'engine');
+
+/** `import { layered } from 'illustrate/kit'` and `'illustrate/kit/dagre'` resolve to the skill's engine (Bun's runtime plugins do not resolve bare names, so the page is bundled first). */
+const kitPlugin: BunPlugin = {
+  name: 'illustrate-kit',
+  setup(b) {
+    b.onResolve({ filter: /^illustrate\/kit(?:\/dagre)?$/ }, args => ({ path: join(ENGINE, 'kit', args.path.endsWith('/dagre') ? 'dagre.js' : 'index.js') }));
+  },
+};
+
+/** Kit icons are written to the page only when the page's code names them (`icon('queue')` or `#i-queue`). */
+export function kitSymbols(bundle: string): string {
+  return readFileSync(join(ENGINE, 'symbols-kit.svg'), 'utf8').split('\n').filter((line) => {
+    const name = /id="i-([a-z-]+)"/.exec(line)?.[1];
+    return name && new RegExp(`(["'\`])${name}\\1|\\bi-${name}\\b`).test(bundle);
+  }).join('');
+}
 
 export class PageError extends Error {
   constructor(readonly report: Report) {
@@ -50,7 +68,7 @@ export function renderHtml(page: Page, bundle: string): string {
   const css = withSchemeFallback(readFileSync(join(ENGINE, 'looks', `${lookName}.css`), 'utf8'))
     + readFileSync(join(ENGINE, 'shell.css'), 'utf8')
     + (page.css ?? '');
-  const symbols = readFileSync(join(ENGINE, 'symbols.svg'), 'utf8') + (page.symbols ?? '');
+  const symbols = readFileSync(join(ENGINE, 'symbols.svg'), 'utf8') + kitSymbols(bundle) + (page.symbols ?? '');
 
   const hasBot = page.screens.some(s => Boolean(s.bot));
   const renderBot = (bot?: string | string[]) => {
@@ -109,8 +127,18 @@ ${screens}
 }
 
 export async function loadPage(file: string): Promise<Page> {
-  const mod = await import(`${pathToFileURL(resolve(file)).href}?t=${Date.now()}`) as { default?: Page };
-  return mod.default as Page;
+  const source = resolve(file);
+  // Bundle first so `illustrate/kit` resolves; the copy lives in the OS temp folder and is removed after the import.
+  const built = await Bun.build({ entrypoints: [source], target: 'bun', format: 'esm', plugins: [kitPlugin] });
+  if (!built.success) { throw new Error(`page.js does not bundle:\n${built.logs.map(String).join('\n')}`); }
+  const tmp = mkdtempSync(join(tmpdir(), 'illustrate-page-'));
+  try {
+    const copy = join(tmp, 'page.mjs');
+    writeFileSync(copy, await built.outputs[0].text());
+    const mod = await import(`${pathToFileURL(copy).href}?t=${Date.now()}`) as { default?: Page };
+    return mod.default as Page;
+  }
+  finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
 /** The default output folder: next to a page.js that already lives under the output root, else a dated folder there. */
@@ -137,7 +165,7 @@ export async function build(file: string, out?: string, look?: string): Promise<
     `import { boot } from ${JSON.stringify(join(ENGINE, 'runtime.js'))};`,
     `boot(page, ${JSON.stringify(strings[page.lang])});`,
   ].join('\n');
-  const built = await Bun.build({ entrypoints: [entry], files: { [entry]: code }, target: 'browser', format: 'esm' });
+  const built = await Bun.build({ entrypoints: [entry], files: { [entry]: code }, target: 'browser', format: 'esm', plugins: [kitPlugin] });
   if (!built.success) { throw new Error(`bundle failed:\n${built.logs.map(String).join('\n')}`); }
 
   mkdirSync(outDir, { recursive: true });

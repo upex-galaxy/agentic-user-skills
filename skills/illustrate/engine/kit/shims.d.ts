@@ -1,0 +1,6 @@
+// The kit is plain browser JS (no build step, no types); tests import it untyped.
+declare module '*/kit/index.js';
+declare module '*/base.js';
+declare module '*/layered.js';
+declare module '*/compose.js';
+declare module '*/dagre.js';
