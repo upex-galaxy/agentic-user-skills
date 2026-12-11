@@ -21,7 +21,7 @@ export default {
       bot: ['hey! a checkout feels like one click but it is a relay race', 'watch the line because it never goes back, it only moves forward'],
       steps: 3,
       draw: (ctx) => {
-        const L = layered(['browser', 'gateway', 'orders', 'store'], [['browser', 'gateway'], ['gateway', 'orders'], ['orders', 'store']], { w: 96, h: 76, gapRank: 44, maxW: ctx.narrow ? W : undefined });
+        const L = layered(['browser', 'gateway', 'orders', 'store'], [['browser', 'gateway'], ['gateway', 'orders'], ['orders', 'store']], { w: 96, h: 76, gapRank: 64, maxW: ctx.narrow ? W : undefined });
         return scene('A request moves from the browser through a gateway and an order service to a store', L.bounds, `
           ${nodes(L, { browser: { text: 'Browser', icon: 'laptop' }, gateway: { text: 'Gateway', icon: 'gateway' }, orders: { text: 'Orders', icon: 'gear' }, store: { text: 'Store', icon: 'db' } })}
           ${links(L, { cls: 'ln-acc', draw: true, each: (_, i) => ({ step: i + 1 }) })}`);

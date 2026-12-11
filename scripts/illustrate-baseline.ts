@@ -5,12 +5,12 @@
  *   bun scripts/illustrate-baseline.ts shots <outDir>     the same pages as PNGs, wide and narrow, light and dark (needs Chrome: CI only)
  * Tokens are an estimate (bytes / 4), not a metered count. Output goes to a temp folder, never into the repo.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { findChrome } from '../skills/explain/cli/chrome.ts';
+import { CdpClient } from '../skills/explain/cli/cdp.ts';
+import { findChrome, launchChrome } from '../skills/explain/cli/chrome.ts';
 import { build } from '../skills/illustrate/cli/build.ts';
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -52,28 +52,47 @@ function table({ rows, readBytes }: Awaited<ReturnType<typeof measure>>): string
   return lines.join('\n');
 }
 
-function shoot(chrome: string, url: string, file: string, w: number, h: number, dark: boolean) {
-  const args = ['--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--virtual-time-budget=8000', `--window-size=${w},${h}`, `--screenshot=${file}`];
-  if (dark) { args.push('--force-dark-mode', '--enable-features=WebContentsForceDark'); }
-  const r = spawnSync(chrome, [...args, url], { encoding: 'utf8', timeout: 60_000 });
-  if (r.status !== 0) { throw new Error(`chrome failed for ${url}: ${r.stderr.slice(0, 300)}`); }
-}
+const SIZES = [{ tag: 'wide', w: 1280, h: 800, dark: false }, { tag: 'narrow', w: 400, h: 800, dark: false }, { tag: 'dark', w: 1280, h: 800, dark: true }];
 
+/** One Chrome over CDP for the whole run: a hash change per screen is what a reader's scroll does, and it needs real time for the reveal. */
 async function shots(outDir: string, dir = PAGES) {
-  const chrome = findChrome();
-  if (!chrome) { throw new Error('no Chrome or Chromium found'); }
+  const binary = findChrome();
+  if (!binary) { throw new Error('no Chrome or Chromium found'); }
   const { htmlDirs } = await measure(dir, [join(SKILL, 'examples/kit.page.js')]);
   mkdirSync(outDir, { recursive: true });
-  for (const [name, d] of Object.entries(htmlDirs)) {
-    const html = readFileSync(join(d, 'index.html'), 'utf8');
-    const ids = [...html.matchAll(/<section class="screen" id="s-([a-z0-9-]+)"/g)].map(m => m[1]);
-    for (const id of ids) {
-      const url = `${pathToFileURL(join(d, 'index.html')).href}#${id}`;
-      shoot(chrome, url, join(outDir, `${name}-${id}-wide.png`), 1280, 800, false);
-      shoot(chrome, url, join(outDir, `${name}-${id}-narrow.png`), 400, 800, false);
-      shoot(chrome, url, join(outDir, `${name}-${id}-dark.png`), 1280, 800, true);
+  const port = 9300 + Math.floor(Math.random() * 500);
+  const chrome = launchChrome('about:blank', binary, { args: [`--remote-debugging-port=${port}`, '--hide-scrollbars', '--disable-gpu', '--no-sandbox'] });
+  try {
+    let target: { webSocketDebuggerUrl: string } | undefined;
+    for (let i = 0; i < 50 && !target; i++) {
+      try {
+        const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as Array<{ type: string, webSocketDebuggerUrl: string }>;
+        target = list.find(t => t.type === 'page');
+      }
+      catch { await Bun.sleep(200); }
     }
+    if (!target) { throw new Error(`Chrome did not open its debugging port: ${chrome.stderrTail()}`); }
+    const cdp = await CdpClient.connect(target.webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    for (const [name, d] of Object.entries(htmlDirs)) {
+      const file = join(d, 'index.html');
+      const ids = [...readFileSync(file, 'utf8').matchAll(/<section class="screen" id="s-([a-z0-9-]+)"/g)].map(m => m[1]);
+      for (const size of SIZES) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: size.w, height: size.h, deviceScaleFactor: 1, mobile: size.tag === 'narrow' });
+        await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: size.dark ? 'dark' : 'light' }] });
+        await cdp.send('Page.navigate', { url: pathToFileURL(file).href });
+        await Bun.sleep(800);
+        for (const id of ids) {
+          await cdp.send('Runtime.evaluate', { expression: `location.hash = '#${id}'` });
+          await Bun.sleep(2200);
+          const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+          await Bun.write(join(outDir, `${name}-${id}-${size.tag}.png`), Buffer.from(String(shot.data), 'base64'));
+        }
+      }
+    }
+    cdp.close();
   }
+  finally { await chrome.kill(); }
 }
 
 if (import.meta.main) {
@@ -82,6 +101,6 @@ if (import.meta.main) {
     const m = await measure();
     console.log(arg === '--json' ? JSON.stringify({ rows: m.rows, readBytes: m.readBytes }, null, 2) : table(m));
   }
-  else if (cmd === 'shots' && arg) { await shots(resolve(arg)); console.log(`screenshots in ${resolve(arg)}`); }
+  else if (cmd === 'shots' && arg) { await shots(resolve(arg)); console.log(`screenshots in ${resolve(arg)}`); process.exit(0); }
   else { console.error('usage: illustrate-baseline.ts measure [--json] | shots <outDir>'); process.exit(2); }
 }
