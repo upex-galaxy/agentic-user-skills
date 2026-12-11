@@ -58,13 +58,13 @@ const SIZES = [{ tag: 'wide', w: 1280, h: 800, dark: false }, { tag: 'narrow', w
 async function shots(outDir: string, dir = PAGES) {
   const binary = findChrome();
   if (!binary) { throw new Error('no Chrome or Chromium found'); }
-  const { htmlDirs } = await measure(dir, [join(SKILL, 'examples/kit.page.js')]);
+  const { htmlDirs } = await measure(dir, readdirSync(join(SKILL, 'examples')).filter(f => /^kit.*\.page\.js$/.test(f)).map(f => join(SKILL, 'examples', f)));
   mkdirSync(outDir, { recursive: true });
   const port = 9300 + Math.floor(Math.random() * 500);
   const chrome = launchChrome('about:blank', binary, { args: [`--remote-debugging-port=${port}`, '--hide-scrollbars', '--disable-gpu', '--no-sandbox'] });
   try {
     let target: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 50 && !target; i++) {
+    for (let i = 0; i < 150 && !target; i++) {
       try {
         const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as Array<{ type: string, webSocketDebuggerUrl: string }>;
         target = list.find(t => t.type === 'page');

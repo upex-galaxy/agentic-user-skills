@@ -8,6 +8,22 @@ export const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').r
 /** Estimated width of a label in px (size defaults to the 15px body text). */
 export const textWidth = (s, size = 15) => [...String(s)].length * size * CHAR_W;
 
+/**
+ * Greedy word wrap by the width estimate: an array of lines no wider than `maxPx` (a single long word keeps its own line).
+ * `size` defaults to the 15px body text.
+ */
+export function wrap(text, maxPx, size = 15) {
+  const lines = [];
+  let cur = '';
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    const next = cur ? `${cur} ${word}` : word;
+    if (cur && textWidth(next, size) > maxPx) { lines.push(cur); cur = word; }
+    else { cur = next; }
+  }
+  if (cur) { lines.push(cur); }
+  return lines;
+}
+
 /** Motion attributes shared by every component: step, anim, delay, ms. */
 function motion(o = {}) {
   return [
