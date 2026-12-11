@@ -42,10 +42,11 @@ export default {
         const jobs = { gateway: 'Checks the token', orders: 'Prices the cart', store: 'Saves the order' };
         const L = grid(['gateway', 'orders', 'store'], { cols: ctx.narrow ? 1 : 3, w: 96, h: 72, gap: 24, x: 0, y: 0 });
         const pick = L.rects[ctx.state.pick];
+        const spec = { gateway: { text: 'Gateway', icon: 'vpn' }, orders: { text: 'Orders', icon: 'gear' }, store: { text: 'Store', icon: 'db' } };
+        spec[ctx.state.pick].cls = 'soft';
         const note = { x: 0, y: L.bounds.h + 28, w: Math.max(L.bounds.w, textWidth(jobs[ctx.state.pick]) + 40), h: 44 };
         return scene('Three stops and the job of the selected one', { ...L.bounds, h: note.y + note.h }, `
-          ${nodes(L, { gateway: { text: 'Gateway', icon: 'vpn' }, orders: { text: 'Orders', icon: 'gear' }, store: { text: 'Store', icon: 'db' } }, { cls: 'box' })}
-          ${nodes({ rects: { [ctx.state.pick]: pick } }, { [ctx.state.pick]: { text: ctx.state.pick[0].toUpperCase() + ctx.state.pick.slice(1), cls: 'soft' } })}
+          ${nodes(L, spec)}
           ${callout(note, jobs[ctx.state.pick], { tail: [pick.x + pick.w / 2, pick.y + pick.h], anim: 'rise' })}`);
       },
       out: ctx => `Job of ${ctx.state.pick}`,

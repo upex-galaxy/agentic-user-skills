@@ -144,6 +144,7 @@ describe('base components', () => {
     expect(label(5, 10, ['one', 'two'], { lh: 18, cls: 's' })).toContain('y="28"');
     expect(icon('queue', 1, 2, 24, 'acc')).toBe('<use href="#i-queue" x="1" y="2" width="24" height="24" color="var(--acc)"/>');
     expect(callout({ x: 0, y: 0, w: 100, h: 40 }, 'Hi', { tail: [50, 60] })).toContain('M42 40L50 60L58 40z');
+    expect(callout({ x: 0, y: 50, w: 100, h: 40 }, 'Hi', { tail: [50, 20] })).toContain('M42 50L50 20L58 50z');
     expect(chip(100, 20, 'ok')).toContain('<rect x="');
   });
 });

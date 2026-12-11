@@ -109,7 +109,11 @@ export function group(children, o = {}) {
 export function callout(r, text, o = {}) {
   const lines = Array.isArray(text) ? text : [text];
   const y0 = r.y + (r.h - lines.length * 20) / 2 + 15;
-  const tail = o.tail ? `<path d="M${r.x + r.w / 2 - 8} ${r.y + r.h}L${o.tail[0]} ${o.tail[1]}L${r.x + r.w / 2 + 8} ${r.y + r.h}z" class="soft"/>` : '';
+  // The tail leaves the top edge when its tip is above the box, else the bottom edge. Its base is centered under the tip.
+  const above = o.tail && o.tail[1] < r.y;
+  const baseY = above ? r.y : r.y + r.h;
+  const baseX = o.tail ? Math.min(Math.max(o.tail[0], r.x + 20), r.x + r.w - 20) : 0;
+  const tail = o.tail ? `<path d="M${baseX - 8} ${baseY}L${o.tail[0]} ${o.tail[1]}L${baseX + 8} ${baseY}z" class="soft"/>` : '';
   const body = lines.map((t, i) => `<text x="${r.x + r.w / 2}" y="${y0 + i * 20}" class="${o.textCls ?? ''}">${esc(t)}</text>`).join('');
   return `<g${motion(o)}>${tail}<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="10" class="${o.cls ?? 'soft'}"/>${body}</g>`;
 }
