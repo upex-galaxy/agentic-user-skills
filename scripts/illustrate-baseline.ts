@@ -8,7 +8,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { findChrome } from '../skills/explain/cli/chrome.ts';
 import { build } from '../skills/illustrate/cli/build.ts';
@@ -29,17 +29,17 @@ export function pageFiles(dir = PAGES): string[] {
 
 export interface Row { name: string, pageJsBytes: number, pageJsTokens: number, htmlBytes: number, warnings: number, screens: number }
 
-export async function measure(dir = PAGES): Promise<{ rows: Row[], readBytes: number, htmlDirs: Record<string, string> }> {
+export async function measure(dir = PAGES, extra: string[] = []): Promise<{ rows: Row[], readBytes: number, htmlDirs: Record<string, string> }> {
   const tmp = mkdtempSync(join(tmpdir(), 'illustrate-baseline-'));
   const rows: Row[] = [];
   const htmlDirs: Record<string, string> = {};
-  for (const f of pageFiles(dir)) {
-    const name = f.replace('.page.js', '');
+  for (const file of [...pageFiles(dir).map(f => join(dir, f)), ...extra]) {
+    const name = basename(file).replace('.page.js', '');
     const out = join(tmp, name);
-    const { indexHtml, report } = await build(join(dir, f), out);
+    const { indexHtml, report } = await build(file, out);
     htmlDirs[name] = out;
-    const src = readFileSync(join(dir, f), 'utf8');
-    rows.push({ name, pageJsBytes: size(join(dir, f)), pageJsTokens: tokens(size(join(dir, f))), htmlBytes: size(indexHtml), warnings: report.warnings.length, screens: (src.match(/^\s{6}id: '/gm) ?? []).length });
+    const src = readFileSync(file, 'utf8');
+    rows.push({ name, pageJsBytes: size(file), pageJsTokens: tokens(size(file)), htmlBytes: size(indexHtml), warnings: report.warnings.length, screens: (src.match(/^\s{6}id: '/gm) ?? []).length });
   }
   const readBytes = READ_FILES.reduce((s, f) => s + size(join(SKILL, f)), 0);
   return { rows, readBytes, htmlDirs };
@@ -62,7 +62,7 @@ function shoot(chrome: string, url: string, file: string, w: number, h: number, 
 async function shots(outDir: string, dir = PAGES) {
   const chrome = findChrome();
   if (!chrome) { throw new Error('no Chrome or Chromium found'); }
-  const { htmlDirs } = await measure(dir);
+  const { htmlDirs } = await measure(dir, [join(SKILL, 'examples/kit.page.js')]);
   mkdirSync(outDir, { recursive: true });
   for (const [name, d] of Object.entries(htmlDirs)) {
     const html = readFileSync(join(d, 'index.html'), 'utf8');
