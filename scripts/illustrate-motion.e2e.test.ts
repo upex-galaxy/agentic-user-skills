@@ -48,7 +48,8 @@ async function finalFrames(html: string, reduce: boolean): Promise<string[]> {
       await Bun.sleep(reduce ? 600 : 5000);
     }
     await Bun.sleep(reduce ? 300 : 3000);
-    const frames = await evalJs('[...document.querySelectorAll(".screen .art")].map(a => a.innerHTML)') as string[];
+    // An emptied style attribute (left by a finished draw-on) is no visual difference.
+    const frames = await evalJs('[...document.querySelectorAll(".screen .art")].map(a => a.innerHTML.replaceAll(\' style=""\', \'\'))') as string[];
     cdp.close();
     return frames;
   }
