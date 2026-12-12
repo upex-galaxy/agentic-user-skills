@@ -1,4 +1,4 @@
-/* hologram: projected HUD. Deep space navy, cyan light, amber focus; dark by default, a pale blueprint in light mode. */
+/* lumen: projected HUD. Deep space navy, cyan light, amber focus; dark by default, a pale blueprint in light mode. */
 :root {
   --bg: light-dark(#edf6fb, #030811);
   --card: light-dark(#ffffff, #081522);

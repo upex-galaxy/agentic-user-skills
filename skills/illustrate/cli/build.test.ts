@@ -317,15 +317,15 @@ describe('scroll template', () => {
   });
 });
 
-describe('hologram look and gallery', () => {
+describe('Lumen look and gallery', () => {
   const page = join(SKILL_DIR, 'examples', 'kit.page.js');
 
-  test('the HUD layer is bundled only for hologram, which opens dark', async () => {
-    const out = join(temp, 'holo');
-    const holo = readFileSync((await build(page, out, 'hologram')).indexHtml, 'utf8');
-    expect(holo).toContain('holo-telemetry');
-    expect(holo).toContain('dataset.theme=\'dark\'');
-    expect(readFileSync((await build(page, out, 'developer')).indexHtml, 'utf8')).not.toContain('holo-telemetry');
+  test('the HUD layer is bundled only for lumen, which opens dark', async () => {
+    const out = join(temp, 'lumen');
+    const lumen = readFileSync((await build(page, out, 'lumen')).indexHtml, 'utf8');
+    expect(lumen).toContain('lumen-telemetry');
+    expect(lumen).toContain('dataset.theme=\'dark\'');
+    expect(readFileSync((await build(page, out, 'developer')).indexHtml, 'utf8')).not.toContain('lumen-telemetry');
   });
 
   test('gallery writes one file per look and an index that links each', async () => {

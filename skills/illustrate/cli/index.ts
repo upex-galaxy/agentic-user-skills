@@ -16,7 +16,7 @@ import { datedDir, SKILL_DIR, slugify } from './paths.ts';
 import { checkScroll, createScroll } from './scroll.ts';
 
 const USAGE = `illustrate <command>
-  new <slug> [--preset concept|system|procedure|pitch] [--look executive|developer|mentor|playful|editorial|folio|hologram]
+  new <slug> [--preset concept|system|procedure|pitch] [--look executive|developer|mentor|playful|editorial|folio|lumen]
       Create <root>/<yyyy-mm-dd>-<slug>/page.js from the starting page; prints its path.
   new <slug> --format scroll
       Create <root>/<yyyy-mm-dd>-<slug>/index.html from the scroll template (EN/ES + light/dark, one file); prints its path.

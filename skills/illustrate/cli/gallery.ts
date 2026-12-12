@@ -9,7 +9,7 @@ const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 
 export function galleryIndex(title: string, lang: keyof typeof strings): string {
   const t = strings[lang];
-  const order = ['hologram', ...LOOKS.filter(l => l !== 'hologram')] as const;
+  const order = ['lumen', ...LOOKS.filter(l => l !== 'lumen')] as const;
   const cards = order.map(l => `<li><a href="${l}.html"><b>${l}</b><span>${escape(t.looks[l])}</span></a></li>`).join('\n');
   return `<!doctype html>
 <html lang="${lang}">

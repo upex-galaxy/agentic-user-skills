@@ -1,6 +1,6 @@
-# Look `hologram`: the diagram as a projection
+# Look `lumen` (Lumen): the diagram as a projection
 
-`--look hologram` (alias `lumen`) on any `page.js`. The drawings stay as written; a HUD layer (`engine/hud.js`, `engine/hud.css`) is bundled only for this look. Offline, system fonts, dark by default (`T` gives a pale blueprint).
+`--look lumen` on any `page.js`. The drawings stay as written; a HUD layer (`engine/hud.js`, `engine/hud.css`) is bundled only for this look. Offline, system fonts, dark by default (`T` gives a pale blueprint).
 
 ## What the layer adds
 
@@ -26,4 +26,4 @@ With reduced motion the page keeps the frames and drops boot, particles, sparks,
 
 ## Verify
 
-`finalize <dir> --look hologram`, then in a real browser: `P` advances through steps and screens, an arrow key stops it, `T` switches to the blueprint, and the console stays empty.
+`finalize <dir> --look lumen`, then in a real browser: `P` advances through steps and screens, an arrow key stops it, `T` switches to the blueprint, and the console stays empty.

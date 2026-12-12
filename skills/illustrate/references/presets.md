@@ -14,7 +14,7 @@ Run `bun <skill>/cli/index.ts presets` to print the current list. A third choice
 | `playful` | Vivid violet + coral + sunshine on clean bright/deep violet surfaces, geometric sans | Crisp 2px ink borders, hard offset shadow, springy overshoot easing | Product launches, storytelling, creative explainers, broad audiences |
 | `editorial` | Pure paper & ink, restrained cobalt accent, Tufte-style serif + sans | Flat, zero shadow, maximum contrast and breathing room | Data-focused explainers, essays, crisp technical references |
 | `folio` | Warm paper / charcoal, ink blue accent, serif headings over a humanist sans (Newsreader and IBM Plex from Google Fonts, Georgia and system fallbacks offline) | Flat cards, hairline rules, calm motion | Long reads, audits, briefs, reports; pairs with the scroll format |
-| `hologram` | Deep space navy and cyan light, amber reticle; pale blueprint in light mode | HUD frames, energy along the wires, guided tour, voice ([hologram.md](hologram.md)) | Wow demos; showing how a system, fleet or flow works |
+| `lumen` | Deep space navy and cyan light, amber reticle; pale blueprint in light mode | HUD frames, energy along the wires, guided tour, voice ([lumen.md](lumen.md)) | Wow demos; showing how a system, fleet or flow works |
 
 All seven looks are tested to meet **WCAG 4.5:1 contrast** for every text token on both `bg` and `card`, in both light and dark modes.
 

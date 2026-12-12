@@ -1,6 +1,6 @@
 ---
 name: illustrate
-description: "Self-contained didactic HTML page: scroll-and-keyboard-first screens, diagrams and motion built from data, active checks, and seven looks including a holographic HUD with a guided tour. Use when the user says to illustrate a topic, or asks for an HTML page to understand, teach, pitch or show an idea. It builds HTML, not images or video (explain); not for slides, a single diagram, editable documents, or decisions that wait for an answer (mkd)."
+description: "Self-contained didactic HTML page: scroll-and-keyboard-first screens, diagrams and motion built from data, active checks, and seven looks including Lumen, a holographic HUD with a guided tour. Use when the user says to illustrate a topic, or asks for an HTML page to understand, teach, pitch or show an idea. It builds HTML, not images or video (explain); not for slides, a single diagram, editable documents, or decisions that wait for an answer (mkd)."
 license: MIT
 compatibility: [claude-code, opencode, cursor, codex]
 allowed-tools: Bash(bun:*)
@@ -30,7 +30,7 @@ That bare ask means the full page, built without a questionnaire: run the loop a
 | `gallery <dir> --out <out>` | every preset or style at once; `finalize` first, it only builds | [presets](references/presets.md) |
 | `--format scroll` | a long read | [scroll](references/scroll.md) |
 
-**Look:** the one named. A wow demo, hologram, HUD, "Jarvis" or "show me how it flows" is [hologram](references/hologram.md). Else the audience picks ([audience](references/audience.md)).
+**Look:** the one named. A wow demo, "Lumen", hologram, HUD, "Jarvis" or "show me how it flows" is [Lumen](references/lumen.md). Else the audience picks ([audience](references/audience.md)).
 
 ## Loop
 

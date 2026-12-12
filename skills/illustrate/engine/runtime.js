@@ -400,7 +400,7 @@ export function boot(page, t) {
       applySteps(v);
       return;
     }
-    // The guided tour (hologram HUD) steps on its own clock.
+    // The guided tour (Lumen HUD) steps on its own clock.
     if (document.documentElement.dataset.tour === 'on') { return; }
     const base = 550;
     const gap = 750;

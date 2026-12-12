@@ -67,7 +67,7 @@ export function renderHtml(page: Page, bundle: string): string {
   const lookName = resolveLook(page.look) ?? LOOKS[0];
   const css = withSchemeFallback(readFileSync(join(ENGINE, 'looks', `${lookName}.css`), 'utf8'))
     + readFileSync(join(ENGINE, 'shell.css'), 'utf8')
-    + (lookName === 'hologram' ? readFileSync(join(ENGINE, 'hud.css'), 'utf8') : '')
+    + (lookName === 'lumen' ? readFileSync(join(ENGINE, 'hud.css'), 'utf8') : '')
     + (page.css ?? '');
   const symbols = readFileSync(join(ENGINE, 'symbols.svg'), 'utf8') + kitSymbols(bundle) + (page.symbols ?? '');
 
@@ -104,7 +104,7 @@ export function renderHtml(page: Page, bundle: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="illustrate">
 <meta name="color-scheme" content="light dark">
-<script>${lookName === 'hologram' ? 'document.documentElement.dataset.theme=\'dark\';' : ''}try{var v=localStorage.getItem('illustrate-theme');if(v==='light'||v==='dark')document.documentElement.dataset.theme=v}catch(e){}</script>
+<script>${lookName === 'lumen' ? 'document.documentElement.dataset.theme=\'dark\';' : ''}try{var v=localStorage.getItem('illustrate-theme');if(v==='light'||v==='dark')document.documentElement.dataset.theme=v}catch(e){}</script>
 ${lookName === 'folio' ? `<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="${FOLIO_FONTS}">\n` : ''}<link rel="icon" href="data:,">
 <title>${escape(page.title)}</title>
 <style>
@@ -161,12 +161,12 @@ export async function build(file: string, out?: string, look?: string): Promise<
   if (report.errors.length) { throw new PageError(report); }
 
   const entry = join(ENGINE, '__entry.js');
-  const holo = resolveLook(page.look) === 'hologram';
+  const lumen = resolveLook(page.look) === 'lumen';
   const code = [
     `import page from ${JSON.stringify(source)};`,
     `import { boot } from ${JSON.stringify(join(ENGINE, 'runtime.js'))};`,
     `boot(page, ${JSON.stringify(strings[page.lang])});`,
-    ...(holo
+    ...(lumen
       ? [`import { hud } from ${JSON.stringify(join(ENGINE, 'hud.js'))};`, `hud(${JSON.stringify(strings[page.lang])}, ${JSON.stringify(page.lang)});`]
       : []),
   ].join('\n');

@@ -50,7 +50,7 @@
     "hudTourKey": "Recorrido guiado paso a paso",
     "hudVoiceKey": "Voz del guía",
     "looks": {
-      "hologram": "HUD holográfico: el diagrama se proyecta, la energía recorre los cables y hay recorrido guiado.",
+      "lumen": "Lumen, HUD holográfico: el diagrama se proyecta, la energía recorre los cables y hay recorrido guiado.",
       "executive": "Editorial corporativo, azul marino y esmeralda: propuestas y dirección.",
       "developer": "Terminal técnica con cian y rejilla de puntos: arquitectura y procesos.",
       "mentor": "Papel cálido y terracota: para enseñar desde cero.",
@@ -111,7 +111,7 @@
     "hudTourKey": "Guided step-by-step tour",
     "hudVoiceKey": "Guide voice",
     "looks": {
-      "hologram": "Holographic HUD: the diagram is projected, energy runs along the wires, with a guided tour.",
+      "lumen": "Lumen, a holographic HUD: the diagram is projected, energy runs along the wires, with a guided tour.",
       "executive": "Corporate editorial, navy and emerald: proposals and leadership.",
       "developer": "Technical terminal, cyan and dot grid: architecture and workflows.",
       "mentor": "Warm paper and terracotta: teaching from zero.",

@@ -1,4 +1,4 @@
-// HUD layer of the hologram look: everything it adds is decoration or a second way to drive what the engine already does.
+// HUD layer of the Lumen look: everything it adds is decoration or a second way to drive what the engine already does.
 // It reads the engine's DOM (the active screen, the steps that are revealed) and presses the engine's own buttons.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -25,12 +25,12 @@ export function hud(t, lang) {
   let touring = false;
 
   // ---------- room ----------
-  const room = make('div', 'holo-room', '<canvas></canvas><div class="holo-floor"></div>');
+  const room = make('div', 'lumen-room', '<canvas></canvas><div class="lumen-floor"></div>');
   room.setAttribute('aria-hidden', 'true');
   document.body.prepend(room);
-  const scan = make('div', 'holo-scan');
+  const scan = make('div', 'lumen-scan');
   scan.setAttribute('aria-hidden', 'true');
-  const telemetry = make('div', 'holo-telemetry');
+  const telemetry = make('div', 'lumen-telemetry');
   telemetry.setAttribute('aria-hidden', 'true');
   document.body.append(scan, telemetry);
 
@@ -59,12 +59,12 @@ export function hud(t, lang) {
   // ---------- projection frame around every stage ----------
   screens.forEach((sec, i) => {
     const stage = $('.stage', sec);
-    const caption = make('div', 'holo-caption', `<span><i></i>${t.hudProjection} <b>${two(i + 1)}</b></span><span></span>`);
+    const caption = make('div', 'lumen-caption', `<span><i></i>${t.hudProjection} <b>${two(i + 1)}</b></span><span></span>`);
     caption.lastElementChild.textContent = $('.eyebrow', sec)?.lastChild?.textContent?.trim() || title(sec);
-    const parts = [caption, ...['tl', 'tr', 'bl', 'br'].map(c => make('span', `holo-corner ${c}`)), make('div', 'holo-sweep'), make('div', 'holo-base'), make('div', 'holo-reticle')];
+    const parts = [caption, ...['tl', 'tr', 'bl', 'br'].map(c => make('span', `lumen-corner ${c}`)), make('div', 'lumen-sweep'), make('div', 'lumen-base'), make('div', 'lumen-reticle')];
     parts.forEach(p => p.setAttribute('aria-hidden', 'true'));
     stage.prepend(...parts);
-    const log = make('ol', 'holo-log');
+    const log = make('ol', 'lumen-log');
     log.setAttribute('aria-hidden', 'true');
     log.hidden = !$('.art [data-step], .art [data-lit]', sec);
     $('.art', sec).after(log);
@@ -91,14 +91,14 @@ export function hud(t, lang) {
     sparks = [];
     const svg = $('.art svg', active);
     if (!svg || reduced.matches) { return; }
-    $$('.holo-spark', svg).forEach(s => s.remove());
+    $$('.lumen-spark', svg).forEach(s => s.remove());
     const travelled = new Set($$('[data-travel]', svg).map(e => e.dataset.travel));
     $$(FLOWING, svg).forEach((path, i) => {
       if (path.classList.contains('dash') || travelled.has(path.id) || !path.getTotalLength) { return; }
       const length = path.getTotalLength();
       if (length < 24) { return; }
       const dot = document.createElementNS(SVG_NS, 'circle');
-      dot.setAttribute('class', 'holo-spark');
+      dot.setAttribute('class', 'lumen-spark');
       dot.setAttribute('r', '3');
       dot.setAttribute('aria-hidden', 'true');
       path.after(dot);
@@ -127,7 +127,7 @@ export function hud(t, lang) {
     const els = fresh.filter(e => e.isConnected && active.contains(e));
     fresh = [];
     if (!els.length) { return; }
-    const log = $('.holo-log', active);
+    const log = $('.lumen-log', active);
     for (const el of els) {
       const words = $$('text', el).map(x => x.textContent.trim()).filter(Boolean).slice(0, 3).join(' · ');
       if (words && log.lastElementChild?.textContent !== words) {
@@ -139,7 +139,7 @@ export function hud(t, lang) {
     while (log.children.length > 2) { log.firstElementChild.remove(); }
 
     const stage = $('.stage', active);
-    const reticle = $('.holo-reticle', stage);
+    const reticle = $('.lumen-reticle', stage);
     const boxes = els.filter(e => $('rect, text', e)).map(e => e.getBoundingClientRect()).filter(r => r.width > 4 && r.height > 4);
     if (!boxes.length || reduced.matches) { return; }
     const s = stage.getBoundingClientRect();
@@ -178,7 +178,7 @@ export function hud(t, lang) {
         const shown = Math.max(0, Math.min(b.dataset.full.length, left));
         left -= b.dataset.full.length;
         const rest = document.createElement('span');
-        rest.className = 'holo-rest';
+        rest.className = 'lumen-rest';
         rest.textContent = b.dataset.full.slice(shown);
         b.replaceChildren(b.dataset.full.slice(0, shown), rest);
       }
@@ -218,11 +218,11 @@ export function hud(t, lang) {
   // ---------- guided tour: presses Next on a clock ----------
   let tourTimer = 0;
   const next = $('#next');
-  const tourLabel = (mark, word) => `${mark} <span class="holo-word">${word}</span> <kbd>P</kbd>`;
+  const tourLabel = (mark, word) => `${mark} <span class="lumen-word">${word}</span> <kbd>P</kbd>`;
   const tourBtn = make('button', 'btn sm', tourLabel('▶', t.hudTour));
   tourBtn.setAttribute('aria-label', t.hudTourKey);
   tourBtn.type = 'button';
-  const voiceBtn = make('button', 'btn sm ghost holo-hide-narrow', `${t.hudVoice} <kbd>V</kbd>`);
+  const voiceBtn = make('button', 'btn sm ghost lumen-hide-narrow', `${t.hudVoice} <kbd>V</kbd>`);
   voiceBtn.type = 'button';
   voiceBtn.setAttribute('aria-pressed', 'false');
   voiceBtn.hidden = !voice;
@@ -292,9 +292,9 @@ export function hud(t, lang) {
   // ---------- follow the engine ----------
   function enter(sec) {
     active = sec;
-    const log = $('.holo-log', sec);
+    const log = $('.lumen-log', sec);
     log.replaceChildren();
-    $('.holo-reticle', sec).classList.remove('on');
+    $('.lumen-reticle', sec).classList.remove('on');
     wireSparks();
     type(sec);
     say(sec);
@@ -332,7 +332,7 @@ export function hud(t, lang) {
 
   // ---------- boot ----------
   if (!reduced.matches) {
-    const boot = make('div', 'holo-boot', '<div class="rings"><i></i><i></i><i></i></div><p></p>');
+    const boot = make('div', 'lumen-boot', '<div class="rings"><i></i><i></i><i></i></div><p></p>');
     boot.setAttribute('aria-hidden', 'true');
     $('p', boot).textContent = t.hudBoot;
     document.body.append(boot);
