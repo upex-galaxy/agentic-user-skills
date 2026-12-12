@@ -31,7 +31,7 @@ export function links(L, opts = {}) {
 }
 
 /**
- * A boundary around some layout rects: a dashed rounded box with a label chip on its top edge. Draw it BEFORE the nodes.
+ * A boundary around some layout rects: a dashed rounded box with its label inside the top edge. Draw it BEFORE the nodes.
  * `ids` names rects of the layout `L`. opts: label, pad (default 16), step, anim, key. Use it for ownership, trust zones
  * and "everything in here belongs together".
  */
@@ -45,6 +45,6 @@ export function contain(L, ids, o = {}) {
   const y = Math.min(...rects.map(r => r.y)) - pad - 8;
   const w = Math.max(...rects.map(r => r.x + r.w)) + pad - x;
   const h = Math.max(...rects.map(r => r.y + r.h)) + pad - y;
-  const tag = o.label ? `<text x="${x + 14}" y="${y + 6}" class="s start" font-size="13">${esc(o.label)}</text>` : '';
+  const tag = o.label ? `<text x="${x + 14}" y="${y + 19}" class="s start" font-size="13">${esc(o.label)}</text>` : '';
   return `<g${motion(o)}><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" class="soft dash"/>${tag}</g>`;
 }
