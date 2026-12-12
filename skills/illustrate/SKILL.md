@@ -1,6 +1,6 @@
 ---
 name: illustrate
-description: "Self-contained didactic HTML page: scroll-and-keyboard-first screens, diagrams and motion built from data, an audience question, a reliable map and active checks. Use when the user asks for an HTML page to understand, teach or pitch an idea. It builds HTML, not images or video (explain); not for slides, a single diagram, editable documents, or decisions that wait for an answer (mkd)."
+description: "Self-contained didactic HTML page: scroll-and-keyboard-first screens, diagrams and motion built from data, active checks, and seven looks including a holographic HUD with a guided tour. Use when the user says to illustrate a topic, or asks for an HTML page to understand, teach, pitch or show an idea. It builds HTML, not images or video (explain); not for slides, a single diagram, editable documents, or decisions that wait for an answer (mkd)."
 license: MIT
 compatibility: [claude-code, opencode, cursor, codex]
 allowed-tools: Bash(bun:*)
@@ -15,7 +15,22 @@ You write one `page.js`: screens of animated SVG, drawn mostly by kit components
 
 ## Principle: the illustration shapes the content
 
-Designing the visual forces a better explanation. Before any code, reshape the source with [references/teaching-guide.md](references/teaching-guide.md): start from the learner's mission, pass the "con manzanas" test (one everyday analogy whose parts map 1 to 1), design each screen's visual change first and write the headline as its punchline, and include at least one `check`.
+Before any code, reshape the source with [references/teaching-guide.md](references/teaching-guide.md): start from the learner's mission, pass the "con manzanas" test (one everyday analogy whose parts map 1 to 1), design each screen's visual change first and write the headline as its punchline, and include at least one `check`.
+
+## "Illustrate this topic": use all of it
+
+That bare ask means the full page, built without a questionnaire: run the loop and use every row the content can carry.
+
+| Feature | Use when | Reference in `references/` |
+|---|---|---|
+| Forms and kit diagrams | parts, order, options, time, messages | [forms](references/forms.md), [kit](references/kit.md) |
+| Motion: token, morph, focus, lit, queue, evaluate, travel, count | something moves or is checked | [kit](references/kit.md) |
+| `controls`, `data-open`, `more`, `data-jump` | the reader tries a case, digs in or goes back | [page-js](references/page-js.md) |
+| `check`, `bot` | every page | [teaching-guide](references/teaching-guide.md) |
+| `gallery <dir> --out <out>` | every preset or style at once; `finalize` first, it only builds | [presets](references/presets.md) |
+| `--format scroll` | a long read | [scroll](references/scroll.md) |
+
+**Look:** the one named. A wow demo, hologram, HUD, "Jarvis" or "show me how it flows" is [hologram](references/hologram.md). Else the audience picks ([audience](references/audience.md)).
 
 ## Loop
 
@@ -32,6 +47,4 @@ To keep the main session light, hand the whole loop to a subagent or a worker wi
 
 Rules every page follows (words per screen, `bot`, motion, links, footprint): [references/rules.md](references/rules.md).
 
-## Long reads
-
-For a dense report or audit instead of one idea per screen: `new <slug> --format scroll`, then [references/scroll.md](references/scroll.md). Example: [examples/scroll.harness.html](examples/scroll.harness.html).
+Long-read example: [examples/scroll.harness.html](examples/scroll.harness.html).

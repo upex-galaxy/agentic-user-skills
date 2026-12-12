@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'bun:test';
 import strings from '../engine/strings.json';
 import { build, defaultOutDir, PageError, withSchemeFallback } from './build.ts';
+import { gallery } from './gallery.ts';
 import { checkPage, countWords, LOOKS, overlapWarnings, resolveLook } from './page.ts';
 import { isInside, SKILL_DIR, slugify } from './paths.ts';
 import { checkScroll, SCROLL_TEMPLATE } from './scroll.ts';
@@ -313,5 +314,24 @@ describe('scroll template', () => {
     expect(made.code).toBe(0);
     expect(made.stdout).toMatch(/scroll-home\/\d{4}-\d\d-\d\d-mi-doc\/index\.html$/);
     expect((await run(['check', made.stdout], home)).code).toBe(0);
+  });
+});
+
+describe('hologram look and gallery', () => {
+  const page = join(SKILL_DIR, 'examples', 'kit.page.js');
+
+  test('the HUD layer is bundled only for hologram, which opens dark', async () => {
+    const out = join(temp, 'holo');
+    const holo = readFileSync((await build(page, out, 'hologram')).indexHtml, 'utf8');
+    expect(holo).toContain('holo-telemetry');
+    expect(holo).toContain('dataset.theme=\'dark\'');
+    expect(readFileSync((await build(page, out, 'developer')).indexHtml, 'utf8')).not.toContain('holo-telemetry');
+  });
+
+  test('gallery writes one file per look and an index that links each', async () => {
+    const out = join(temp, 'gallery');
+    const index = readFileSync((await gallery(page, out)).indexHtml, 'utf8');
+    expect(readdirSync(out).sort()).toEqual([...LOOKS.map(l => `${l}.html`), 'index.html'].sort());
+    for (const look of LOOKS) { expect(index).toContain(`href="${look}.html"`); }
   });
 });

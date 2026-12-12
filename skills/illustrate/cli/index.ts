@@ -7,15 +7,16 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { build, PageError } from './build.ts';
+import { build, defaultOutDir, PageError } from './build.ts';
 import { finalize } from './finalize.ts';
 import { audienceLook, AUDIENCES, describeGuess, FORMS, getForm, guide } from './forms.ts';
+import { gallery } from './gallery.ts';
 import { LOOK_DESCRIPTIONS, LOOKS, PRESETS, resolveLook } from './page.ts';
 import { datedDir, SKILL_DIR, slugify } from './paths.ts';
 import { checkScroll, createScroll } from './scroll.ts';
 
 const USAGE = `illustrate <command>
-  new <slug> [--preset concept|system|procedure|pitch] [--look executive|developer|mentor|playful|editorial|folio]
+  new <slug> [--preset concept|system|procedure|pitch] [--look executive|developer|mentor|playful|editorial|folio|hologram]
       Create <root>/<yyyy-mm-dd>-<slug>/page.js from the starting page; prints its path.
   new <slug> --format scroll
       Create <root>/<yyyy-mm-dd>-<slug>/index.html from the scroll template (EN/ES + light/dark, one file); prints its path.
@@ -30,6 +31,8 @@ const USAGE = `illustrate <command>
       receipt: findings with rule codes and fixes. Exit 1 when an error finding remains. Without Chrome, static checks only.
   build <dir|page.js> [--out <dir>] [--look <name>]
       Check the page and write index.html; prints its path. (--style aliases --look)
+  gallery <dir|page.js> [--out <dir>]
+      Build the same page in every look (<look>.html) plus an index.html that links them; prints the index path.
   presets
       List available visual looks and pedagogical structures.
 Root: ~/illustrations, or ILLUSTRATE_HOME. Exit: 0 ok, 1 the page does not pass or the build failed, 2 usage.`;
@@ -136,6 +139,15 @@ export async function main(argv: string[]): Promise<number> {
       console.log(JSON.stringify(receipt, null, 2));
       console.error(receipt.summary);
       return receipt.ok ? 0 : 1;
+    }
+    if (command === 'gallery') {
+      if (!target) { throw new UsageError('gallery needs a folder or a page.js'); }
+      const path = resolve(target);
+      const file = existsSync(path) && statSync(path).isDirectory() ? join(path, 'page.js') : path;
+      const { indexHtml, warnings } = await gallery(file, values.out ?? join(defaultOutDir(file), 'gallery'));
+      for (const w of warnings) { console.error(`warning: ${w}`); }
+      console.log(indexHtml);
+      return 0;
     }
     if (command === 'build') {
       if (!target) { throw new UsageError('build needs a folder or a page.js'); }
