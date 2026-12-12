@@ -1,0 +1,24 @@
+/* lumen: projected HUD. Deep space navy, cyan light, amber focus; dark by default, a pale blueprint in light mode. */
+:root {
+  --bg: light-dark(#edf6fb, #030811);
+  --card: light-dark(#ffffff, #081522);
+  --ink: light-dark(#06202f, #e4f7ff);
+  --mute: light-dark(#375567, #94b7cf);
+  --line: light-dark(#b9d5e6, #1a3d58);
+  --acc: light-dark(#00647f, #46e4ff);
+  --soft: light-dark(#d8f0f8, #0a2a3c);
+  --ok: light-dark(#04664a, #4ce6a6);
+  --warn: light-dark(#8a4a00, #ffc65c);
+  --bad: light-dark(#ad1240, #ff8098);
+  --on-acc: light-dark(#ffffff, #02131c);
+  --head: "Avenir Next", "Futura", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --text: "Avenir Next", -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --radius: 4px;
+  --pill-radius: 3px;
+  --stage-shadow: 0 0 34px light-dark(rgb(0 100 127 / .12), rgb(70 228 255 / .13)), inset 0 0 46px light-dark(rgb(0 100 127 / .06), rgb(70 228 255 / .07));
+  --stage-border: 1px solid light-dark(rgb(0 100 127 / .3), rgb(70 228 255 / .28));
+  --stage-bg: linear-gradient(light-dark(rgb(255 255 255 / .86), rgb(8 21 34 / .72)), light-dark(rgb(255 255 255 / .72), rgb(4 12 22 / .62)));
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --motion-speed: 1.05;
+}

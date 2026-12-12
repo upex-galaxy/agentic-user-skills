@@ -37,7 +37,28 @@
     "keyHelp": "Mostrar u ocultar atajos",
     "keyClose": "Cerrar panel o mapa",
     "hasMore": "Detalle",
-    "interactive": "Interactivo"
+    "interactive": "Interactivo",
+    "hudProjection": "Proyección",
+    "hudScreen": "Pantalla",
+    "hudStep": "Paso",
+    "hudTour": "Recorrido",
+    "hudStop": "Pausar",
+    "hudVoice": "Voz",
+    "hudTouring": "Recorrido guiado",
+    "hudManual": "Control manual",
+    "hudBoot": "Iniciando proyección",
+    "hudTourKey": "Recorrido guiado paso a paso",
+    "hudVoiceKey": "Voz del guía",
+    "looks": {
+      "lumen": "Lumen, HUD holográfico: el diagrama se proyecta, la energía recorre los cables y hay recorrido guiado.",
+      "executive": "Editorial corporativo, azul marino y esmeralda: propuestas y dirección.",
+      "developer": "Terminal técnica con cian y rejilla de puntos: arquitectura y procesos.",
+      "mentor": "Papel cálido y terracota: para enseñar desde cero.",
+      "playful": "Cartel expresivo en violeta y coral: lanzamientos e historias.",
+      "editorial": "Tinta sobre papel, sin adornos: datos y referencia.",
+      "folio": "Papel suave y serif: lectura larga, informes."
+    },
+    "galleryLead": "La misma presentación en cada estilo. Abre cualquiera y recórrela con scroll o con las flechas."
   },
   "en": {
     "back": "Back",
@@ -77,6 +98,27 @@
     "keyHelp": "Show or hide shortcuts",
     "keyClose": "Close panel or map",
     "hasMore": "Details",
-    "interactive": "Interactive"
+    "interactive": "Interactive",
+    "hudProjection": "Projection",
+    "hudScreen": "Screen",
+    "hudStep": "Step",
+    "hudTour": "Tour",
+    "hudStop": "Pause",
+    "hudVoice": "Voice",
+    "hudTouring": "Guided tour",
+    "hudManual": "Manual control",
+    "hudBoot": "Starting projection",
+    "hudTourKey": "Guided step-by-step tour",
+    "hudVoiceKey": "Guide voice",
+    "looks": {
+      "lumen": "Lumen, a holographic HUD: the diagram is projected, energy runs along the wires, with a guided tour.",
+      "executive": "Corporate editorial, navy and emerald: proposals and leadership.",
+      "developer": "Technical terminal, cyan and dot grid: architecture and workflows.",
+      "mentor": "Warm paper and terracotta: teaching from zero.",
+      "playful": "Expressive violet and coral poster: launches and stories.",
+      "editorial": "Ink on paper, no ornament: data and reference.",
+      "folio": "Soft paper and serif: long reads and reports."
+    },
+    "galleryLead": "The same presentation in every look. Open any of them and move with scroll or the arrow keys."
   }
 }

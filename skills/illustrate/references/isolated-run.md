@@ -19,7 +19,7 @@ topic:        <one sentence: what the reader must understand or decide>
 audience:     me | team | other   (who reads it; default other)
 mission:      <what they can do or explain afterwards>
 language:     <en | es | ...>
-look:         <executive | developer | mentor | playful | editorial | folio, or "your choice">
+look:         <executive | developer | mentor | playful | editorial | folio | lumen | all (gallery), or "your choice">
 sources:      <paths or links to read; every number must come from them or be marked invented>
 must include: <facts, names or numbers that cannot be missing>
 form:         <optional: a form from references/forms.md; else run guide>

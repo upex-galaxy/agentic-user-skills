@@ -7,5 +7,6 @@
 - **Intentional motion:** use `data-draw`, `data-travel`, `data-count`, `data-anim`, `data-step` or the kit's motion pieces to show cause and effect, never decoration. The still end state says the same as the animation, for `prefers-reduced-motion`.
 - **Clean cross-links:** use `{ do: 'jump', value: 'screen-id' }` or `data-jump="screen-id"` instead of mutating `location.hash`.
 - **Zero repo footprint:** output lands under `~/illustrations/<yyyy-mm-dd>-<slug>/` (`ILLUSTRATE_HOME` overrides it). Never write inside the consumer repo or the skill folder.
+- **Screen-share safe:** the reader may show the page to others, so it carries no emails, client names, ids or secrets unless the brief asks for them.
 - **Publishing is separate:** publish as an artifact only when the user asks.
 - **Language:** the user's language, else their message's; one language in every visible string. `es` and `en` are built in. Spanish uses closing `?` and `!` only (never `¿` or `¡`).
