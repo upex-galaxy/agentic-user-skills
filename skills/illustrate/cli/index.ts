@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build, PageError } from './build.ts';
+import { audienceLook, AUDIENCES, describeGuess, FORMS, getForm, guide } from './forms.ts';
 import { LOOK_DESCRIPTIONS, LOOKS, PRESETS, resolveLook } from './page.ts';
 import { datedDir, SKILL_DIR, slugify } from './paths.ts';
 import { checkScroll, createScroll } from './scroll.ts';
@@ -19,6 +20,10 @@ const USAGE = `illustrate <command>
       Create <root>/<yyyy-mm-dd>-<slug>/index.html from the scroll template (EN/ES + light/dark, one file); prints its path.
   check <index.html>
       Check a scroll page (dictionary parity, no requests, aria, one h1); prints problems, exit 1 if any.
+  new <slug> --form <flow|steps|map|comparison|timeline|architecture|concept|motion-walkthrough> [--audience me|team|other]
+      Create the page from the starting page of a form (it sets the structure). --audience picks the look when --look is absent.
+  guide "<topic>"
+      Route a sentence about the topic to a form, a structure and components; prints them. Free: keywords only.
   build <dir|page.js> [--out <dir>] [--look <name>]
       Check the page and write index.html; prints its path. (--style aliases --look)
   presets
@@ -27,17 +32,21 @@ Root: ~/illustrations, or ILLUSTRATE_HOME. Exit: 0 ok, 1 the page does not pass 
 
 class UsageError extends Error {}
 
-function create(slug: string | undefined, preset: string, look?: string): string {
+function create(slug: string | undefined, preset: string, look?: string, formName?: string, audience?: string): string {
   const clean = slugify(slug ?? '');
   if (!clean) { throw new UsageError('new needs a slug with letters or digits'); }
+  if (formName && preset !== 'concept') { throw new UsageError('--form already sets the structure: drop --preset'); }
   if (!PRESETS[preset]) { throw new UsageError(`--preset must be one of ${Object.keys(PRESETS).join(', ')}`); }
-  const resolvedLook = look ? resolveLook(look) : undefined;
+  const form = formName ? getForm(formName) : undefined;
+  const resolvedLook = look ? resolveLook(look) : (audience ? resolveLook(audienceLook(audience as typeof AUDIENCES[number], form)) : undefined);
   if (look && !resolvedLook) { throw new UsageError(`--look must be one of ${LOOKS.join(', ')}`); }
   const dir = datedDir(clean);
   const file = join(dir, 'page.js');
   if (existsSync(file)) { throw new Error(`already exists: ${file}`); }
   mkdirSync(dir, { recursive: true });
-  const template = join(SKILL_DIR, 'examples', `${preset}.page.js`);
+  if (formName && !form) { throw new UsageError(`--form must be one of ${FORMS.map(f => f.name).join(', ')}`); }
+  if (audience && !(AUDIENCES as string[]).includes(audience)) { throw new UsageError(`--audience must be one of ${AUDIENCES.join(', ')}`); }
+  const template = form ? join(SKILL_DIR, form.example) : join(SKILL_DIR, 'examples', `${preset}.page.js`);
   const src = existsSync(template) ? template : join(SKILL_DIR, 'examples', 'concept.page.js');
   copyFileSync(src, file);
   let content = readFileSync(file, 'utf8');
@@ -60,7 +69,8 @@ function create(slug: string | undefined, preset: string, look?: string): string
 function listPresets(): string {
   const lookLines = LOOKS.map(l => `  ${l.padEnd(11)} ${LOOK_DESCRIPTIONS[l]}`).join('\n');
   const presetLines = Object.entries(PRESETS).map(([k, v]) => `  ${k.padEnd(11)} [${v.roles.join(' -> ')}] — ${v.description}`).join('\n');
-  return `Visual looks (--look / --style):\n${lookLines}\n\nPedagogical structures (--preset):\n${presetLines}`;
+  const formLines = FORMS.map(f => `  ${f.name.padEnd(19)} ${f.question} [${f.components.join(', ')}]`).join('\n');
+  return `Visual looks (--look / --style):\n${lookLines}\n\nPedagogical structures (--preset):\n${presetLines}\n\nForms (--form):\n${formLines}`;
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -74,6 +84,9 @@ export async function main(argv: string[]): Promise<number> {
         look: { type: 'string' },
         style: { type: 'string' },
         format: { type: 'string' },
+        form: { type: 'string' },
+        audience: { type: 'string' },
+        json: { type: 'boolean' },
         help: { type: 'boolean' },
       },
     });
@@ -100,8 +113,14 @@ export async function main(argv: string[]): Promise<number> {
       console.log(createScroll(clean));
       return 0;
     }
+    if (command === 'guide') {
+      if (!target) { throw new UsageError('guide needs a sentence about the topic'); }
+      const g = guide(target);
+      console.log(values.json ? JSON.stringify({ form: g.form.name, secondary: g.secondary?.name, preset: g.form.preset, look: g.form.look, components: g.form.components, matched: g.matched, sure: g.sure }) : describeGuess(g));
+      return 0;
+    }
     if (command === 'new') {
-      console.log(create(target, values.preset ?? 'concept', lookArg));
+      console.log(create(target, values.preset ?? 'concept', lookArg, values.form, values.audience));
       return 0;
     }
     if (command === 'build') {
