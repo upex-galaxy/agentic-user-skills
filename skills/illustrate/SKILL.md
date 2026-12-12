@@ -25,8 +25,10 @@ Designing the visual forces a better explanation. Before any code, reshape the s
 4. **Form.** `guide "<topic>"` returns a form, structure and components; confirm it with [references/forms.md](references/forms.md). Looks and structures: [references/presets.md](references/presets.md).
 5. **Write.** `new <slug> --form <form> --audience <me|team|other>` prints the path to `page.js`; replace its texts. Diagrams and motion come from `illustrate/kit`: [references/kit.md](references/kit.md). The contract and free SVG: [references/page-js.md](references/page-js.md). Without a form, `new <slug> --preset <preset> --look <look>`.
 6. **Build.** `build <dir>` prints the path to `index.html`; `--look <name>` switches the look. Fix every error; for word warnings, move detail into `more` or `panels`.
-7. **Verify** in a real browser: [references/verify.md](references/verify.md).
+7. **Finalize.** `finalize <dir>` builds, checks, opens every screen in headless Chrome (wide and narrow, light and dark, with screenshots) and prints one JSON receipt. Done when `ok` is true; repair each error finding by its `fix`, two passes at most. No Chrome: it says so and runs the static checks; then check by hand with [references/verify.md](references/verify.md).
 8. **Deliver** the absolute path of `index.html` and what was not verified.
+
+To keep the main session light, hand the whole loop to a subagent or a worker with a brief: [references/isolated-run.md](references/isolated-run.md).
 
 Rules every page follows (words per screen, `bot`, motion, links, footprint): [references/rules.md](references/rules.md).
 
