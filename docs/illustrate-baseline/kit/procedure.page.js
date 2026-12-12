@@ -1,6 +1,7 @@
 // Phase 5 rebuild of the baseline topic with the upgraded skill: forms, kit components, the same screens and facts.
 // Compare with ../procedure.page.js (written with the skill as it was at 17b3995). Every fact here is invented.
 import { compare, evaluate, scene, steps } from 'illustrate/kit';
+
 export default {
   lang: 'en',
   preset: 'procedure',
@@ -36,7 +37,8 @@ export default {
       title: 'Healthy means three green lights',
       say: 'All three, not two.',
       bot: ['two out of three is not green', 'check errors, speed and a real purchase'],
-      steps: 3, draw: () => scene('Three health checks that turn green one after another', { x: 0, y: 0, w: 336, h: 132 }, evaluate({ x: 0, y: 0, w: 336 }, { rows: [{ text: 'Errors under 1 %', pass: true }, { text: 'Pages under 2 s', pass: true }, { text: 'Test order works', pass: true }], step: 1 })),
+      steps: 3,
+      draw: () => scene('Three health checks that turn green one after another', { x: 0, y: 0, w: 336, h: 132 }, evaluate({ x: 0, y: 0, w: 336 }, { rows: [{ text: 'Errors under 1 %', pass: true }, { text: 'Pages under 2 s', pass: true }, { text: 'Test order works', pass: true }], step: 1 })),
     },
     {
       id: 'pitfall',

@@ -1,6 +1,7 @@
 // Phase 5 rebuild of the baseline topic with the upgraded skill: forms, kit components, the same screens and facts.
 // Compare with ../flow.page.js (written with the skill as it was at 17b3995). Every fact here is invented.
 import { compare, flow, map } from 'illustrate/kit';
+
 export default {
   lang: 'en',
   preset: 'system',

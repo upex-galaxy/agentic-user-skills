@@ -69,13 +69,17 @@ jobs:
           retention-days: 30
       - name: Finalize in a real browser (form starters and rebuilt baseline pages)
         run: |
-          set -e
           mkdir -p "$RUNNER_TEMP/fin"
+          status=0
           for f in skills/illustrate/examples/forms/*.page.js docs/illustrate-baseline/kit/*.page.js; do
             name="$(basename "$(dirname "$f")")-$(basename "$f" .page.js)"
-            bun skills/illustrate/cli/index.ts finalize "$f" --out "$RUNNER_TEMP/fin/$name" > "$RUNNER_TEMP/fin/$name.receipt.json"
+            bun skills/illustrate/cli/index.ts finalize "$f" --out "$RUNNER_TEMP/fin/$name" > "$RUNNER_TEMP/fin/$name.receipt.json" || status=1
+            echo "== $name"
+            jq -c '.summary, (.findings[] | select(.severity=="error"))' "$RUNNER_TEMP/fin/$name.receipt.json"
           done
+          exit $status
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: illustrate-finalize
           path: ${{ runner.temp }}/fin
