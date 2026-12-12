@@ -1,4 +1,6 @@
-# Verify a built page in a real browser
+# Verify a built page by hand
+
+`finalize` does this for you and is the default. Use this list when no Chrome is found, or to look deeper after a receipt.
 
 Playwright blocks `file://`: serve the output folder first (`python3 -m http.server <port>` inside it, `py -m http.server` on Windows without `python3`) and open `http://localhost:<port>/index.html`. Check `index.html` at desktop width, narrow width (`400px`), and dark theme.
 

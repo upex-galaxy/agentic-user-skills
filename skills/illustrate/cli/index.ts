@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build, PageError } from './build.ts';
+import { finalize } from './finalize.ts';
 import { audienceLook, AUDIENCES, describeGuess, FORMS, getForm, guide } from './forms.ts';
 import { LOOK_DESCRIPTIONS, LOOKS, PRESETS, resolveLook } from './page.ts';
 import { datedDir, SKILL_DIR, slugify } from './paths.ts';
@@ -24,6 +25,9 @@ const USAGE = `illustrate <command>
       Create the page from the starting page of a form (it sets the structure). --audience picks the look when --look is absent.
   guide "<topic>"
       Route a sentence about the topic to a form, a structure and components; prints them. Free: keywords only.
+  finalize <dir|page.js> [--out <dir>] [--look <name>] [--no-browser]
+      Build, check, and look at every screen in headless Chrome (wide and narrow, light and dark, with screenshots). Prints one JSON
+      receipt: findings with rule codes and fixes. Exit 1 when an error finding remains. Without Chrome, static checks only.
   build <dir|page.js> [--out <dir>] [--look <name>]
       Check the page and write index.html; prints its path. (--style aliases --look)
   presets
@@ -79,15 +83,16 @@ export async function main(argv: string[]): Promise<number> {
       args: argv,
       allowPositionals: true,
       options: {
-        preset: { type: 'string' },
-        out: { type: 'string' },
-        look: { type: 'string' },
-        style: { type: 'string' },
-        format: { type: 'string' },
-        form: { type: 'string' },
-        audience: { type: 'string' },
-        json: { type: 'boolean' },
-        help: { type: 'boolean' },
+        'preset': { type: 'string' },
+        'out': { type: 'string' },
+        'look': { type: 'string' },
+        'style': { type: 'string' },
+        'format': { type: 'string' },
+        'form': { type: 'string' },
+        'audience': { type: 'string' },
+        'json': { type: 'boolean' },
+        'no-browser': { type: 'boolean' },
+        'help': { type: 'boolean' },
       },
     });
     const [command, target] = positionals;
@@ -122,6 +127,15 @@ export async function main(argv: string[]): Promise<number> {
     if (command === 'new') {
       console.log(create(target, values.preset ?? 'concept', lookArg, values.form, values.audience));
       return 0;
+    }
+    if (command === 'finalize') {
+      if (!target) { throw new UsageError('finalize needs a folder or a page.js'); }
+      const path = resolve(target);
+      const file = existsSync(path) && statSync(path).isDirectory() ? join(path, 'page.js') : path;
+      const receipt = await finalize(file, { out: values.out, look: lookArg, browser: !values['no-browser'] });
+      console.log(JSON.stringify(receipt, null, 2));
+      console.error(receipt.summary);
+      return receipt.ok ? 0 : 1;
     }
     if (command === 'build') {
       if (!target) { throw new UsageError('build needs a folder or a page.js'); }

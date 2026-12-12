@@ -2,16 +2,18 @@
 /**
  * Maintainer tooling for the illustrate upgrade (not distributed with the skill).
  *   bun scripts/illustrate-baseline.ts measure [--json]   build the pages in docs/illustrate-baseline and print sizes and token estimates
+ *   bun scripts/illustrate-baseline.ts compare            the phase 0 pages against their rebuilds with the upgraded skill (markdown)
  *   bun scripts/illustrate-baseline.ts shots <outDir>     the same pages as PNGs, wide and narrow, light and dark (needs Chrome: CI only)
  * Tokens are an estimate (bytes / 4), not a metered count. Output goes to a temp folder, never into the repo.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CdpClient } from '../skills/explain/cli/cdp.ts';
 import { findChrome, launchChrome } from '../skills/explain/cli/chrome.ts';
 import { build } from '../skills/illustrate/cli/build.ts';
+import { finalize } from '../skills/illustrate/cli/finalize.ts';
 
 const ROOT = resolve(import.meta.dir, '..');
 const SKILL = join(ROOT, 'skills/illustrate');
@@ -34,7 +36,7 @@ export async function measure(dir = PAGES, extra: string[] = []): Promise<{ rows
   const rows: Row[] = [];
   const htmlDirs: Record<string, string> = {};
   for (const file of [...pageFiles(dir).map(f => join(dir, f)), ...extra]) {
-    const name = basename(file).replace('.page.js', '');
+    const name = `${basename(dirname(file)) === 'kit' ? 'rebuilt-' : ''}${basename(file).replace('.page.js', '')}`;
     const out = join(tmp, name);
     const { indexHtml, report } = await build(file, out);
     htmlDirs[name] = out;
@@ -58,7 +60,7 @@ const SIZES = [{ tag: 'wide', w: 1280, h: 800, dark: false }, { tag: 'narrow', w
 async function shots(outDir: string, dir = PAGES) {
   const binary = findChrome();
   if (!binary) { throw new Error('no Chrome or Chromium found'); }
-  const { htmlDirs } = await measure(dir, readdirSync(join(SKILL, 'examples')).filter(f => /^kit.*\.page\.js$/.test(f)).map(f => join(SKILL, 'examples', f)));
+  const { htmlDirs } = await measure(dir, [...readdirSync(join(SKILL, 'examples')).filter(f => /^kit.*\.page\.js$/.test(f)).map(f => join(SKILL, 'examples', f)), ...pageFiles(join(dir, 'kit')).map(f => join(dir, 'kit', f))]);
   mkdirSync(outDir, { recursive: true });
   const port = 9300 + Math.floor(Math.random() * 500);
   const chrome = launchChrome('about:blank', binary, { args: [`--remote-debugging-port=${port}`, '--hide-scrollbars', '--disable-gpu', '--no-sandbox'] });
@@ -95,12 +97,41 @@ async function shots(outDir: string, dir = PAGES) {
   finally { await chrome.kill(); }
 }
 
+/** What an agent reads before writing, with the upgraded skill: the slim SKILL.md, the guides it points at, and one starting page. */
+export const READ_FILES_AFTER = ['SKILL.md', 'references/teaching-guide.md', 'references/forms.md', 'references/kit.md', 'references/audience.md', 'examples/forms/flow.page.js'];
+/** Bytes of the same reading list at phase 0 (commit 17b3995), recorded in README.md. */
+export const READ_BYTES_BEFORE = 34348;
+
+/** Baseline against the rebuild, topic by topic, as markdown. */
+export async function compare(): Promise<string> {
+  const before = await measure();
+  const after = await measure(join(ROOT, 'docs/illustrate-baseline/kit'));
+  const readAfter = READ_FILES_AFTER.reduce((s, f) => s + size(join(SKILL, f)), 0);
+  const lines = ['| Topic | page.js bytes before | after | page.js tokens before | after | index.html bytes before | after | finalize receipt tokens |', '|---|---|---|---|---|---|---|---|'];
+  let sumB = 0;
+  let sumA = 0;
+  let receiptTokens = 0;
+  for (const b of before.rows) {
+    const a = after.rows.find(r => r.name === `rebuilt-${b.name}`)!;
+    const receipt = await finalize(join(ROOT, 'docs/illustrate-baseline/kit', `${b.name}.page.js`), { out: join(tmpdir(), `illustrate-cmp-${b.name}`), browser: false });
+    const rt = tokens(JSON.stringify(receipt, null, 2).length);
+    receiptTokens += rt;
+    sumB += b.pageJsTokens;
+    sumA += a.pageJsTokens;
+    lines.push(`| ${b.name} | ${b.pageJsBytes} | ${a.pageJsBytes} | ${b.pageJsTokens} | ${a.pageJsTokens} | ${b.htmlBytes} | ${a.htmlBytes} | ${rt} |`);
+  }
+  const avgReceipt = Math.round(receiptTokens / before.rows.length);
+  lines.push('', `Reading before writing: ${READ_BYTES_BEFORE} bytes (about ${tokens(READ_BYTES_BEFORE)} tokens) at phase 0, ${readAfter} bytes (about ${tokens(readAfter)} tokens) now (${READ_FILES_AFTER.join(', ')}).`, '', '| Typical run (tokens, estimated from bytes / 4) | Phase 0 | Now |', '|---|---|---|', `| Read the instructions | ${tokens(READ_BYTES_BEFORE)} | ${tokens(readAfter)} |`, `| Write the page (mean of the three topics) | ${Math.round(sumB / before.rows.length)} | ${Math.round(sumA / before.rows.length)} |`, `| Verify and fix | 10000 to 30000 (past runs, not re-measured: a manual browser loop) | ${avgReceipt} per \`finalize\` receipt |`);
+  return lines.join('\n');
+}
+
 if (import.meta.main) {
   const [cmd, arg] = process.argv.slice(2);
   if (cmd === 'measure') {
     const m = await measure();
     console.log(arg === '--json' ? JSON.stringify({ rows: m.rows, readBytes: m.readBytes }, null, 2) : table(m));
   }
+  else if (cmd === 'compare') { console.log(await compare()); }
   else if (cmd === 'shots' && arg) { await shots(resolve(arg)); console.log(`screenshots in ${resolve(arg)}`); process.exit(0); }
-  else { console.error('usage: illustrate-baseline.ts measure [--json] | shots <outDir>'); process.exit(2); }
+  else { console.error('usage: illustrate-baseline.ts measure [--json] | compare | shots <outDir>'); process.exit(2); }
 }

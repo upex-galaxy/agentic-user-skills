@@ -67,3 +67,16 @@ jobs:
           name: illustrate-baseline-shots
           path: ${{ runner.temp }}/shots
           retention-days: 30
+      - name: Finalize in a real browser (form starters and rebuilt baseline pages)
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/fin"
+          for f in skills/illustrate/examples/forms/*.page.js docs/illustrate-baseline/kit/*.page.js; do
+            name="$(basename "$(dirname "$f")")-$(basename "$f" .page.js)"
+            bun skills/illustrate/cli/index.ts finalize "$f" --out "$RUNNER_TEMP/fin/$name" > "$RUNNER_TEMP/fin/$name.receipt.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: illustrate-finalize
+          path: ${{ runner.temp }}/fin
+          retention-days: 30
