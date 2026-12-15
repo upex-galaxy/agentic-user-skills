@@ -6,6 +6,7 @@ The one table for how an Orca session moves between states. The other skills lin
 |---|---|---|---|
 | Warm and idle, will be used within the hour | last turn under 1 h; status line has no `Cache: COLD` | write to it directly | none |
 | Warm and idle, will be used in a few hours | the pause is longer than the cache | arm the keepalive ping so the cache stays warm | `cache-heartbeat` |
+| Waiting on a person (reviewer, reply, decision) with nothing else to do | an outside party, not an event the session can watch | tell the bot, wait 30 min, then hand off and let the bot relaunch on the news | `session-continuity` |
 | Waiting for a PR, CI run, ticket or file | an event, not a person | watch it at zero tokens; the session wakes on the event | `wake-on` |
 | Cold (idle over 1 h), context over ~100k, pending work | status line `Cache: ❄️ COLD`, or the `Cache` column of the survey says `cold` | rescue: build the packet from outside and launch a successor; owner's OK each time | `session-rescue` |
 | Cold, context under ~100k | same | the owner chooses a cheap restart or a direct write; no rescue | `session-rescue` (table "When to rescue") |
