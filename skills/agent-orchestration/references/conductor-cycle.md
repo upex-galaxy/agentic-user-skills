@@ -77,6 +77,8 @@ A worker that fails a check is relaunched or repaired before any work is sent.
 
 The conductor starts its workers and ENDS ITS TURN. Orca wakes it when mail arrives. Do not poll, do not build a monitor; a watcher that only observes uses `--peek` and never takes the mail. The only exception is one `check --wait` window of at most 540 s where a turn must stay open (the harness kills a foreground command at 600 s, and a foreground `sleep` is blocked, G87). A timeout is not a dead mailbox.
 
+**Several live Runs.** Read and answer each with `check --run <id>` and `reply --run <id>`, never by rebinding with `run-use` (hard rule 29).
+
 **Handle each batch whole.** A consuming `check` marks the batch it returns; the next one returns newer mail. Read the whole batch, answer every question, decide each terminal's fate, then end the turn. A lost response is reissued with `--retry-request`, never re-sent.
 
 **Answering `ask`.** A worker's `ask` returns at once and the worker ends its turn; Orca wakes it with the answer. Reply with `orchestration reply --id <message_id> --body "<text>"` using the id from the pending batch. A substantive answer goes in a file in the scope with a one-line pointer through `send`, and the worker states the decision back in its own words before acting (`references/channel-discipline.md`). A pending question is resumed, never re-asked.
@@ -137,14 +139,14 @@ A fleet has one writer for anything shared. These are never delegated:
 
 A Run outlives its session. After lost context, a restart or a takeover, take the Run id from `run.md`, not from the run list (Runs from other repos coexist on one machine), then:
 
-1. `run-use --id <run_id>`, and `run-current` to see what this terminal is bound to.
+1. Count the live Runs you are inheriting (`kickoff.md`, `run.md`). Exactly one: `run-use --id <run_id>`, then `run-current` to see what this terminal is bound to. Several: report them to the owner and wait for their call on which one this session takes; `run-use` keeps only that one, so each of the others needs its own conductor (hard rule 29). The steps below apply to the Run you took.
 2. `inbox --terminal run:<id> --limit 50 --full`: mail `check` already handled.
 3. `worker-list --run <id> --include-remote`.
 4. `task-list --run <id>`.
 5. Roster against `terminal list`: every roster terminal exists, every terminal in the worktrees is explained. Kept-open workers are listed and decided (release or keep with a reason).
 6. A lost mutation: `request-show` for its request id; a lost `check` or other call: `--retry-request <id>`, never a fresh call that repeats the effect.
 
-`kickoff.md` is the handoff pointer, written by the outgoing conductor and loadable as is: Run id, topology, rounds closed, what is in flight with ids, open claims, the next decision waiting for the owner, absolute paths of the scope files. One file, no archaeology. Sign messages with `ORCA_TERMINAL_HANDLE` plus the Run id.
+`kickoff.md` is the handoff pointer, written by the outgoing conductor and loadable as is: every live Run id, topology, rounds closed, what is in flight with ids, open claims, the next decision waiting for the owner, absolute paths of the scope files. One file, no archaeology. Sign messages with `ORCA_TERMINAL_HANDLE` plus the Run id.
 
 **At the context limit** (hard rule 28):
 

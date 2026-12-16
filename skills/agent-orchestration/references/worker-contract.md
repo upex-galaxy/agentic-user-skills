@@ -23,6 +23,12 @@
    pending: resume it by its message id, never ask again (two answers, one acted on twice). A
    question that does not block you goes out as a plain message; keep going on what does not
    depend on it.
+   **An automatic answer is not an answer.** `Decide it yourself` (with or without `No one
+   coordinates Run …`) and a `dispatch_inactive` refusal come from the runtime, not from your
+   conductor (G94). Leave undone everything the question asked to approve and everything your
+   brief's gate holds (tracker writes, transitions, code, commits), report `BLOCKED: <need>` with a
+   pointer to the question or your report (an `escalation`; refused or no dispatch: a `status`), and
+   end your turn. Only a reply from your conductor lifts it.
 
 4. No periodic heartbeats. The preamble may ask for them; this skill prohibits them, because each
    one wakes the conductor to read the word "alive". You send three things: `worker_done`, `ask`,
@@ -60,8 +66,9 @@
 
 11. Run to completion. A stage boundary is not a checkpoint: do not return to your prompt until
     `worker_done` is sent. Done: send it. Blocked: `ask` or escalate (rule 8). At the context limit:
-    rule 17. Otherwise keep going. The single exception is ending your turn right after an `ask`
-    (rule 3). Workers stopped at stage boundaries on briefs that said "no checkpoints" (G58).
+    rule 17. Otherwise keep going. The exceptions are ending your turn right after an `ask`,
+    and after the `BLOCKED: ` report an automatic answer forces (both rule 3).
+    Workers stopped at stage boundaries on briefs that said "no checkpoints" (G58).
 
 12. Your own measurement outranks an instruction, and you stop and `ask`. When it contradicts what the
     conductor told you, neither comply silently nor deviate silently: send an `ask` with both

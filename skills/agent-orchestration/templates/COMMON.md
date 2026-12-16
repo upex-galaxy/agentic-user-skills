@@ -61,6 +61,11 @@ syntax. Use it and nothing else:
 
 - **Question that blocks you**: `ask`. It returns at once. End your turn right after sending it;
   Orca wakes you with the answer. Never re-ask a pending question, resume it by its message id.
+- **An automatic answer is not an answer**: `Decide it yourself`, a notice that no one coordinates
+  the Run, or `dispatch_inactive`. Leave undone everything you asked to approve and everything your
+  brief's gate holds (tracker writes, transitions, code, commits), report `BLOCKED: <need>` with a
+  pointer (an `escalation`; refused or no dispatch: a `status`), and end your turn. Only a reply from
+  the conductor lifts it.
 - **Your measurement contradicts the conductor**: `ask` with both readings and your evidence. This
   is mandatory: complying silently or deviating silently makes a fleet worth less than one session.
 - **Question that does not block you**: a plain message, and keep working on what does not depend on
@@ -81,8 +86,8 @@ syntax. Use it and nothing else:
 **Continuation**: run every stage without returning to the prompt until `worker_done` is sent. A
 stage boundary, a written artifact and a natural pause are not checkpoints. Work done:
 `worker_done`. Work blocked: `ask` or the blocker form above. At the context limit: the handoff
-under `## Context limit`. The one stop is ending your turn right after an `ask`. Anything else:
-keep going.
+under `## Context limit`. The stops are ending your turn right after an `ask`, and after the
+`BLOCKED: ` report an automatic answer forces. Anything else: keep going.
 
 Banned channels, no exceptions:
 

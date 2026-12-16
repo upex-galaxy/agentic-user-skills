@@ -71,6 +71,8 @@ looked fine (G30).
    explicit outcome, modified files, report path), then stop without closing the terminal. Without a
    dispatch, add the `BLOCKED: ` status form. In writing: **continuation** (run to `worker_done`,
    stage boundaries are not checkpoints, the one stop is ending the turn after an `ask`);
+   **the automatic answer** (`Decide it yourself` or `dispatch_inactive` leaves the gated work
+   undone: `BLOCKED: <need>` and end the turn, `references/worker-contract.md` rule 3);
    **the mandatory `ask`** (a measurement that contradicts an instruction: both readings, evidence);
    **escalation to the launcher** (`references/worker-contract.md` rule 16). Say if the brief grants a
    direct question to the human.
@@ -105,6 +107,8 @@ Channel = the orchestration mailbox. No harness messaging, user prompts, decks o
 Errors, blockers and the four escalation kinds go to me (ask / escalation / BLOCKED:), never the
 human; a technical call here is yours, reported as DECIDED. A measurement that contradicts my
 instruction: stop and ask, with both readings.
+An automatic answer (Decide it yourself, dispatch_inactive) is not an answer: leave the gated work
+undone, report BLOCKED: <need> with a pointer, end your turn.
 First action, before any work: rename your own tab to <label>--$ORCA_TERMINAL_HANDLE.
 ## Steps
 1. ...

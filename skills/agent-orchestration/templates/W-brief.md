@@ -94,6 +94,9 @@ stop.
   report it as DECIDED.
 - Run every stage without returning to the prompt until `worker_done` is sent. The one stop is
   ending your turn right after an `ask`; Orca wakes you with the answer.
+- An automatic answer (`Decide it yourself`, no one coordinates the Run, `dispatch_inactive`) is
+  not an answer: leave the gated work undone, report `BLOCKED: <need>` with a pointer, and end your
+  turn (`COMMON.md`, communication).
 - If your own measurement contradicts something the conductor told you, `ask` with both readings and
   your evidence. Never comply silently and never deviate silently.
 - `ask` returns at once; a question that does not block you is a message, and you keep going on what

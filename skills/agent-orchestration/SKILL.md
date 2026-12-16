@@ -154,7 +154,7 @@ The numbers are stable because other files cite them.
 12. One dev server and one browser per worktree; close every browser-automation session before reporting (G37).
 13. No repo-wide discards in a shared checkout: another session shares the tree. Restore only paths you changed in this session.
 14. Commits follow the project's git skill; this skill defines no trailers. No AI attribution.
-15. A stage boundary is not a checkpoint. Prompt and brief both say: run every stage until `worker_done`. The one stop is ending the turn right after an `ask` (G58).
+15. A stage boundary is not a checkpoint. Prompt and brief both say: run every stage until `worker_done`. The stops are ending the turn right after an `ask` (G58), and after the `BLOCKED: ` report an automatic answer forces (`references/worker-contract.md` rule 3).
 16. "My measurement contradicts the conductor" is a mandatory `ask` with both readings and the evidence. Never comply silently, never deviate silently.
 17. A success code describes the call, never the outcome: verify at the destination (G11, G60, G64, G67, G68).
 18. `ok: false` on a `terminal send` means a human is typing in that terminal. Do not retry; wait, then read the screen (G65).
@@ -168,6 +168,7 @@ The numbers are stable because other files cite them.
 26. The profile holds defaults. An explicit user instruction in the conductor session overrides them for that run; do not ask the user to confirm a default they never mentioned.
 27. In `jitso` mode only `jitso launch` starts a session. Never type `worker-start` or a harness command line there: the JITSO hook denies it, and an unlogged worker has no card.
 28. A fleet session, conductor or worker, does not grow past 300k tokens of context; an explicit user instruction sets another number for that run. At the limit it hands off to a fresh session or splits the remaining work: running one-shot subagents return (each has its own window), nothing new starts, and the handoff is written before any further verification or fix round (`references/conductor-cycle.md` section 8; workers: `references/worker-contract.md` rule 17). Split big work from the start so no session accumulates it: several workers with long missions, each using its own subagents, or a second conductor that runs its own fleet (nested depth limits it, G77). Whoever supervises a session reads its context size, where its screen footer shows it (G54), when handling its mail, and orders the handoff at the limit. A session that cannot see its own count (a conductor cannot, G54) bounds its scope up front and hands off when its supervisor or the owner says so.
+29. With more than one live Run, pass `--run <id>` on every orchestration command that takes it (`check`, `reply`, `send`, `inbox`, `task-create`, `task-list`, `worker-start`, `worker-list`): `run-use` keeps only the Run it names, and the others lose their coordinator (G94). `run-use` has one use, taking over the single live Run of a previous session. Several inherited Runs go to the owner before you bind any.
 
 ---
 
