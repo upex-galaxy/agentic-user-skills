@@ -2240,6 +2240,11 @@
         justify-content: space-between;
         color: var(--body);
       }
+      .titlebar strong,
+      .titlebar small,
+      .app-sheet .rowline b {
+        white-space: nowrap;
+      }
       #reading img {
         display: block;
         max-width: 100%;
@@ -2776,7 +2781,7 @@ pack &lt;dir&gt;             # to render in the cloud</pre></div>
   "words": [
    "The agent reads SKILL.md: when to use it, the eight-step loop, the arsenal of 70 pieces and the hard rules.",
    "In references/ it opens only the guide it needs at each step: pieces, visual direction, narration, audio, presets and the release demo.",
-   "cli/ holds the CLI, which runs straight with Bun: bun <skill-dir>/cli/index.ts. There is no binary and no PATH entry, and its output goes to ~/explainers, never to the repository.",
+   "cli/ holds the CLI, which runs straight with Bun: bun &lt;skill-dir&gt;/cli/index.ts. There is no binary and no PATH entry, and its output goes to ~/explainers, never to the repository.",
    "engine/ draws every frame deterministically and runs the quality gate that checks the scene.",
    "presets/ holds the four looks: hologram, sketch, poster and studio. A preset changes only the look.",
    "examples/ offers ready scenes to copy, such as skill.scene.js and gallery.scene.js, and an example app for the release demo."
@@ -2846,7 +2851,7 @@ pack &lt;dir&gt;             # to render in the cloud</pre></div>
    ]
   ],
   "words": [
-   "The agent confirms that Bun is available. There is nothing to install: the CLI runs from the skill folder as bun <skill-dir>/cli/index.ts <command>.",
+   "The agent confirms that Bun is available. There is nothing to install: the CLI runs from the skill folder as bun &lt;skill-dir&gt;/cli/index.ts &lt;command&gt;.",
    "With --help it sees the commands of the installed version. It also needs Chrome or Chromium; ffprobe is optional and only verifies the MP4.",
    "voice doctor says which voice exists. Installing Kokoro downloads about 2 GB, so the agent never installs it unasked. ElevenLabs is used only through an MCP, never with an API key."
   ],
@@ -2973,7 +2978,7 @@ pack &lt;dir&gt;             # to render in the cloud</pre></div>
   "frames": [
    [
     "scene.js",
-    "scene({ name: 'flujo', dur: 8, build(s) {",
+    "scene({ name: 'flow', dur: 8, build(s) {",
     "  s.heading({ text: 'How the checkout works' })",
     "  s.flow({ steps: ['Cart', 'Payment', 'Order'] })",
     "} })",
@@ -2989,7 +2994,7 @@ pack &lt;dir&gt;             # to render in the cloud</pre></div>
    ],
    [
     "scene.js",
-    "scene({ name: 'flujo', dur: 8,",
+    "scene({ name: 'flow', dur: 8,",
     "  say: 'The cart becomes an order.',",
     "  build(s) { s.flow({ steps: ['A', 'B', 'C'] }) } })",
     "2"
@@ -3104,7 +3109,7 @@ pack &lt;dir&gt;             # to render in the cloud</pre></div>
    ],
    [
     "bun cli/index.ts check <dir>",
-    "✕ overlap · scene flujo · id api · 3.2 s · exit 1"
+    "✕ overlap · scene flow · id api · 3.2 s · exit 1"
    ],
    [
     "bun cli/index.ts check <dir>",
@@ -3130,22 +3135,22 @@ pack &lt;dir&gt;             # to render in the cloud</pre></div>
   "frames": [
    [
     "stills",
-    "01-portada@2.8 · 02-flujo@3.4 · 02-flujo@6.8 …",
+    "01-intro@2.8 · 02-flow@3.4 · 02-flow@6.8 …",
     ""
    ],
    [
     "sheet",
     "sheet.png · one contact sheet for the whole video",
-    "flujo · arrow reversed"
+    "flow · arrow reversed"
    ],
    [
     "fixed",
     "build + check + sheet again",
-    "flujo · arrow correct"
+    "flow · arrow correct"
    ]
   ],
   "words": [
-   "stills writes two PNGs per scene in <dir>/stills/. The agent opens them one by one, because the gate cannot see a hidden hero or unreadable text.",
+   "stills writes two PNGs per scene in &lt;dir&gt;/stills/. The agent opens them one by one, because the gate cannot see a hidden hero or unreadable text.",
    "sheet gathers the settled frames on one sheet. There the agent notices that the flow arrow points backwards, something check cannot detect.",
    "The agent fixes the scene and repeats build, check, stills and sheet until no image has a defect."
   ],
@@ -3166,11 +3171,11 @@ pack &lt;dir&gt;             # to render in the cloud</pre></div>
    ],
    [
     "verifiers in parallel",
-    "coverage ✓   craft ✕ (1 major)   comprehension ✓"
+    "coverage ✓ · craft ✕ (1 major) · comprehension ✓"
    ],
    [
     "round 2 · ac2 re-recorded",
-    "coverage ✓   craft ✓   comprehension ✓ · passes"
+    "coverage ✓ · craft ✓ · comprehension ✓ · passes"
    ]
   ],
   "words": [
@@ -3770,12 +3775,13 @@ pack &lt;dir&gt;             # to render in the cloud</pre></div>
           case 'sheet': {
             app = m[0];
             route = m[1] + ' / ' + (step ? 'sheet.png' : 'stills');
-            const names = ['portada', 'flujo', 'api', 'ci', 'envio', 'cierre'];
-            const glyph = n => (n === 'flujo' ? (step === 1 ? '←' : '→') : '▣');
+            const names = ["intro", "flow", "api", "ci", "ship", "outro"];
+            const hero = 'flow';
+            const glyph = n => (n === hero ? (step === 1 ? '←' : '→') : '▣');
             view = `<div class="document"><div class="rowline"><b>${a}</b><span>${b}</span></div><div class="cells">${names
               .map(
                 (n, i) =>
-                  `<div class="cell ${n === 'flujo' ? 'target' : ''}"><strong>${step ? n : pad(i + 1) + '-' + n}</strong><span>${glyph(n)}</span></div>`
+                  `<div class="cell ${n === hero ? 'target' : ''}"><strong>${step ? n : pad(i + 1) + '-' + n}</strong><span>${glyph(n)}</span></div>`
               )
               .join('')}</div>${c ? `<div class="rowline reveal"><span class="chip ${step === 1 ? 'bad' : 'ok'}">${c}</span></div>` : ''}</div>`;
             break;

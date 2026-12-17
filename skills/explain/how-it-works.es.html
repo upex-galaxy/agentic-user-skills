@@ -2240,6 +2240,11 @@
         justify-content: space-between;
         color: var(--body);
       }
+      .titlebar strong,
+      .titlebar small,
+      .app-sheet .rowline b {
+        white-space: nowrap;
+      }
       #reading img {
         display: block;
         max-width: 100%;
@@ -2776,7 +2781,7 @@ pack &lt;dir&gt;             # para renderizar en la nube</pre></div>
   "words": [
    "El agente lee SKILL.md: cuándo usarla, el bucle de ocho pasos, el arsenal de 70 piezas y las reglas duras.",
    "En references/ abre solo la guía que necesita en cada paso: piezas, dirección visual, narración, audio, presets y el demo de release.",
-   "cli/ trae el CLI, que corre directo con Bun: bun <skill-dir>/cli/index.ts. No hay binario ni PATH, y lo que genera va a ~/explainers, nunca al repositorio.",
+   "cli/ trae el CLI, que corre directo con Bun: bun &lt;skill-dir&gt;/cli/index.ts. No hay binario ni PATH, y lo que genera va a ~/explainers, nunca al repositorio.",
    "engine/ dibuja cada fotograma de forma determinista y ejecuta la puerta de calidad que revisa la escena.",
    "presets/ guarda los cuatro looks: hologram, sketch, poster y studio. Un preset cambia solo el aspecto.",
    "examples/ ofrece escenas listas para copiar, como skill.scene.js y gallery.scene.js, y una app de ejemplo para el demo de release."
@@ -2846,7 +2851,7 @@ pack &lt;dir&gt;             # para renderizar en la nube</pre></div>
    ]
   ],
   "words": [
-   "El agente confirma que Bun está disponible. No hay nada que instalar: el CLI corre desde la carpeta de la skill como bun <skill-dir>/cli/index.ts <comando>.",
+   "El agente confirma que Bun está disponible. No hay nada que instalar: el CLI corre desde la carpeta de la skill como bun &lt;skill-dir&gt;/cli/index.ts &lt;comando&gt;.",
    "Con --help ve los comandos de la versión instalada. Además necesita Chrome o Chromium; ffprobe es opcional y solo verifica el MP4.",
    "voice doctor dice qué voz hay. Instalar Kokoro descarga unos 2 GB, así que el agente nunca lo instala sin que se lo pidan. ElevenLabs se usa solo a través de un MCP, nunca con una API key."
   ],
@@ -3145,7 +3150,7 @@ pack &lt;dir&gt;             # para renderizar en la nube</pre></div>
    ]
   ],
   "words": [
-   "stills escribe dos PNG por escena en <dir>/stills/. El agente los abre uno por uno, porque la puerta no ve un protagonista oculto ni un texto ilegible.",
+   "stills escribe dos PNG por escena en &lt;dir&gt;/stills/. El agente los abre uno por uno, porque la puerta no ve un protagonista oculto ni un texto ilegible.",
    "sheet reúne los fotogramas ya asentados en una sola hoja. Ahí el agente nota que la flecha de flujo apunta al revés, algo que check no detecta.",
    "El agente corrige la escena y repite build, check, stills y sheet hasta que ninguna imagen tenga un defecto."
   ],
@@ -3166,11 +3171,11 @@ pack &lt;dir&gt;             # para renderizar en la nube</pre></div>
    ],
    [
     "verificadores en paralelo",
-    "coverage ✓   craft ✕ (1 major)   comprehension ✓"
+    "coverage ✓ · craft ✕ (1 major) · comprehension ✓"
    ],
    [
     "ronda 2 · se re-graba ac2",
-    "coverage ✓   craft ✓   comprehension ✓ · pasa"
+    "coverage ✓ · craft ✓ · comprehension ✓ · pasa"
    ]
   ],
   "words": [
@@ -3770,12 +3775,13 @@ pack &lt;dir&gt;             # para renderizar en la nube</pre></div>
           case 'sheet': {
             app = m[0];
             route = m[1] + ' / ' + (step ? 'sheet.png' : 'stills');
-            const names = ['portada', 'flujo', 'api', 'ci', 'envio', 'cierre'];
-            const glyph = n => (n === 'flujo' ? (step === 1 ? '←' : '→') : '▣');
+            const names = ["portada", "flujo", "api", "ci", "envio", "cierre"];
+            const hero = 'flujo';
+            const glyph = n => (n === hero ? (step === 1 ? '←' : '→') : '▣');
             view = `<div class="document"><div class="rowline"><b>${a}</b><span>${b}</span></div><div class="cells">${names
               .map(
                 (n, i) =>
-                  `<div class="cell ${n === 'flujo' ? 'target' : ''}"><strong>${step ? n : pad(i + 1) + '-' + n}</strong><span>${glyph(n)}</span></div>`
+                  `<div class="cell ${n === hero ? 'target' : ''}"><strong>${step ? n : pad(i + 1) + '-' + n}</strong><span>${glyph(n)}</span></div>`
               )
               .join('')}</div>${c ? `<div class="rowline reveal"><span class="chip ${step === 1 ? 'bad' : 'ok'}">${c}</span></div>` : ''}</div>`;
             break;

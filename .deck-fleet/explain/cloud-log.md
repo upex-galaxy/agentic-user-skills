@@ -5,3 +5,7 @@
 - start step2 plan 2026-12-17T22:47Z
 - start step3 build 22:50Z: generator python (scratchpad) copies pilot player, injects data
 - end step3 2026-12-17T22:53:50Z; checkpoint commit
+- step5 verify done: review.cjs parity true, no errors, 1440 pane 0.55 font 16, 768/390 font 12, no hscroll; hop.cjs prints From cargo To for every tool change; cover logos and toggle checked in ES/EN. One fix round (caption "<dir>" was parsed as HTML; titlebar app names wrapped on phones).
+- step6 LESSONS re-read: no new lessons (17).
+- step7 bun install --frozen-lockfile ok; bun run lint:check exit 0.
+- end all 2026-12-17T22:59:21Z. No errors. No BLOCKED.
