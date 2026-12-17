@@ -2220,8 +2220,17 @@
         white-space: pre-wrap;
         overflow-wrap: anywhere;
       }
-
-
+      .tree div:last-child {
+        margin-left: 2.65rem;
+      }
+      .tree div:nth-child(4):after {
+        content: '';
+        position: absolute;
+        left: -1.96rem;
+        top: 0;
+        height: 100%;
+        border-left: 1.6px solid var(--edge);
+      }
       @media (min-width: 961px) {
         .task,
         .sysout {
@@ -2237,12 +2246,40 @@
           font-size: 1.3rem;
         }
       }
-          h1 {
-        font-size: min(5.2rem, 8.4vw);
+          #sample {
+        display: flex;
+        min-width: 0;
+        white-space: nowrap;
+      }
+      #sample .nm {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .titlebar strong,
+      .titlebar small {
+        flex: none;
+        white-space: nowrap;
+      }
+      #sample .ct {
+        flex: none;
+      }
+      .tools {
+        flex: none;
       }
       @media (max-width: 720px) {
-        h1 {
-          font-size: min(5.2rem, 8.2vw);
+        #sample {
+          margin-inline: 0.6rem;
+        }
+      }
+      h1 {
+        font-size: min(6.4rem, calc(148vw / var(--len)));
+      }
+      @media (max-width: 720px) {
+        .titlebar span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
       }
     </style>
@@ -2426,7 +2463,7 @@
             </g>
           </svg>
         </div>
-        <h1>/playwright-<span>profiles</span></h1>
+        <h1 style="--len: 20">/playwright-<span>profiles</span></h1>
         <p>The agent keeps a browser login across runs without exposing cookies or credentials.</p>
         <div class="chat">
           <div class="mode" role="group" aria-label="Way to invoke">
@@ -2560,7 +2597,8 @@
           <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg>playwright-profiles/</div>
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>SKILL.md</div>
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>LICENSE</div>
-          <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>how-it-works.{es,en}.html</div>
+          <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>how-it-works.es.html</div>
+          <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>how-it-works.en.html</div>
         </div>
         <p class="caption"></p>
       </section>
@@ -2726,7 +2764,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
     "kind": "open",
     "words": [
       "Direct. A person asks to work with a signed-in account, or with a login that has to survive between playwright-cli runs. The agent loads the skill before the first browser command.",
-      "<b>Implicit.</b> /claude-cloud loads it for its claude.ai profile, and /codex-cloud and /antigravity-cloud ask for a dedicated profile with this skill. /playwright-cli stays the source for command syntax."
+      "Implicit. /claude-cloud loads it for its claude.ai profile, and /codex-cloud and /antigravity-cloud ask for a dedicated profile with this skill. /playwright-cli stays the source for command syntax."
     ]
   },
   {
@@ -2735,7 +2773,8 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
     "words": [
       "The agent reads SKILL.md. It holds the three places that stay apart, the access rules, the human login, the launch notes and the handoff to workers.",
       "LICENSE holds the UPEX Galaxy MIT license. The skill ships no scripts: command syntax stays in /playwright-cli.",
-      "how-it-works.es.html and how-it-works.en.html are this deck. They travel with the skill and need nothing else."
+      "how-it-works.es.html is this deck in Spanish. It travels with the skill and needs nothing else.",
+      "how-it-works.en.html is the same deck in English, with the same order and the same answers."
     ]
   },
   {
@@ -2778,7 +2817,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
     "kind": "term",
     "title": "Pick the profile",
     "meta": [
-      "Working directory"
+      "shop-tests"
     ],
     "phase": 0,
     "doc": 4,
@@ -2877,7 +2916,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
     "solo": true,
     "title": "Open with a window",
     "meta": [
-      "Working directory"
+      "shop-tests"
     ],
     "phase": 1,
     "doc": 6,
@@ -2906,7 +2945,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
       [
         "Window open",
         "I need the agent to work with the qa account.",
-        "I opened shop-staging in a visible window. Sign in yourself: I never ask for or type passwords or codes. Tell me when you are done."
+        "I have opened shop-staging in a visible window. Sign in yourself: I never ask for or type passwords or codes. Tell me when you are done."
       ],
       [
         "Login done",
@@ -2923,7 +2962,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
     "kind": "term",
     "title": "Close and reopen",
     "meta": [
-      "Working directory"
+      "shop-tests"
     ],
     "phase": 1,
     "doc": 6,
@@ -3036,7 +3075,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
     "kind": "term",
     "title": "Reopen with a window",
     "meta": [
-      "Working directory"
+      "shop-tests"
     ],
     "phase": 2,
     "doc": 8,
@@ -3105,7 +3144,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
     "kind": "term",
     "title": "The note rules",
     "meta": [
-      "Working directory"
+      "shop-tests"
     ],
     "phase": 2,
     "doc": 7,
@@ -3230,7 +3269,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
     "kind": "term",
     "title": "The worker turn",
     "meta": [
-      "Working directory"
+      "shop-tests"
     ],
     "phase": 3,
     "doc": 9,
@@ -3426,7 +3465,8 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
         const ticket = document.createElement('bdi');
         ticket.textContent = 'shop-staging';
         const cut = text.indexOf(ticket.textContent);
-        run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        if (cut < 0) run.append(text);
+        else run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
         $('typed').replaceChildren(run);
         if (!reduced.matches && run.animate) {
           const seq = [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }];
@@ -3663,7 +3703,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
             app = 'Terminal';
             route = m[0];
             const shown = x.solo ? [row] : past.slice(-2);
-            view = `<div class="shell">${shown.map(([cmd, out], i) => `<div class="${i === shown.length - 1 ? 'target' : ''}"><code><b>${/^(playwright-cli|PROFILE|cat |test )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code>${i === shown.length - 1 ? `<code class="output ${/Just a moment|403/.test(out) ? 'warn' : ''}">${escapeText(out)}</code>` : ''}</div>`).join('')}<b>❯　▍</b></div>`;
+            view = `<div class="shell">${shown.map(([cmd, out], i) => `<div class="${i === shown.length - 1 ? 'target' : ''}"><code><b>${/^(playwright-cli|PROFILE|cat |test )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code>${i === shown.length - 1 ? `<code class="output ${/Just a moment/.test(out) ? 'warn' : ''}">${escapeText(out)}</code>` : ''}</div>`).join('')}<b>❯　▍</b></div>`;
             break;
           }
           case 'session': {
@@ -3701,7 +3741,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
             break;
           }
           case 'web':
-            app = "Browser";
+            app = "Web";
             route = m[0] + b;
             view = `<div class="browser"><div class="rowline"><strong>◈　Shop Staging</strong><span>☰</span></div><div class="formbody"><h3 class="target">${a}</h3><div class="reveal">${d}</div></div>
  <div class="network"><div class="tabs">Elements　 Console <b>Network</b></div><div class="rowline reveal"><code>GET ${b}</code> ${status(c)}</div></div></div>`;
@@ -3954,7 +3994,7 @@ playwright-cli -s=&lt;session-name&gt; open &lt;authorized-url&gt; --profile="$P
         $('next').disabled = !!reviews[n] && s < steps[n] - 1 && responses[n][s] === undefined;
         const label = end ? 'Restart' : reviews[n + 1] && s === steps[n] - 1 ? 'Quiz' : 'Next';
         $('next').innerHTML = label + ' <span aria-hidden="true">' + (end ? '↻' : '→') + '</span>';
-        $('sample').textContent = '/playwright-profiles　·　' + pad(n + 1) + ' / ' + slides.length;
+        $('sample').innerHTML = '<span class="nm">/playwright-profiles</span><span class="ct">　·　' + pad(n + 1) + ' / ' + slides.length + '</span>';
         $('meter').style.setProperty('--n', (n + (s + 1) / steps[n]) / slides.length);
         $('meter').setAttribute('aria-valuenow', n + 1);
         $('meter').setAttribute('aria-valuetext', titles[n] + ' · ' + (s + 1) + ' / ' + steps[n]);

@@ -1,0 +1,1 @@
+{"unit":"playwright-profiles","files":["skills/playwright-profiles/how-it-works.es.html","skills/playwright-profiles/how-it-works.en.html"],"duration_min":14,"checks":"pass: review.cjs parity true, no errors, no hscroll; bun run lint:check exit 0","verified_widths":[1440,768,390],"blocked":null}
