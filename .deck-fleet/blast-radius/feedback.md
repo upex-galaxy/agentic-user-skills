@@ -1,0 +1,8 @@
+CONFLICT: production line "Este deck vive en ~/.agents/skills/blast-radius/how-it-works.es.html" (EN twin too) held a machine path. Replaced with "Este deck vive junto a SKILL.md" in the Portada topic (lesson 16).
+CONFLICT: production cover said only "Invocación: el modelo la activa sola". Kept it and added the explicit forms per host (`/blast-radius`, `$blast-radius`, `/skill:blast-radius`) so the note agrees with the standard §2.1.
+STANDARD: a skill whose output is a chat writeup has no fitting pilot frame. Added a small `report` kind in `screenFor` (reuses `.document`, `.entry`, status chip; meta = key, title, chip, app name) and used it for the five-part handback.
+STANDARD: the folder slide has no `references/`, so the "Ver archivos" button, `#files` dialog and its JS were removed instead of left dead.
+LESSON: after `git -C /tmp/kit pull` the pilots changed (commit d774116) while I was building. A build script that reads the pilot at build time picks the fix up by re-running; copying by hand would not. Detect with `git -C /tmp/kit log -1` before the final push.
+LESSON: the pilot hardcodes more than the frames lesson 24 lists: branch name `qa` in the edit status bar, `demo / tests / profile` route in `diff`, `QA` label on the diff comment, `Mensaje`/`Message` in chat. Search the built file for `qa`, `demo /` and `QA` before verifying.
+LESSON: a tree row with braces (`how-it-works.{es,en}.html`) wraps under its icon at 768 and 390; name the row `how-it-works.*.html`.
+DOUBT: the implicit note names no caller, because grep finds no skill in this repo that calls blast-radius (only `explain` mentions it as sample text). Add one if a sibling skill starts calling it.

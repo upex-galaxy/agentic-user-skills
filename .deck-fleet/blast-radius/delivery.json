@@ -1,0 +1,1 @@
+{"unit":"blast-radius","files":["skills/blast-radius/how-it-works.es.html","skills/blast-radius/how-it-works.en.html"],"duration_min":10,"checks":"pass: bun run lint:check clean; review.cjs parity true, no errors, no hscroll","verified_widths":[1440,768,390],"blocked":null}
