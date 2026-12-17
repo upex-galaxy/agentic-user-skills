@@ -1,0 +1,5 @@
+# cloud log
+step0 start 2026-12-17T22:30:35Z
+step0 end 2026-12-17T22:30:50Z
+- step0 install: playwright + chromium OK (browsers already in /opt/pw-browsers); end 2026-12-17T22:33:08Z
+- step1 read: brief, standard, LESSONS, pilot test-automation (ES), skill folder, old deck; callers: session-continuity, session-rescue, session-handoff-close (grep). Skill has no disable-model-invocation.
