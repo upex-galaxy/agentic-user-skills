@@ -1,0 +1,1 @@
+{"unit":"writing-for-agents","files":["skills/writing-for-agents/how-it-works.es.html","skills/writing-for-agents/how-it-works.en.html"],"duration_min":60,"checks":"pass: review.cjs parity and no errors, hop.cjs, cover prompts, bun run lint:check","verified_widths":[1440,768,390],"blocked":null}

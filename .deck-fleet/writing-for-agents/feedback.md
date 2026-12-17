@@ -1,0 +1,7 @@
+LESSON: a pilot refresh mid-run (kit commit d774116) changed the h1 markup (`style="--len: 16"`) and the term regex, which broke a generator that string-replaced the old markup. Detect: the generator asserts on every anchor. Fix: re-run the generator after `git -C /tmp/kit pull` and set `--len` to the character count of `/skill-name`.
+LESSON: the pilot folder tree nests only the last row (CSS `:last-child`) and draws connector lines only for rows 2 and 3. A tree whose last row is not a child of the row above looks wrong; order the rows so the last one is a real child and add a connector rule per extra top-level row.
+CONFLICT: production "Este deck" card showed `~/.agents/skills/writing-for-agents/how-it-works.es.html` (machine path). Replaced with "next to SKILL.md, in the skill folder" (lesson 16).
+STANDARD: added four short cards from SKILL.md that the production deck lacked, because the narrative states them: "Cuándo dividir" (topic 3), "Exigencia del criterio" (6), "Relevancia" (8). Production text itself is unchanged.
+STANDARD: a skill with no pipeline of external tools uses Chat, VS Code and Terminal frames only; the document under edit is a fictional `demo-app` repo, labelled Ejemplo by the title bar.
+STANDARD: removed the agents/ file-list dialog (one file, openai.yaml, shown as a tree node) together with its two JS handlers.
+DOUBT: README still says "5 to 8 slides"; a separate unit updates it. This deck has 25.
