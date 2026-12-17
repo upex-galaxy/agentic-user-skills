@@ -1,0 +1,1 @@
+{"unit":"wait-what","files":["skills/wait-what/how-it-works.es.html","skills/wait-what/how-it-works.en.html"],"duration_min":15,"checks":"pass: review.cjs parity and errors clean, hop.cjs, lint:check clean; types and tests not requested by the brief","verified_widths":[1440,768,390],"blocked":null}

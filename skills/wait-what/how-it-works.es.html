@@ -2194,6 +2194,25 @@
       [data-step='2'] .routes strong {
         opacity: 0.6;
       }
+      .wire span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 46%;
+      }
+      @media (max-width: 960px) {
+        .wire span {
+          max-width: 56%;
+        }
+      }
+      @media (max-width: 720px) {
+        .wire span {
+          max-width: 64%;
+        }
+        .titlebar span {
+          white-space: nowrap;
+        }
+      }
     </style>
   </head>
   <body>
