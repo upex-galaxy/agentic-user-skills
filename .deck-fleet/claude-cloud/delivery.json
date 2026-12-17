@@ -1,0 +1,1 @@
+{"unit":"claude-cloud","files":["skills/claude-cloud/how-it-works.es.html","skills/claude-cloud/how-it-works.en.html"],"duration_min":20,"checks":"pass: bun run lint:check; review.cjs parity true, no errors","verified_widths":[1440,768,390],"blocked":null}
