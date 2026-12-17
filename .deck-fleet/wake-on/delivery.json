@@ -1,0 +1,1 @@
+{"unit":"wake-on","files":["skills/wake-on/how-it-works.es.html","skills/wake-on/how-it-works.en.html"],"duration_min":15,"checks":"pass: review.cjs parity/no errors/sizes; lint:check skipped (deps missing)","verified_widths":[1440,768,390],"blocked":null}
