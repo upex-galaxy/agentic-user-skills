@@ -515,6 +515,9 @@
         cursor: not-allowed;
         text-decoration: line-through;
       }
+      .nb {
+        white-space: nowrap;
+      }
       .fork {
         grid-column: 1/-1;
         width: 100%;
@@ -840,9 +843,9 @@
       .route {
         --size: clamp(5rem, 8vw, 7rem);
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        width: 100%;
-        margin: 1.3rem 0 3.8rem;
+        grid-template-columns: repeat(3, 1fr);
+        width: min(100%, 56rem);
+        margin: 1.3rem auto 3.8rem;
       }
       .station {
         display: flex;
@@ -2512,8 +2515,9 @@
         <div class="tree">
           <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> grill-me/<button id="browse" aria-haspopup="dialog">Ver archivos ↗</button></div>
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> SKILL.md</div>
-          <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> agents/</div>
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> LICENSE</div>
+          <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> agents/</div>
+          <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> openai.yaml</div>
         </div>
         <p class="caption"></p>
       </section>
@@ -2644,7 +2648,7 @@
     "title": "Invocación",
     "kind": "open",
     "words": [
-      "Directa. Una persona escribe /grill-me con el plan o el diseño que quiere afilar. Es la única ruta de entrada.",
+      "Directa. Una persona escribe <span class=\"nb\">/grill-me</span> con el plan o el diseño que quiere afilar. Es la única ruta de entrada.",
       "Sin ruta automática. El modelo no puede elegirla y ninguna skill la llama: disable-model-invocation: true y allow_implicit_invocation: false. Para entrevistar sin la barra existe grilling."
     ]
   },
@@ -2653,8 +2657,9 @@
     "kind": "open",
     "words": [
       "El agente lee SKILL.md. El frontmatter marca la skill como manual y el cuerpo trae una sola instrucción: cargar grilling.",
-      "agents/openai.yaml repite la regla para Codex con allow_implicit_invocation: false. Es el único archivo de apoyo.",
-      "LICENSE conserva la licencia MIT del original de Matt Pocock. No hay references/ ni scripts: el método vive en grilling."
+      "LICENSE conserva la licencia MIT del original de Matt Pocock. No hay references/ ni scripts: el método vive en grilling.",
+      "agents/ guarda la configuración para otros hosts.",
+      "openai.yaml repite la regla para Codex con allow_implicit_invocation: false. Es el único archivo de apoyo."
     ]
   },
   {
@@ -2663,7 +2668,7 @@
     "phase": 0,
     "words": [
       "",
-      "El agente se activa solo con /grill-me y delega todo el método en grilling."
+      "El agente se activa solo con <span class=\"nb\">/grill-me</span> y delega todo el método en grilling."
     ]
   },
   {
@@ -2686,7 +2691,7 @@
       ]
     ],
     "words": [
-      "Una persona escribe /grill-me con su plan. Así empieza la entrevista, porque el frontmatter trae disable-model-invocation: true.",
+      "Una persona escribe <span class=\"nb\">/grill-me</span> con su plan. Así empieza la entrevista, porque el frontmatter trae disable-model-invocation: true.",
       "Una frase suelta no activa grill-me, porque el modelo no puede elegirla. El agente no la recibe por otra vía: se pide con la barra."
     ],
     "phase": 0,
@@ -2819,7 +2824,7 @@
       [
         "Ronda 1",
         "Plan: migrar el login a SSO este trimestre",
-        "❓ Q1 · Alcance: ¿solo los empleados pasan a SSO?<br>➡️ Sí, los externos siguen con contraseña.<br>❓ Q2 · Marcha atrás: ¿el login actual sigue activo en el piloto?<br>➡️ Sí."
+        "❓ Q1 · Alcance: solo los empleados pasan a SSO?<br>➡️ Sí, los externos siguen con contraseña.<br>❓ Q2 · Marcha atrás: el login actual sigue activo en el piloto?<br>➡️ Sí."
       ],
       [
         "Tus respuestas",
@@ -2829,7 +2834,7 @@
       [
         "Ronda 2",
         "Q1: sí. Q2: sí, pero solo 30 días.",
-        "❓ Q3 · Cuentas: ¿se fusionan por correo las cuentas duplicadas de empleados?<br>➡️ Sí.<br>❓ Q4 · Plazo: ¿se apaga la contraseña a los 30 días?<br>➡️ Sí."
+        "❓ Q3 · Cuentas: se fusionan por correo las cuentas duplicadas de empleados?<br>➡️ Sí.<br>❓ Q4 · Plazo: se apaga la contraseña a los 30 días?<br>➡️ Sí."
       ]
     ],
     "words": [
@@ -2929,7 +2934,7 @@
       [
         "Frontera vacía",
         "Q6: sí. Era la última.",
-        "Frontera vacía: 6 decisiones, ninguna asumida en silencio. ¿Llegamos a un entendimiento compartido?"
+        "Frontera vacía: 6 decisiones, ninguna asumida en silencio. Llegamos a un entendimiento compartido?"
       ],
       [
         "Confirmación",
@@ -2956,9 +2961,9 @@
       [
         "run-notes.md",
         "# Ronda 1 · sin nadie",
-        "Q1 · ¿solo empleados? ➡️ sí",
-        "Q2 · ¿login actual? ➡️ sí",
-        "Q3 · ¿fusionar cuentas? ➡️ sí",
+        "Q1 · solo empleados? ➡️ sí",
+        "Q2 · login actual? ➡️ sí",
+        "Q3 · fusionar cuentas? ➡️ sí",
         "2"
       ],
       [
@@ -3007,7 +3012,7 @@
       ]
     ],
     "words": [
-      "Para dejar documentación, usa /grill-with-docs. También es manual: llama a grilling y a domain-modeling, y escribe glosario y ADR cuando las decisiones se asientan.",
+      "Para dejar documentación, usa <span class=\"nb\">/grill-with-docs</span>. También es manual: llama a grilling y a domain-modeling, y escribe glosario y ADR cuando las decisiones se asientan.",
       "grilling no es manual, así que otras skills pueden llamarla directo. recursive-self-improvement usa su estilo de preguntas en su Gate 1 cuando está instalada."
     ],
     "phase": 2,
@@ -3059,7 +3064,7 @@
   [
     "Llamar",
     "Alias manual",
-    "El agente se activa solo con /grill-me y delega todo el método en grilling.",
+    "El agente se activa solo con <span class=\"nb\">/grill-me</span> y delega todo el método en grilling.",
     3
   ],
   [
@@ -3443,7 +3448,7 @@
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　main　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':

@@ -515,6 +515,9 @@
         cursor: not-allowed;
         text-decoration: line-through;
       }
+      .nb {
+        white-space: nowrap;
+      }
       .fork {
         grid-column: 1/-1;
         width: 100%;
@@ -840,9 +843,9 @@
       .route {
         --size: clamp(5rem, 8vw, 7rem);
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        width: 100%;
-        margin: 1.3rem 0 3.8rem;
+        grid-template-columns: repeat(3, 1fr);
+        width: min(100%, 56rem);
+        margin: 1.3rem auto 3.8rem;
       }
       .station {
         display: flex;
@@ -2512,8 +2515,9 @@
         <div class="tree">
           <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> grill-me/<button id="browse" aria-haspopup="dialog">View files ↗</button></div>
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> SKILL.md</div>
-          <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> agents/</div>
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> LICENSE</div>
+          <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> agents/</div>
+          <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> openai.yaml</div>
         </div>
         <p class="caption"></p>
       </section>
@@ -2644,7 +2648,7 @@
     "title": "Invocation",
     "kind": "open",
     "words": [
-      "Direct. A person types /grill-me with the plan or design to sharpen. It is the only way in.",
+      "Direct. A person types <span class=\"nb\">/grill-me</span> with the plan or design to sharpen. It is the only way in.",
       "No automatic route. The model cannot pick it and no skill calls it: disable-model-invocation: true and allow_implicit_invocation: false. To interview without the slash, grilling exists."
     ]
   },
@@ -2653,8 +2657,9 @@
     "kind": "open",
     "words": [
       "The agent reads SKILL.md. The frontmatter marks the skill as manual and the body holds one instruction: load grilling.",
-      "agents/openai.yaml repeats the rule for Codex with allow_implicit_invocation: false. It is the only support file.",
-      "LICENSE keeps the MIT license of the original by Matt Pocock. There is no references/ or scripts: the method lives in grilling."
+      "LICENSE keeps the MIT license of the original by Matt Pocock. There is no references/ or scripts: the method lives in grilling.",
+      "agents/ holds the configuration for other hosts.",
+      "openai.yaml repeats the rule for Codex with allow_implicit_invocation: false. It is the only support file."
     ]
   },
   {
@@ -2663,7 +2668,7 @@
     "phase": 0,
     "words": [
       "",
-      "The agent starts only with /grill-me and hands the whole method to grilling."
+      "The agent starts only with <span class=\"nb\">/grill-me</span> and hands the whole method to grilling."
     ]
   },
   {
@@ -2686,7 +2691,7 @@
       ]
     ],
     "words": [
-      "A person types /grill-me with the plan. That is how the interview starts, because the frontmatter has disable-model-invocation: true.",
+      "A person types <span class=\"nb\">/grill-me</span> with the plan. That is how the interview starts, because the frontmatter has disable-model-invocation: true.",
       "A loose sentence does not start grill-me, because the model cannot pick it. The agent gets it no other way: it is requested with the slash."
     ],
     "phase": 0,
@@ -3007,7 +3012,7 @@
       ]
     ],
     "words": [
-      "To leave documentation, use /grill-with-docs. It is manual too: it calls grilling and domain-modeling, and writes a glossary and ADRs as decisions settle.",
+      "To leave documentation, use <span class=\"nb\">/grill-with-docs</span>. It is manual too: it calls grilling and domain-modeling, and writes a glossary and ADRs as decisions settle.",
       "grilling is not manual, so other skills can call it directly. recursive-self-improvement uses its question style in its Gate 1 when installed."
     ],
     "phase": 2,
@@ -3059,7 +3064,7 @@
   [
     "Call",
     "Manual alias",
-    "The agent starts only with /grill-me and hands the whole method to grilling.",
+    "The agent starts only with <span class=\"nb\">/grill-me</span> and hands the whole method to grilling.",
     3
   ],
   [
@@ -3443,7 +3448,7 @@
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　main　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':

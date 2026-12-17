@@ -2,3 +2,10 @@
 - step 0 install: 2026-12-17T23:10:45Z start, done before 23:20Z (npm i playwright @playwright/cli + chromium; ok, no errors)
 - step 1 read: 23:11Z to 23:30Z (brief, standard, LESSONS, pilot, skill, grilling, grill-with-docs, current deck)
 - step 2 plan: written 23:40Z
+- step 3 build: both decks generated from the test-automation pilot player with a script (data in /tmp, not committed); first checkpoint pushed with plan
+- step 4 checkpoint: pushed (c6f8cf9 includes decks)
+- step 5 verify: review.cjs ok (parity 17/17, no errors, pane area 0.55 at 1440, min font 16.7 at 1440, 12.0 at 768 and 390, no hscroll, only known "clip station"); hop.cjs, mid.cjs, shot.cjs, cover logos by host in ES; 2 fix rounds: tree nesting, route 3 columns, nowrap slash names, no opening ¿, editor branch label
+- step 6 LESSONS: re-read, no new lessons (29)
+- step 7: bun install --frozen-lockfile + bun run lint:check pass
+- step 8-10: evidence, delivery
+- total: 2026-12-17T23:10:36Z to 2026-12-17T23:19:19Z (8 min). No literal errors.
