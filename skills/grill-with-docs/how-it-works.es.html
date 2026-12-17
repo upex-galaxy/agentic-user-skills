@@ -2504,7 +2504,7 @@
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>SKILL.md</div>
           <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg>agents/openai.yaml</div>
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>LICENSE</div>
-          <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg>carga grilling/ + domain-modeling/<button id="browse" aria-haspopup="dialog">Ver archivos ↗</button></div>
+          <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg>2 skills<button id="browse" aria-haspopup="dialog">Ver archivos ↗</button></div>
         </div>
         <p class="caption"></p>
       </section>
@@ -2713,7 +2713,7 @@ _Avoid_: Client, buyer, account</pre>
       [
         "Inicio",
         "/grill-with-docs cobrar pedidos en cuotas",
-        "Cargo <b>grilling</b> y <b>domain-modeling</b>: la entrevista primero, y el glosario y los ADRs a medida que se decida."
+        "Cargo grilling y domain-modeling: la entrevista primero, y el glosario y los ADRs a medida que se decida."
       ],
       [
         "Alcance",
@@ -2811,12 +2811,12 @@ _Avoid_: Client, buyer, account</pre>
       [
         "Ronda 1",
         "/grill-with-docs cobrar pedidos en cuotas",
-        "Mapeo el árbol. Pregunto toda la frontera de una vez:<br><b>Q1</b> · <b>Plazos</b>: Las cuotas son 3, 6 o 12 por pedido?<br>➡️ Sí, 3, 6 o 12.<br><b>Q2</b> · <b>Cancelación</b>: Cancelar un pedido cancela todas sus cuotas pendientes?<br>➡️ Sí."
+        "Mapeo el árbol. Pregunto toda la frontera de una vez:<br>❓ Q1 · Plazos: Las cuotas son 3, 6 o 12 por pedido?<br>➡️ Sí, 3, 6 o 12.<br>❓ Q2 · Cancelación: Cancelar un pedido cancela todas sus cuotas pendientes?<br>➡️ Sí."
       ],
       [
         "Frontera",
         "/grill-with-docs cobrar pedidos en cuotas",
-        "<b>Q3</b> · <b>Reembolso parcial</b> espera a la ronda 2: depende de Q2."
+        "Q3 · Reembolso parcial espera a la ronda 2: depende de Q2."
       ]
     ],
     "words": [
@@ -2862,7 +2862,7 @@ _Avoid_: Client, buyer, account</pre>
       [
         "Respuestas",
         "Q1 sí. Q2: también se puede cancelar una sola cuota.",
-        "Recalculo el árbol. Q3 esperaba a Q2 y entra ahora:<br><b>Q3</b> · <b>Reembolso parcial</b>: Se reembolsa solo la cuota cancelada?<br>➡️ Sí, con tope de 30 días."
+        "Recalculo el árbol. Q3 esperaba a Q2 y entra ahora:<br>❓ Q3 · Reembolso parcial: Se reembolsa solo la cuota cancelada?<br>➡️ Sí, con tope de 30 días."
       ],
       [
         "Ciclo",
@@ -2936,7 +2936,7 @@ _Avoid_: Client, buyer, account</pre>
       [
         "Choque",
         "Se puede cancelar una cuota suelta.",
-        "Tu glosario define <b>Order</b> como la compra confirmada y no tiene ningún término para \"cuota\". Propongo <b>Installment</b>. Es esa la idea?"
+        "Tu glosario define Order como la compra confirmada y no tiene ningún término para \"cuota\". Propongo Installment. Es esa la idea?"
       ],
       [
         "Escenario",
@@ -2995,33 +2995,21 @@ _Avoid_: Client, buyer, account</pre>
       ],
       [
         "GLOSSARY.md",
-        "# Demo shop",
-        "",
-        "**Order**:",
-        "A confirmed purchase of one or more items.",
         "_Avoid_: Purchase",
         "",
         "**Installment**:",
         "One of the equal parts a paid Order is split into.",
         "_Avoid_: Payment, quota",
-        "7"
+        "3"
       ],
       [
         "GLOSSARY.md",
-        "# Demo shop",
-        "",
-        "**Order**:",
-        "A confirmed purchase of one or more items.",
-        "_Avoid_: Purchase",
-        "",
-        "**Installment**:",
-        "One of the equal parts a paid Order is split into.",
         "_Avoid_: Payment, quota",
         "",
         "**Cancellation**:",
         "Ending an Order before delivery. It covers the whole Order.",
         "_Avoid_: Void, refund",
-        "11"
+        "3"
       ]
     ],
     "words": [
@@ -3104,15 +3092,11 @@ _Avoid_: Client, buyer, account</pre>
       ],
       [
         "0002-installments-per-order.md",
-        "# Installments are split per Order, not per item",
-        "",
-        "Each paid Order is split into 3, 6 or 12 equal Installments.",
-        "Per-item plans were rejected: a partial refund would have no",
         "single total to refund against.",
         "",
         "## Consequences",
         "Refunds always run against the whole Order.",
-        "8"
+        "4"
       ]
     ],
     "words": [
@@ -3175,28 +3159,19 @@ _Avoid_: Client, buyer, account</pre>
       ],
       [
         "report.md",
-        "# Grill report",
-        "",
-        "## Assumed (safe, easy to undo)",
         "- Q1: 3, 6 or 12 installments (recommended)",
         "",
         "## Proposed terms (a person confirms)",
         "- Cancellation: inferred, not in the code",
-        "7"
+        "4"
       ],
       [
         "report.md",
-        "# Grill report",
-        "",
-        "## Assumed (safe, easy to undo)",
-        "- Q1: 3, 6 or 12 installments (recommended)",
-        "",
-        "## Proposed terms (a person confirms)",
         "- Cancellation: inferred, not in the code",
         "",
         "## Open for the launcher",
         "- Refund window: no safe default",
-        "10"
+        "4"
       ]
     ],
     "words": [
@@ -3671,7 +3646,7 @@ _Avoid_: Client, buyer, account</pre>
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　main　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':

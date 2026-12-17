@@ -2504,7 +2504,7 @@
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>SKILL.md</div>
           <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg>agents/openai.yaml</div>
           <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>LICENSE</div>
-          <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg>loads grilling/ + domain-modeling/<button id="browse" aria-haspopup="dialog">View files ↗</button></div>
+          <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg>2 skills<button id="browse" aria-haspopup="dialog">View files ↗</button></div>
         </div>
         <p class="caption"></p>
       </section>
@@ -2640,7 +2640,7 @@
 A person or organization that
 places orders.
 _Avoid_: Client, buyer, account</pre>
-      <p>Each question is worded so a "yes" accepts the recommendation. A typical clash the skill raises: "Your glossary defines 'cancellation' as X, but you seem to mean Y. Which is it?"</p>
+      <p>Each question is worded so a "yes" accepts the recommendation. A typical clash from the skill: "Your glossary defines 'cancellation' as X, but you seem to mean Y. Which is it?"</p>
       <div class="ref-notes">Source: skills/grilling/SKILL.md (round format), skills/domain-modeling/GLOSSARY-FORMAT.md and SKILL.md (Challenge against the glossary).</div>
     </template>
     <template id="doc5" data-phase="3" data-doc="5" data-label="Rules and output">
@@ -2648,11 +2648,11 @@ _Avoid_: Client, buyer, account</pre>
       <h3>What it writes and when it stops</h3>
       <div class="ref-card">
         <h4>GLOSSARY.md</h4>
-        <p>Project vocabulary only, no implementation details. It is updated the moment a term is resolved. With several contexts there is a <span class="ref-mono">GLOSSARY-MAP.md</span>.</p>
+        <p>Project vocabulary only, no implementation details. It updates the moment a term is resolved. With several contexts there is a <span class="ref-mono">GLOSSARY-MAP.md</span>.</p>
       </div>
       <div class="ref-card">
         <h4>docs/adr/</h4>
-        <p>Files named <span class="ref-mono">0001-slug.md</span>. It proposes an ADR only when the decision is hard to reverse, surprising without context and the result of a real trade-off.</p>
+        <p>Files like <span class="ref-mono">0001-slug.md</span>. It offers an ADR only when the decision is hard to reverse, surprising without context and the result of a real trade-off.</p>
       </div>
       <div class="ref-card">
         <h4>Location</h4>
@@ -2713,7 +2713,7 @@ _Avoid_: Client, buyer, account</pre>
       [
         "Start",
         "/grill-with-docs charge orders in installments",
-        "Loading <b>grilling</b> and <b>domain-modeling</b>: the interview first, and the glossary and ADRs as things get decided."
+        "Loading grilling and domain-modeling: the interview first, and the glossary and ADRs as things get decided."
       ],
       [
         "Scope",
@@ -2811,12 +2811,12 @@ _Avoid_: Client, buyer, account</pre>
       [
         "Round 1",
         "/grill-with-docs charge orders in installments",
-        "I map the tree. I ask the whole frontier at once:<br><b>Q1</b> · <b>Terms</b>: Are installments 3, 6 or 12 per order?<br>➡️ Yes, 3, 6 or 12.<br><b>Q2</b> · <b>Cancellation</b>: Does cancelling an order cancel all its pending installments?<br>➡️ Yes."
+        "I map the tree. I ask the whole frontier at once:<br>❓ Q1 · Terms: Are installments 3, 6 or 12 per order?<br>➡️ Yes, 3, 6 or 12.<br>❓ Q2 · Cancellation: Does cancelling an order cancel all its pending installments?<br>➡️ Yes."
       ],
       [
         "Frontier",
         "/grill-with-docs charge orders in installments",
-        "<b>Q3</b> · <b>Partial refund</b> waits for round 2: it depends on Q2."
+        "Q3 · Partial refund waits for round 2: it depends on Q2."
       ]
     ],
     "words": [
@@ -2862,7 +2862,7 @@ _Avoid_: Client, buyer, account</pre>
       [
         "Answers",
         "Q1 yes. Q2: a single installment can also be cancelled.",
-        "I recompute the tree. Q3 was waiting for Q2 and enters now:<br><b>Q3</b> · <b>Partial refund</b>: Is only the cancelled installment refunded?<br>➡️ Yes, within 30 days."
+        "I recompute the tree. Q3 was waiting for Q2 and enters now:<br>❓ Q3 · Partial refund: Is only the cancelled installment refunded?<br>➡️ Yes, within 30 days."
       ],
       [
         "Loop",
@@ -2936,7 +2936,7 @@ _Avoid_: Client, buyer, account</pre>
       [
         "Clash",
         "A single installment can be cancelled.",
-        "Your glossary defines <b>Order</b> as the confirmed purchase and has no term for \"installment\". I propose <b>Installment</b>. Is that what you mean?"
+        "Your glossary defines Order as the confirmed purchase and has no term for \"installment\". I propose Installment. Is that what you mean?"
       ],
       [
         "Scenario",
@@ -2995,33 +2995,21 @@ _Avoid_: Client, buyer, account</pre>
       ],
       [
         "GLOSSARY.md",
-        "# Demo shop",
-        "",
-        "**Order**:",
-        "A confirmed purchase of one or more items.",
         "_Avoid_: Purchase",
         "",
         "**Installment**:",
         "One of the equal parts a paid Order is split into.",
         "_Avoid_: Payment, quota",
-        "7"
+        "3"
       ],
       [
         "GLOSSARY.md",
-        "# Demo shop",
-        "",
-        "**Order**:",
-        "A confirmed purchase of one or more items.",
-        "_Avoid_: Purchase",
-        "",
-        "**Installment**:",
-        "One of the equal parts a paid Order is split into.",
         "_Avoid_: Payment, quota",
         "",
         "**Cancellation**:",
         "Ending an Order before delivery. It covers the whole Order.",
         "_Avoid_: Void, refund",
-        "11"
+        "3"
       ]
     ],
     "words": [
@@ -3104,15 +3092,11 @@ _Avoid_: Client, buyer, account</pre>
       ],
       [
         "0002-installments-per-order.md",
-        "# Installments are split per Order, not per item",
-        "",
-        "Each paid Order is split into 3, 6 or 12 equal Installments.",
-        "Per-item plans were rejected: a partial refund would have no",
         "single total to refund against.",
         "",
         "## Consequences",
         "Refunds always run against the whole Order.",
-        "8"
+        "4"
       ]
     ],
     "words": [
@@ -3175,28 +3159,19 @@ _Avoid_: Client, buyer, account</pre>
       ],
       [
         "report.md",
-        "# Grill report",
-        "",
-        "## Assumed (safe, easy to undo)",
         "- Q1: 3, 6 or 12 installments (recommended)",
         "",
         "## Proposed terms (a person confirms)",
         "- Cancellation: inferred, not in the code",
-        "7"
+        "4"
       ],
       [
         "report.md",
-        "# Grill report",
-        "",
-        "## Assumed (safe, easy to undo)",
-        "- Q1: 3, 6 or 12 installments (recommended)",
-        "",
-        "## Proposed terms (a person confirms)",
         "- Cancellation: inferred, not in the code",
         "",
         "## Open for the launcher",
         "- Refund window: no safe default",
-        "10"
+        "4"
       ]
     ],
     "words": [
@@ -3671,7 +3646,7 @@ _Avoid_: Client, buyer, account</pre>
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　main　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':
