@@ -560,7 +560,7 @@
         margin-left: 2.65rem;
       }
       .tree div:last-child {
-        margin-left: 5.3rem;
+        margin-left: 2.65rem;
       }
       .tree div:not(:first-child):before {
         content: '';
@@ -574,7 +574,9 @@
         border-bottom-left-radius: 0.45rem;
       }
       .tree div:nth-child(2):after,
-      .tree div:nth-child(3):after {
+      .tree div:nth-child(3):after,
+      .tree div:nth-child(4):after,
+      .tree div:nth-child(5):after {
         content: '';
         position: absolute;
         left: -1.96rem;
@@ -2183,6 +2185,11 @@
           font-size: 0.88rem;
         }
       }
+      @media (max-width: 720px) {
+        header:has(#details:not([hidden])) #sample {
+          margin-right: 0.9rem;
+        }
+      }
     </style>
   </head>
   <body>
@@ -3021,7 +3028,7 @@
       "rsi · candidate"
     ],
     "doc": 7,
-    "cargo": "candidato",
+    "cargo": "hallazgo",
     "frames": [
       [
         "python3 -I rsi.py candidate <skill_dir>",
@@ -3090,7 +3097,7 @@
       "Candidato · un cambio"
     ],
     "doc": 7,
-    "cargo": "diff",
+    "cargo": "candidato",
     "frames": [
       [
         "Ask all four questions.",
@@ -3192,7 +3199,7 @@
       "rsi · apply"
     ],
     "doc": 8,
-    "cargo": "respaldo",
+    "cargo": "--yes",
     "frames": [
       [
         "python3 -I rsi.py apply <skill> <candidate> --yes --findings a1b2c3d4",
@@ -3242,7 +3249,7 @@
       "RSI"
     ],
     "doc": 9,
-    "cargo": "informe",
+    "cargo": "ledger",
     "frames": [
       [
         "Informe",
@@ -3663,7 +3670,7 @@
             break;
           case 'diff':
             app = 'VS Code';
-            route = 'demo / tests / profile';
+            route = 'candidate / explain';
             view = `<div class="document"><div class="tabs">⑂　Source Control <b>Changes</b></div><h3>${m[1]}</h3>
  <div class="diffbox"><strong>⌄　${m[0]}</strong>${past
    .map(([line], i) => {
@@ -3685,7 +3692,7 @@
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　main　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':
