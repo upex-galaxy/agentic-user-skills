@@ -2180,6 +2180,7 @@
         .titlebar strong, .titlebar small { flex: none; white-space: nowrap; }
         .titlebar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       }
+      @media (max-width: 430px) { header:has(#details:not([hidden])) #sample { font-size: 10px; letter-spacing: -0.02em; } }
       #reading pre { white-space: pre-wrap; overflow-wrap: anywhere; }
     </style>
   </head>
@@ -3536,7 +3537,7 @@
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　main　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':
