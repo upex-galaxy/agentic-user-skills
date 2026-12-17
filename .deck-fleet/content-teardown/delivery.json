@@ -1,0 +1,1 @@
+{"unit":"content-teardown","files":["skills/content-teardown/how-it-works.es.html","skills/content-teardown/how-it-works.en.html"],"duration_min":19,"checks":"pass: review.cjs parity true, no errors, no hscroll, 1440 pane 0.55 min font 16.7; hop.cjs from-cargo-to on every change; bun run lint:check pass","verified_widths":[1440,768,390],"blocked":null}
