@@ -356,7 +356,7 @@
       }
       h1 {
         margin: 0.65rem 0 0.85rem;
-        font-size: min(6.4rem, 12vw);
+        font-size: min(6.4rem, calc(148vw / var(--len, 12)));
         white-space: nowrap;
         letter-spacing: -0.048em;
       }
@@ -2246,7 +2246,13 @@
           font-size: 1.3rem;
         }
       }
-    </style>
+
+      #sample { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      @media (max-width: 720px) {
+        .titlebar strong, .titlebar small { flex: none; white-space: nowrap; }
+        .titlebar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      }
+        </style>
   </head>
   <body>
     <header>
@@ -2427,7 +2433,7 @@
             </g>
           </svg>
         </div>
-        <h1>/content-<span>brief</span></h1>
+        <h1 style="--len:14">/content-<span>brief</span></h1>
         <p>The agent turns something worth telling into a source document, with the origin of every number.</p>
         <div class="chat">
           <div class="mode" role="group" aria-label="Way to invoke">
@@ -3159,6 +3165,7 @@
   {
     "kind": "term",
     "title": "The checker",
+    "solo": true,
     "meta": [
       "workspace"
     ],
@@ -3210,6 +3217,7 @@
   {
     "kind": "term",
     "title": "Check again",
+    "solo": true,
     "meta": [
       "workspace"
     ],
@@ -3466,7 +3474,7 @@
         const ticket = document.createElement('bdi');
         ticket.textContent = 'demo-api';
         const cut = text.indexOf(ticket.textContent);
-        run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        if (cut < 0) run.append(text); else run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
         $('typed').replaceChildren(run);
         if (!reduced.matches && run.animate) {
           const seq = [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }];
@@ -3708,7 +3716,7 @@
             app = 'Terminal';
             route = m[0];
             const shown = x.solo ? [row] : past.slice(-2);
-            view = `<div class="shell">${shown.map(([cmd, out], i) => `<div class="${i === shown.length - 1 ? 'target' : ''}"><code><b>${/^(bash |git |gh |wc )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code>${i === shown.length - 1 ? `<code class="output ${/FAIL|WARN|exit 1/.test(out) ? 'warn' : ''}">${escapeText(out)}</code>` : ''}</div>`).join('')}<b>❯　▍</b></div>`;
+            view = `<div class="shell">${shown.map(([cmd, out], i) => `<div class="${i === shown.length - 1 ? 'target' : ''}"><code><b>${/^(bash |git |gh |wc )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code>${i === shown.length - 1 ? `<code class="output ${/FAIL|exit 1/.test(out) ? 'warn' : ''}">${escapeText(out)}</code>` : ''}</div>`).join('')}<b>❯　▍</b></div>`;
             break;
           }
           case 'session': {

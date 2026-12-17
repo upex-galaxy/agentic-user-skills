@@ -1,0 +1,6 @@
+LESSON: The terminal frame colors an output red when it matches /WARN/; the checker's own last line says "read the WARN lines", so a clean run turned red. Detect: look at every green/clean terminal output. Fix: match only FAIL and exit 1.
+LESSON: A terminal slide that runs the same command twice shows the command twice in a row; set `solo: true` on the slide so only the current command and output show.
+CONFLICT: The production deck gave a machine path (`~/.agents/skills/content-brief/how-it-works.es.html`). Replaced by "next to SKILL.md, in the skill folder" in the last Detail topic (Lesson 16).
+CONFLICT: The production deck said the skill is invoked only by the model ("el modelo la activa sola"). Per section 2.1 the Detail topic now also lists the explicit forms (`/content-brief`, `$content-brief`, `/skill:content-brief`).
+STANDARD: This skill has no verified caller (grep of the repo finds only README, AGENTS.md, skills.sh.json). The implicit note says so instead of naming one; the second route on the origin slide is the upstream artifacts (finished work), explained as input, not caller.
+DOUBT: The cover mentions humanizer only as a called skill; if Ely wants the implicit note to name a caller later, add it when one exists.

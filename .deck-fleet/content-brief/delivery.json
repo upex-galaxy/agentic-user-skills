@@ -1,0 +1,1 @@
+{"unit":"content-brief","files":["skills/content-brief/how-it-works.es.html","skills/content-brief/how-it-works.en.html"],"duration_min":12,"checks":"pass: review.cjs parity and no errors, hop.cjs, functional logo/toggle/details test, bun run lint:check","verified_widths":[1440,768,390],"blocked":null}
