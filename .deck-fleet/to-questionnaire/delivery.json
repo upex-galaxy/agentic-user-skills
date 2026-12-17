@@ -1,0 +1,1 @@
+{"unit":"to-questionnaire","files":["skills/to-questionnaire/how-it-works.es.html","skills/to-questionnaire/how-it-works.en.html"],"duration_min":30,"checks":"pass: review parity and no errors, lint:check clean","verified_widths":[1440,768,390],"blocked":null}
