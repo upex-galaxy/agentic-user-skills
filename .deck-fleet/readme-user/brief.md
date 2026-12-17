@@ -1,0 +1,5 @@
+# Brief: readme-user
+
+- Repository: agentic-user-skills. Branch: `docs/deck-readme-user`.
+- **Kind: README update (decision D3).** Files: `README.md` (the "Every skill ships its deck" bullet and the folder layout comment) and `AGENTS.md` (the line that says decks are "self-contained, 5-8 slides, built only from the skill's own files"). The decks now follow the presentation standard of the QA boilerplate (`packages/decks/presentation-standard.md` in https://github.com/upex-galaxy/agentic-qa-boilerplate, branch `skill-presentation-lead` until it merges): a self-guided deck with a cover (Explicit / Implicit toggle), origin, folder tree, phase map, tool walkthroughs, checkpoints and an optional Detail panel, so the slide count follows the skill instead of 5 to 8. Keep the rules that still hold: self-contained, built only from the skill's own files, ES and EN twins, Spanish in tuteo with no opening ¿ or ¡.
+- No deck to build: skip runbook steps 0-6 and the grids. Run step 7 (`bun run lint:check` if bun works) and steps 8-10 in `.deck-fleet/readme-user/`.
