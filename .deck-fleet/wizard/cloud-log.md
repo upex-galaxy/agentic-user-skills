@@ -1,0 +1,4 @@
+# cloud-log
+- step0 install start 2026-12-17T23:06:08Z
+- step0 done 2026-12-17T23:06:55Z (playwright chromium ok)
+- plan written 2026-12-17T23:08:31Z
