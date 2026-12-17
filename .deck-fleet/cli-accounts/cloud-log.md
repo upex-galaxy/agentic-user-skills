@@ -1,0 +1,5 @@
+# cloud log
+start 2026-12-17T22:45:34Z
+step0 start 2026-12-17T22:45:34Z
+step0 end 2026-12-17T22:46:08Z (playwright+chromium installed)
+step1 read: done 2026-12-17T22:47:46Z
