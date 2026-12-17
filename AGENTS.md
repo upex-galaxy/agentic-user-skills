@@ -88,7 +88,7 @@ agentic-user-skills/
                           #   + a first-run SETUP section when the skill needs setup
       references/         # deep docs loaded on demand (schema, examples, setup)
       how-it-works.es.html  # the skill's visual deck (Spanish) + how-it-works.en.html, its English twin;
-                          #   self-contained, 5-8 slides, built only from the skill's own files
+                          #   self-contained, self-guided (cover with Explicit/Implicit toggle, origin, folder tree, phase map, tool walkthroughs, checkpoints, optional Detail panel; slide count follows the skill), built only from the skill's own files, per the presentation standard of agentic-qa-boilerplate
       cli/                # OPTIONAL bundled CLI — decoupled, zero-dep (see Critical Rule #8)
         index.ts … ui/
   scripts/                # maintainer tooling, not distributed (skills-link.ts: see section 5)
