@@ -7,3 +7,6 @@
 - step3 build run 2026-12-17T23:11:35Z
 - step5 verify start 2026-12-17T23:11:39Z
 - step4 checkpoint 2026-12-17T23:12:49Z
+- step6 lessons reread 2026-12-17T23:14:58Z
+- step7 checks start 2026-12-17T23:15:41Z
+- step8-10 end 2026-12-17T23:17:14Z

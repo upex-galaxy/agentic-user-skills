@@ -2247,6 +2247,9 @@
         }
       }
       /* cli-expertise additions */
+      .nw {
+        white-space: nowrap;
+      }
       .wire span {
         white-space: nowrap;
         overflow: hidden;
@@ -2774,7 +2777,7 @@
     "title": "Version and top help",
     "phase": 0,
     "doc": 1,
-    "cargo": "March invoices",
+    "cargo": "invoices",
     "frames": [
       [
         "acme --version",
@@ -2786,8 +2789,8 @@
       ]
     ],
     "words": [
-      "First --version: what the agent learns holds for this version, not for the one it remembers or the one the web describes.",
-      "--help shows the groups and the global flags. The agent picks the invoice group, which fits invoices, and notes --json, which is global."
+      "First <span class=\"nw\">--version</span>: what the agent learns holds for this version, not for the one it remembers or the one the web describes.",
+      "<span class=\"nw\">--help</span> shows the groups and the global flags. The agent picks the invoice group, which fits invoices, and notes <span class=\"nw\">--json</span>, which is global."
     ],
     "meta": [
       "invoices-demo"
@@ -2845,7 +2848,7 @@
     "title": "Group and command",
     "phase": 1,
     "doc": 4,
-    "cargo": "March invoices",
+    "cargo": "invoices",
     "frames": [
       [
         "acme invoice --help",
@@ -2858,7 +2861,7 @@
     ],
     "words": [
       "One level down: the invoice group’s help lists its commands. list is the one that does the job.",
-      "The command’s help gives usage, flags and an example. --month and --state appear, plus two flags that return just enough: --json and --jq, before parsing text by hand."
+      "The command’s help gives usage, flags and an example. <span class=\"nw\">--month</span> and <span class=\"nw\">--state</span> appear, plus two flags that return just enough: <span class=\"nw\">--json</span> and <span class=\"nw\">--jq</span>, before parsing text by hand."
     ],
     "meta": [
       "invoices-demo"
@@ -2870,7 +2873,7 @@
     "title": "Other forms of help",
     "phase": 1,
     "doc": 5,
-    "cargo": "March invoices",
+    "cargo": "invoices",
     "frames": [
       [
         "oldtool report --help",
@@ -2894,10 +2897,10 @@
       ]
     ],
     "words": [
-      "Some tools reject --help. That rejection is not the end: help has other forms.",
-      "oldtool help report answers where --help failed. The &lt;cli&gt; &lt;command&gt; help form also exists. The agent uses -h only where the usage says it is help.",
+      "Some tools reject <span class=\"nw\">--help</span>. That rejection is not the end: help has other forms.",
+      "oldtool help report answers where <span class=\"nw\">--help</span> failed. The &lt;cli&gt; &lt;command&gt; help form also exists. The agent uses <span class=\"nw\">-h</span> only where the usage says it is help.",
       "For system tools, BSD tools on macOS and git, the help lives in man. head limits the output.",
-      "help --all shows commands, variables and formats that the first page leaves out.",
+      "help <span class=\"nw\">--all</span> shows commands, variables and formats that the first page leaves out.",
       "With long help, grep filters it. 2>&1 keeps stderr, where some tools print help, and then the agent reads the whole page that matched. The help flag stays on every exploratory call: a bare subcommand may act."
     ],
     "meta": [
@@ -2956,7 +2959,7 @@
     "title": "A flag that does not exist",
     "phase": 2,
     "doc": 6,
-    "cargo": "March invoices",
+    "cargo": "invoices",
     "frames": [
       [
         "acme invoice list --month 2026-03 --state paid --limit 200 --json",
@@ -2976,10 +2979,10 @@
       ]
     ],
     "words": [
-      "After reading the help, the agent adds --limit 200 from memory, from another version. The command fails on an unknown flag: this version does not know it.",
-      "No blind second guess: it goes back to the help of that exact command, filters it and sees that the flag is called --page-size.",
+      "After reading the help, the agent adds <span class=\"nw\">--limit</span> 200 from memory, from another version. The command fails on an unknown flag: this version does not know it.",
+      "No blind second guess: it goes back to the help of that exact command, filters it and sees that the flag is called <span class=\"nw\">--page-size</span>.",
       "Now every flag it passes appears in the help it read: the command is ready to run. It returns JSON.",
-      "--jq returns only the ids that were needed, without parsing text by hand. That is what the person asked for."
+      "<span class=\"nw\">--jq</span> returns only the ids that were needed, without parsing text by hand. That is what the person asked for."
     ],
     "meta": [
       "invoices-demo"
@@ -3037,7 +3040,7 @@
     "title": "Widen the search",
     "phase": 3,
     "doc": 7,
-    "cargo": "March invoices",
+    "cargo": "invoices",
     "frames": [
       [
         "acme invoice pdf --help",

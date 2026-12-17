@@ -2247,6 +2247,9 @@
         }
       }
       /* cli-expertise additions */
+      .nw {
+        white-space: nowrap;
+      }
       .wire span {
         white-space: nowrap;
         overflow: hidden;
@@ -2774,7 +2777,7 @@
     "title": "Versión y ayuda general",
     "phase": 0,
     "doc": 1,
-    "cargo": "facturas marzo",
+    "cargo": "facturas",
     "frames": [
       [
         "acme --version",
@@ -2786,8 +2789,8 @@
       ]
     ],
     "words": [
-      "Primero --version: lo que el agente aprenda vale para esta versión, no para la que recuerda ni para la que describe la web.",
-      "--help muestra los grupos y los flags globales. El agente elige el grupo invoice, que encaja con facturas, y anota --json, que es global."
+      "Primero <span class=\"nw\">--version</span>: lo que el agente aprenda vale para esta versión, no para la que recuerda ni para la que describe la web.",
+      "<span class=\"nw\">--help</span> muestra los grupos y los flags globales. El agente elige el grupo invoice, que encaja con facturas, y anota <span class=\"nw\">--json</span>, que es global."
     ],
     "meta": [
       "facturas-demo"
@@ -2845,7 +2848,7 @@
     "title": "Grupo y comando",
     "phase": 1,
     "doc": 4,
-    "cargo": "facturas marzo",
+    "cargo": "facturas",
     "frames": [
       [
         "acme invoice --help",
@@ -2858,7 +2861,7 @@
     ],
     "words": [
       "Baja un nivel: la ayuda del grupo invoice lista sus comandos. list es el que hace el trabajo.",
-      "La ayuda del comando da uso, flags y un ejemplo. Aparecen --month y --state, y dos flags que devuelven lo justo: --json y --jq, antes de parsear texto a mano."
+      "La ayuda del comando da uso, flags y un ejemplo. Aparecen <span class=\"nw\">--month</span> y <span class=\"nw\">--state</span>, y dos flags que devuelven lo justo: <span class=\"nw\">--json</span> y <span class=\"nw\">--jq</span>, antes de parsear texto a mano."
     ],
     "meta": [
       "facturas-demo"
@@ -2870,7 +2873,7 @@
     "title": "Otras formas de ayuda",
     "phase": 1,
     "doc": 5,
-    "cargo": "facturas marzo",
+    "cargo": "facturas",
     "frames": [
       [
         "oldtool report --help",
@@ -2894,10 +2897,10 @@
       ]
     ],
     "words": [
-      "Algunas herramientas rechazan --help. Ese rechazo no es el final: la ayuda tiene otras formas.",
-      "oldtool help report responde donde --help falló. También existe la forma &lt;cli&gt; &lt;comando&gt; help. El agente no usa -h salvo donde el uso diga que es ayuda.",
+      "Algunas herramientas rechazan <span class=\"nw\">--help</span>. Ese rechazo no es el final: la ayuda tiene otras formas.",
+      "oldtool help report responde donde <span class=\"nw\">--help</span> falló. También existe la forma &lt;cli&gt; &lt;comando&gt; help. El agente no usa <span class=\"nw\">-h</span> salvo donde el uso diga que es ayuda.",
       "Para herramientas del sistema, BSD en macOS y git, la ayuda vive en man. head limita la salida.",
-      "help --all muestra comandos, variables y formatos que la primera página deja fuera.",
+      "help <span class=\"nw\">--all</span> muestra comandos, variables y formatos que la primera página deja fuera.",
       "Con una ayuda larga, grep la filtra. 2>&1 conserva stderr, donde algunas herramientas imprimen la ayuda, y después el agente lee la página completa que coincidió. El flag de ayuda queda en cada llamada exploratoria: un subcomando sin él puede actuar."
     ],
     "meta": [
@@ -2956,7 +2959,7 @@
     "title": "Un flag que no existe",
     "phase": 2,
     "doc": 6,
-    "cargo": "facturas marzo",
+    "cargo": "facturas",
     "frames": [
       [
         "acme invoice list --month 2026-03 --state paid --limit 200 --json",
@@ -2976,10 +2979,10 @@
       ]
     ],
     "words": [
-      "Tras leer la ayuda, el agente añade --limit 200 de memoria, de otra versión. El comando falla por un flag desconocido: esta versión no lo conoce.",
-      "No hay segundo intento a ciegas: vuelve a la ayuda de ese comando exacto, la filtra y ve que el flag se llama --page-size.",
+      "Tras leer la ayuda, el agente añade <span class=\"nw\">--limit</span> 200 de memoria, de otra versión. El comando falla por un flag desconocido: esta versión no lo conoce.",
+      "No hay segundo intento a ciegas: vuelve a la ayuda de ese comando exacto, la filtra y ve que el flag se llama <span class=\"nw\">--page-size</span>.",
       "Ahora cada flag que pasa aparece en la ayuda que leyó: el comando está listo para ejecutar. Devuelve JSON.",
-      "--jq entrega solo los ids que hacían falta, sin parsear texto a mano. Es lo que pidió la persona."
+      "<span class=\"nw\">--jq</span> entrega solo los ids que hacían falta, sin parsear texto a mano. Es lo que pidió la persona."
     ],
     "meta": [
       "facturas-demo"
@@ -3037,7 +3040,7 @@
     "title": "Ampliar la búsqueda",
     "phase": 3,
     "doc": 7,
-    "cargo": "facturas marzo",
+    "cargo": "facturas",
     "frames": [
       [
         "acme invoice pdf --help",
