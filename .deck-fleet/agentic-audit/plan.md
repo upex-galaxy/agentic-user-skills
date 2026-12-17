@@ -21,13 +21,14 @@ Direct request from a person (own, student, teammate repo). The target repo is t
 
 Scenes: P1 Modo (chat), Registro (chat), Clonado (term), Estándar (edit). P2 Historia (term), Contexto (edit), Pruebas y CI (term), Superficie viva (web). P3 Medir (term), Niveles (tier). P4 Puntaje (score), Informe (edit), Verificar informe (term), Entrega (chat), Combinaciones (chat). Each phase ends with a 3-question checkpoint. 26 slides.
 
-## Coverage (production topic → phase → Detail topic)
+## Coverage (production topic → phase → Detail topic), as built
+Phases built: 1 Resolver (SKILL phase 0), 2 Reunir (1, 2, 3), 3 Verificar (4), 4 Entregar (5, 6, re-audits). 26 slides.
 | Production topic | Phase | Detail |
 |---|---|---|
 | Portada (lede, MIT, invocation, install) | 1 | doc1 Portada |
-| Cuándo se usa (use / do not use / what sets it apart) | 1 | doc2 |
+| Cuándo se usa | 1 | doc2 |
 | Ejemplo de modo (subject, lens, mode line) | 1 | doc3 |
 | Cómo funciona (seven phases, blind spots) | 2 | doc4 |
-| Reglas (standard travels, read-only, two tiers, ask) | 3 | doc5 |
+| Reglas (standard travels, read-only, two tiers, ask, measure) | 3 | doc5 |
 | Ejes y puntaje (six axes, anchors) | 4 | doc6 |
 | Qué produce y cierre (report, internal lens, related skills) | 4 | doc7 |
