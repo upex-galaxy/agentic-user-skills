@@ -2170,13 +2170,26 @@
         }
       }
       .opening h1 {
-        font-size: min(6.4rem, calc((100vw - 2.5rem) / 10.4));
+        font-size: min(6.4rem, calc(148vw / var(--len)));
       }
       .titlebar strong,
       .titlebar small,
       .chip {
         flex: none;
         white-space: nowrap;
+      }
+      #sample {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      @media (max-width: 720px) {
+        .titlebar span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
       }
       .diffbox .line > span {
         flex: none;
@@ -2363,7 +2376,7 @@
             </g>
           </svg>
         </div>
-        <h1>/technical-<span>writing</span></h1>
+        <h1 style="--len: 18">/technical-<span>writing</span></h1>
         <p>The agent writes and reviews docs, RFCs, READMEs, PRs and commits so they read clearly the first time.</p>
         <div class="chat">
           <div class="mode" role="group" aria-label="Way to invoke">
@@ -3232,7 +3245,8 @@
         const ticket = document.createElement('bdi');
         ticket.textContent = 'README.md';
         const cut = text.indexOf(ticket.textContent);
-        run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        if (cut >= 0) run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        else run.append(text);
         $('typed').replaceChildren(run);
         if (!reduced.matches && run.animate) {
           const seq = [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }];
@@ -3471,7 +3485,7 @@
           view = '';
         const sidebar = `<aside><strong><i class="diamond"></i> DEMO</strong><span>Roadmap</span><span>Backlog</span><span class="selected">Board</span><span>Reports</span><span>Issues</span></aside>`;
         const status = v =>
-          `<span class="chip ${/FAILED|BLOCKED|NOT |STOP|503|behind/.test(v) ? 'bad' : /PASSED|CONTAINED|200|merged|Automated/.test(v) ? 'ok' : ''}">${v}</span>`;
+          `<span class="chip ${/FAILED|BLOCKED|NOT |STOP|503|behind/.test(v) ? 'bad' : /PASSED|CONTAINED|\b200\b|merged|Automated/.test(v) ? 'ok' : ''}">${v}</span>`;
         switch (kind) {
           case 'jira':
             view =
