@@ -1,4 +1,12 @@
-# Cloud log: grilling deck
-- Step 0 install: 2026-12-17T23:06:27Z to 2026-12-17T23:06:41Z (playwright + chromium OK; `npx playwright install --with-deps chromium` printed no error)
-- Step 1 read: 2026-12-17T23:04Z to 23:25Z (brief, standard, LESSONS, both pilots engine, skill folder, callers grill-me, grill-with-docs, recursive-self-improvement)
-- Step 3 build: 23:12Z to 23:40Z (generator script, both decks). Step 4 checkpoint pushed.
+# Cloud log: grilling deck (UTC; times of steps 1 and 3 to 6 are approximate, step 0 and 7 measured)
+- Session start: 2026-12-17T23:06:19Z
+- Step 0 install: 23:06:27Z to 23:06:41Z. `npm i playwright @playwright/cli` and `npx playwright install --with-deps chromium` OK, no error.
+- Step 1 read: 2026-12-17T23:06:19Z to ~23:09:50Z. Brief, standard, LESSONS (29), both pilots (engine read in full), skill folder, callers (grill-me, grill-with-docs, recursive-self-improvement), production deck pair.
+- Step 2 plan: 23:09:58Z to ~23:10:30Z. Pushed as docs: plan the grilling deck.
+- Step 3 build: ~23:10:30Z to ~23:13:30Z. Generator script in the scratchpad (not committed) edits copies of the test-automation pilot.
+- Step 4 checkpoint: ~23:13Z, pushed.
+- Step 5 verify: ~23:13Z to ~23:15Z. review.cjs, hop.cjs, mid.cjs, shot.cjs, own checks (logos x modes, Detail for every slide), screenshots read at 1440, 768, 390.
+  - Errors found and fixed: (1) first build failed to parse: replacement text contained a literal `\1` (python slice replace, not re.sub); (2) leftover `$('browse')` reference after dropping the files dialog; (3) chat reply used <b>, which the pilot styles as display:block, breaking the Q1/Q2 lines; switched to <strong>; (4) tree frame repeated the same label three times (route, tab, breadcrumb).
+- Step 6 LESSONS re-read: 23:15Z, no lessons beyond 29. All 29 checked.
+- Step 7 checks: 23:15:39Z to 23:16:09Z. `bun install --frozen-lockfile` OK, `bun run lint:check` exit 0, no output.
+- Step 8-10: evidence, feedback, delivery, push.
