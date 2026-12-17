@@ -2173,6 +2173,20 @@
           font-size: 0.88rem;
         }
       }
+      .titlebar strong,
+      .titlebar small {
+        white-space: nowrap;
+      }
+      .titlebar span {
+        min-width: 0;
+      }
+      .workspace .chip {
+        white-space: nowrap;
+      }
+      #reading pre.ref-scroll {
+        white-space: pre;
+        overflow-x: auto;
+      }
     </style>
   </head>
   <body>
@@ -2505,7 +2519,7 @@
           </div>
           <div>
             <svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg
-            >how-it-works.{es,en}.html
+            >how-it-works.*.html
           </div>
         </div>
         <p class="caption"></p>
@@ -2584,7 +2598,7 @@
     <template id="doc3" data-phase="0" data-doc="3" data-label="El workspace">
       <p class="ref-kicker">Qué escribe y dónde</p>
       <p>El estado de tu aprendizaje vive en archivos del directorio donde corriste <span class="ref-mono">/teach</span>.</p>
-      <pre>MISSION.md                  por qué aprendes esto
+      <pre class="ref-scroll">MISSION.md                  por qué aprendes esto
 RESOURCES.md                fuentes de confianza
 GLOSSARY.md                 el lenguaje canónico del workspace
 NOTES.md                    tus preferencias y notas de trabajo
@@ -2747,7 +2761,7 @@ importa en adelante.</pre>
         "RESOURCES.md",
         "# SQL joins Resources",
         "## Knowledge",
-        "- [Docs: JOIN](https://docs.example.test/joins)",
+        "- [Docs: JOIN](https://docs.example.com/joins)",
         "  Use for: join syntax",
         "## Gaps",
         "3"
@@ -2789,7 +2803,7 @@ importa en adelante.</pre>
         "RESOURCES.md",
         "# SQL joins Resources",
         "## Knowledge",
-        "- [Docs: JOIN](https://docs.example.test/joins)",
+        "- [Docs: JOIN](https://docs.example.com/joins)",
         "  Use for: join syntax",
         "3"
       ]
@@ -3015,7 +3029,7 @@ importa en adelante.</pre>
     ],
     "words": [
       "Si assets/ aún no tiene hoja de estilos compartida, la primera se crea como componente: cada lección la enlaza para que el curso se vea consistente.",
-      "El agente guarda la lección como lessons/0001-<nombre>.html: un archivo autocontenido, con anclas a otras lecciones y referencias y citas a las fuentes.",
+      "El agente guarda la lección como lessons/0001-&lt;nombre&gt;.html: un archivo autocontenido, con anclas a otras lecciones y referencias y citas a las fuentes.",
       "Cierra con una fuente primaria recomendada y el recordatorio de que puedes hacerle preguntas al agente, que es tu profesor."
     ],
     "phase": 2,
@@ -3031,19 +3045,19 @@ importa en adelante.</pre>
     "frames": [
       [
         "INNER JOIN en una página",
-        "/lessons/0001-inner-join.html",
+        "/lessons/0001",
         "200",
         "Corta, con una sola victoria: unir dos tablas"
       ],
       [
         "Cuestionario",
-        "/lessons/0001-inner-join.html#quiz",
+        "/lessons/0001#quiz",
         "200",
         "Respuestas del mismo largo; la correcta cambia de posición"
       ],
       [
         "Feedback inmediato",
-        "/lessons/0001-inner-join.html#quiz",
+        "/lessons/0001#quiz",
         "200",
         "Acierto o error al instante, sin esperar al agente"
       ]
@@ -3166,7 +3180,7 @@ importa en adelante.</pre>
     "words": [
       "El conocimiento comprimido va a reference/*.html: hojas de consulta rápida que se imprimen bien. Se releen mucho más que las lecciones.",
       "Un término entra a GLOSSARY.md solo cuando ya lo usas bien. El agente elige un término y lista los alias a evitar.",
-      "Si demuestras comprensión, declaras un conocimiento previo, se corrige un error o cambia la misión, escribe learning-records/0003-<nombre>.md. Haber cubierto un tema no basta."
+      "Si demuestras comprensión, declaras un conocimiento previo, se corrige un error o cambia la misión, escribe learning-records/0003-&lt;nombre&gt;.md. Haber cubierto un tema no basta."
     ],
     "phase": 3,
     "doc": 8,
@@ -3220,7 +3234,7 @@ importa en adelante.</pre>
     ],
     "words": [
       "Al cerrar, el agente informa qué dejó escrito y qué queda pendiente. No hay una prueba automática de que aprendiste: la evidencia es lo que tú demostraste, no el material cubierto.",
-      "Quien usa esos archivos es la próxima sesión de /teach, que parte de los learning-records. Otras skills ayudan solo si las pides: /research para fuentes, /illustrate o /explain si una lección necesita animación. Ninguna llama a /teach ni /teach llama a ellas."
+      "Quien usa esos archivos es la próxima sesión de /teach. Otras skills ayudan solo si las pides: /research para fuentes, /illustrate o /explain si hace falta animación. Ninguna llama a /teach ni /teach llama a ellas."
     ],
     "phase": 3,
     "doc": 9,
@@ -3646,7 +3660,7 @@ importa en adelante.</pre>
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　main　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':

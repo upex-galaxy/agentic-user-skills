@@ -2173,6 +2173,20 @@
           font-size: 0.88rem;
         }
       }
+      .titlebar strong,
+      .titlebar small {
+        white-space: nowrap;
+      }
+      .titlebar span {
+        min-width: 0;
+      }
+      .workspace .chip {
+        white-space: nowrap;
+      }
+      #reading pre.ref-scroll {
+        white-space: pre;
+        overflow-x: auto;
+      }
     </style>
   </head>
   <body>
@@ -2505,7 +2519,7 @@
           </div>
           <div>
             <svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg
-            >how-it-works.{es,en}.html
+            >how-it-works.*.html
           </div>
         </div>
         <p class="caption"></p>
@@ -2584,7 +2598,7 @@
     <template id="doc3" data-phase="0" data-doc="3" data-label="The workspace">
       <p class="ref-kicker">What it writes, and where</p>
       <p>The state of your learning lives in files in the directory where you ran <span class="ref-mono">/teach</span>.</p>
-      <pre>MISSION.md                  why you are learning this
+      <pre class="ref-scroll">MISSION.md                  why you are learning this
 RESOURCES.md                trusted sources
 GLOSSARY.md                 the workspace's canonical language
 NOTES.md                    your preferences, working notes
@@ -2747,7 +2761,7 @@ matters from now on.</pre>
         "RESOURCES.md",
         "# SQL joins Resources",
         "## Knowledge",
-        "- [Docs: JOIN](https://docs.example.test/joins)",
+        "- [Docs: JOIN](https://docs.example.com/joins)",
         "  Use for: join syntax",
         "## Gaps",
         "3"
@@ -2789,7 +2803,7 @@ matters from now on.</pre>
         "RESOURCES.md",
         "# SQL joins Resources",
         "## Knowledge",
-        "- [Docs: JOIN](https://docs.example.test/joins)",
+        "- [Docs: JOIN](https://docs.example.com/joins)",
         "  Use for: join syntax",
         "3"
       ]
@@ -3015,7 +3029,7 @@ matters from now on.</pre>
     ],
     "words": [
       "If assets/ has no shared stylesheet yet, the first one is written as a component: every lesson links it so the course looks consistent.",
-      "The agent saves the lesson as lessons/0001-<name>.html: one self-contained file, with anchors to other lessons and references and citations to the sources.",
+      "The agent saves the lesson as lessons/0001-&lt;name&gt;.html: one self-contained file, with anchors to other lessons and references and citations to the sources.",
       "It ends with a recommended primary source and a reminder that you can ask the agent follow-up questions: it is your teacher."
     ],
     "phase": 2,
@@ -3031,19 +3045,19 @@ matters from now on.</pre>
     "frames": [
       [
         "INNER JOIN on one page",
-        "/lessons/0001-inner-join.html",
+        "/lessons/0001",
         "200",
         "Short, with one win: join two tables"
       ],
       [
         "Quiz",
-        "/lessons/0001-inner-join.html#quiz",
+        "/lessons/0001#quiz",
         "200",
         "Answers of the same length; the correct one changes position"
       ],
       [
         "Immediate feedback",
-        "/lessons/0001-inner-join.html#quiz",
+        "/lessons/0001#quiz",
         "200",
         "Right or wrong at once, without waiting for the agent"
       ]
@@ -3166,7 +3180,7 @@ matters from now on.</pre>
     "words": [
       "Compressed knowledge goes to reference/*.html: quick-reference sheets that print well. They are revisited far more than lessons.",
       "A term enters GLOSSARY.md only once you can use it correctly. The agent picks one term and lists the aliases to avoid.",
-      "If you show understanding, disclose prior knowledge, a misconception is corrected or the mission shifts, it writes learning-records/0003-<name>.md. Having covered a topic is not enough."
+      "If you show understanding, disclose prior knowledge, a misconception is corrected or the mission shifts, it writes learning-records/0003-&lt;name&gt;.md. Having covered a topic is not enough."
     ],
     "phase": 3,
     "doc": 8,
@@ -3220,7 +3234,7 @@ matters from now on.</pre>
     ],
     "words": [
       "On closing, the agent reports what it wrote and what is pending. There is no automatic proof that you learned: the evidence is what you demonstrated, not the material covered.",
-      "The next /teach session uses those files, starting from the learning records. Other skills help only if you ask: /research for sources, /illustrate or /explain if a lesson needs motion. None calls /teach and /teach calls none of them."
+      "The next /teach session uses those files. Other skills help only if you ask: /research for sources, /illustrate or /explain if motion is needed. None calls /teach and /teach calls none of them."
     ],
     "phase": 3,
     "doc": 9,
@@ -3646,7 +3660,7 @@ matters from now on.</pre>
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　main　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':
