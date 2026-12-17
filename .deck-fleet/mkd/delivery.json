@@ -1,0 +1,15 @@
+{
+  "unit": "mkd",
+  "files": [
+    "skills/mkd/how-it-works.es.html",
+    "skills/mkd/how-it-works.en.html"
+  ],
+  "duration_min": 15,
+  "checks": "pass: review.cjs parity true, no errors, no hscroll; hop.cjs labels; bun run lint:check",
+  "verified_widths": [
+    1440,
+    768,
+    390
+  ],
+  "blocked": null
+}
