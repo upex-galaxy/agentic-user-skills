@@ -1,0 +1,15 @@
+{
+  "unit": "humanizer",
+  "files": [
+    "skills/humanizer/how-it-works.es.html",
+    "skills/humanizer/how-it-works.en.html"
+  ],
+  "duration_min": 21,
+  "checks": "pass: review.cjs (parity, no errors, no hscroll, 1440 area 0.55, fonts >= 16.7 / 12), hop.cjs, bun run lint:check; types and tests not run (no deck coverage)",
+  "verified_widths": [
+    1440,
+    768,
+    390
+  ],
+  "blocked": null
+}
