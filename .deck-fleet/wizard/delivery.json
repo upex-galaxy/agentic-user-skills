@@ -1,1 +1,0 @@
-{"unit":"wizard","files":["skills/wizard/how-it-works.es.html","skills/wizard/how-it-works.en.html"],"duration_min":16,"checks":"pass: review.cjs parity/no errors/no hscroll; bun run lint:check clean","verified_widths":[1440,768,390],"blocked":null}
