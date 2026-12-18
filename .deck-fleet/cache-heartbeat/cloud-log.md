@@ -9,3 +9,15 @@
 - step 6 LESSONS re-read after `git pull`: still 39 lessons, nothing new to apply.
 - step 7 checks: bun install --frozen-lockfile; bun run lint:check clean; bun test scripts/plugin-skills.test.ts 5 pass. No E2E suite run.
 - step 8 and 9: evidence grids, notes.md, feedback.md, delivery.json written; total about 13 min at this entry.
+
+## Raw step times (UTC, 2026-12-18)
+- step 0 install: 00:24:12 to 00:24:26
+- step 1 read: 00:24:35 to 00:25:20
+- step 2 plan: 00:25:20 to 00:25:22 (plan.md pushed)
+- step 3 build: finished 00:31:45
+- step 4 checkpoint pushed: 00:32:40
+- step 5 verify: done 00:34:33 (one fix round after, about 00:38)
+- step 6 LESSONS re-read: 00:34:33 to 00:34:51
+- step 7 checks: 00:34:51 to 00:37:21
+- steps 8 to 10: about 00:40 to 00:42
+No literal errors other than a Python SyntaxError (unclosed parenthesis) in my own generator, fixed at once.
