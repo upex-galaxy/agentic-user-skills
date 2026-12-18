@@ -1,1 +1,0 @@
-{"unit":"illustrate","files":["skills/illustrate/how-it-works.es.html","skills/illustrate/how-it-works.en.html"],"duration_min":45,"checks":"pass: bun run lint:check exit 0; review.cjs parity true, no errors","verified_widths":[1440,768,390],"blocked":null}
