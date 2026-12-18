@@ -1,1 +1,15 @@
-{"unit":"agent-orchestration","files":["skills/agent-orchestration/how-it-works.es.html","skills/agent-orchestration/how-it-works.en.html"],"duration_min":20,"checks":"pass: review.cjs, hop.cjs, cover.cjs, bun run lint:check","verified_widths":[1440,768,390],"blocked":null}
+{
+  "unit": "agent-orchestration",
+  "files": [
+    "skills/agent-orchestration/how-it-works.es.html",
+    "skills/agent-orchestration/how-it-works.en.html"
+  ],
+  "duration_min": 27,
+  "checks": "pass: review.cjs, hop.cjs, cover.cjs, header gap 13px at 390, bun run lint:check",
+  "verified_widths": [
+    1440,
+    768,
+    390
+  ],
+  "blocked": null
+}

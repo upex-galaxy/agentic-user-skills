@@ -2249,22 +2249,41 @@
 
       /* agent-orchestration additions */
       h1 {
-        font-size: min(6.4rem, 8.4vw);
+        font-size: min(6.4rem, calc(148vw / var(--len, 12)));
       }
       #sample {
+        display: flex;
+        min-width: 0;
+      }
+      #sample .nm {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .titlebar strong,
-      .titlebar small {
+      #sample .ct {
         flex: none;
         white-space: nowrap;
       }
-      .titlebar span {
+      #reader select,
+      #topic {
+        max-width: 100%;
         min-width: 0;
-        overflow-wrap: anywhere;
+      }
+      @media (max-width: 720px) {
+        header:has(#details:not([hidden])) #sample {
+          margin-right: 0.9rem;
+        }
+        .titlebar strong,
+        .titlebar small {
+          flex: none;
+          white-space: nowrap;
+        }
+        .titlebar span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
       }
       .tree div:last-child {
         margin-left: 2.65rem;
@@ -2433,7 +2452,7 @@
             <path d="M34 164h24M98 164h24M162 164h24" stroke="#ded8ff" stroke-width="5" stroke-linecap="round" />
           </svg>
         </div>
-        <h1>/agent-<span>orchestration</span></h1>
+        <h1 style="--len:20">/agent-<span>orchestration</span></h1>
         <p>The agent splits work across persistent sessions: one conductor supervises the workers through a mailbox.</p>
         <div class="chat">
           <div class="mode" role="group" aria-label="Way to invoke">
@@ -2753,7 +2772,7 @@
     "kind": "term",
     "title": "The two gates",
     "meta": [
-      "workspace"
+      "project"
     ],
     "phase": 0,
     "doc": 3,
@@ -2783,7 +2802,7 @@
     "solo": true,
     "title": "No binary",
     "meta": [
-      "workspace"
+      "project"
     ],
     "phase": 0,
     "doc": 3,
@@ -2893,7 +2912,7 @@
     ],
     "phase": 1,
     "doc": 4,
-    "cargo": "W-demo-7-login",
+    "cargo": "brief-login",
     "frames": [
       [
         "W-demo-7-login.md",
@@ -2921,7 +2940,7 @@
     "kind": "term",
     "title": "A fresh worktree",
     "meta": [
-      "workspace"
+      "project"
     ],
     "phase": 1,
     "doc": 4,
@@ -2998,7 +3017,7 @@
     "kind": "term",
     "title": "Launch and name",
     "meta": [
-      "workspace"
+      "project"
     ],
     "phase": 2,
     "doc": 5,
@@ -3060,7 +3079,7 @@
     "kind": "term",
     "title": "The mail arrives",
     "meta": [
-      "workspace"
+      "project"
     ],
     "phase": 2,
     "doc": 5,
@@ -3159,7 +3178,7 @@
     "kind": "term",
     "title": "Process worker_done",
     "meta": [
-      "workspace"
+      "project"
     ],
     "phase": 3,
     "doc": 6,
@@ -3193,7 +3212,7 @@
     "kind": "term",
     "title": "Audit and remove",
     "meta": [
-      "workspace"
+      "project"
     ],
     "phase": 3,
     "doc": 6,
@@ -3394,7 +3413,7 @@
       };
       const implicit = {
         sentence: "Split sprint demo-7 into one session per story and tell me when they finish",
-        via: "The agent recognizes the request from the skill description. Other skills also trigger it this way, for example when /claude-cloud hands it a fleet that needs supervision.",
+        via: "The agent recognizes the request from the skill description. Other skills also trigger it this way, for example when /claude‑cloud hands it a fleet that needs supervision.",
       };
       let mode = 0,
         at = 0;
@@ -3412,7 +3431,8 @@
         const ticket = document.createElement('bdi');
         ticket.textContent = 'sprint demo-7';
         const cut = text.indexOf(ticket.textContent);
-        run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        if (cut >= 0) run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        else run.append(text);
         $('typed').replaceChildren(run);
         if (!reduced.matches && run.animate) {
           const seq = [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }];
@@ -3941,7 +3961,7 @@
         $('next').disabled = !!reviews[n] && s < steps[n] - 1 && responses[n][s] === undefined;
         const label = end ? 'Restart' : reviews[n + 1] && s === steps[n] - 1 ? 'Quiz' : 'Next';
         $('next').innerHTML = label + ' <span aria-hidden="true">' + (end ? '↻' : '→') + '</span>';
-        $('sample').textContent = '/agent-orchestration　·　' + pad(n + 1) + ' / ' + slides.length;
+        $('sample').replaceChildren(Object.assign(document.createElement('span'), { className: 'nm', textContent: '/agent-orchestration' }), Object.assign(document.createElement('span'), { className: 'ct', textContent: '　·　' + pad(n + 1) + ' / ' + slides.length }));
         $('meter').style.setProperty('--n', (n + (s + 1) / steps[n]) / slides.length);
         $('meter').setAttribute('aria-valuenow', n + 1);
         $('meter').setAttribute('aria-valuetext', titles[n] + ' · ' + (s + 1) + ' / ' + steps[n]);

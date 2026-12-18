@@ -2249,22 +2249,41 @@
 
       /* agent-orchestration additions */
       h1 {
-        font-size: min(6.4rem, 8.4vw);
+        font-size: min(6.4rem, calc(148vw / var(--len, 12)));
       }
       #sample {
+        display: flex;
+        min-width: 0;
+      }
+      #sample .nm {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .titlebar strong,
-      .titlebar small {
+      #sample .ct {
         flex: none;
         white-space: nowrap;
       }
-      .titlebar span {
+      #reader select,
+      #topic {
+        max-width: 100%;
         min-width: 0;
-        overflow-wrap: anywhere;
+      }
+      @media (max-width: 720px) {
+        header:has(#details:not([hidden])) #sample {
+          margin-right: 0.9rem;
+        }
+        .titlebar strong,
+        .titlebar small {
+          flex: none;
+          white-space: nowrap;
+        }
+        .titlebar span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
       }
       .tree div:last-child {
         margin-left: 2.65rem;
@@ -2433,7 +2452,7 @@
             <path d="M34 164h24M98 164h24M162 164h24" stroke="#ded8ff" stroke-width="5" stroke-linecap="round" />
           </svg>
         </div>
-        <h1>/agent-<span>orchestration</span></h1>
+        <h1 style="--len:20">/agent-<span>orchestration</span></h1>
         <p>El agente reparte trabajo entre sesiones persistentes: un conductor supervisa a los workers por un buzón.</p>
         <div class="chat">
           <div class="mode" role="group" aria-label="Forma de invocar">
@@ -2753,7 +2772,7 @@
     "kind": "term",
     "title": "Los dos gates",
     "meta": [
-      "workspace"
+      "proyecto"
     ],
     "phase": 0,
     "doc": 3,
@@ -2783,7 +2802,7 @@
     "solo": true,
     "title": "Sin binario",
     "meta": [
-      "workspace"
+      "proyecto"
     ],
     "phase": 0,
     "doc": 3,
@@ -2893,7 +2912,7 @@
     ],
     "phase": 1,
     "doc": 4,
-    "cargo": "W-demo-7-login",
+    "cargo": "brief-login",
     "frames": [
       [
         "W-demo-7-login.md",
@@ -2921,7 +2940,7 @@
     "kind": "term",
     "title": "Un worktree fresco",
     "meta": [
-      "workspace"
+      "proyecto"
     ],
     "phase": 1,
     "doc": 4,
@@ -2998,7 +3017,7 @@
     "kind": "term",
     "title": "Lanzar y nombrar",
     "meta": [
-      "workspace"
+      "proyecto"
     ],
     "phase": 2,
     "doc": 5,
@@ -3060,7 +3079,7 @@
     "kind": "term",
     "title": "Llega el correo",
     "meta": [
-      "workspace"
+      "proyecto"
     ],
     "phase": 2,
     "doc": 5,
@@ -3159,7 +3178,7 @@
     "kind": "term",
     "title": "Procesar worker_done",
     "meta": [
-      "workspace"
+      "proyecto"
     ],
     "phase": 3,
     "doc": 6,
@@ -3193,7 +3212,7 @@
     "kind": "term",
     "title": "Auditar y borrar",
     "meta": [
-      "workspace"
+      "proyecto"
     ],
     "phase": 3,
     "doc": 6,
@@ -3237,7 +3256,7 @@
       [
         "demo-7",
         "Deja listo el relevo para otra sesión.",
-        "Escribí kickoff.md en el scope con el Run id y el estado. La Run sobrevive a esta sesión: otro conductor la retoma desde run.md."
+        "He escrito kickoff.md en el scope con el Run id y el estado. La Run sobrevive a esta sesión: otro conductor la retoma desde run.md."
       ]
     ],
     "words": [
@@ -3394,7 +3413,7 @@
       };
       const implicit = {
         sentence: "Reparte el sprint demo-7 en una sesión por historia y avísame cuando terminen",
-        via: "El agente reconoce el pedido por la descripción de la skill. Otras skills también la activan así, por ejemplo cuando /claude-cloud le remite una flota que necesita supervisión.",
+        via: "El agente reconoce el pedido por la descripción de la skill. Otras skills también la activan así, por ejemplo cuando /claude‑cloud le remite una flota que necesita supervisión.",
       };
       let mode = 0,
         at = 0;
@@ -3412,7 +3431,8 @@
         const ticket = document.createElement('bdi');
         ticket.textContent = 'sprint demo-7';
         const cut = text.indexOf(ticket.textContent);
-        run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        if (cut >= 0) run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        else run.append(text);
         $('typed').replaceChildren(run);
         if (!reduced.matches && run.animate) {
           const seq = [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }];
@@ -3945,7 +3965,7 @@
             ? 'Repaso'
             : 'Siguiente';
         $('next').innerHTML = label + ' <span aria-hidden="true">' + (end ? '↻' : '→') + '</span>';
-        $('sample').textContent = '/agent-orchestration　·　' + pad(n + 1) + ' / ' + slides.length;
+        $('sample').replaceChildren(Object.assign(document.createElement('span'), { className: 'nm', textContent: '/agent-orchestration' }), Object.assign(document.createElement('span'), { className: 'ct', textContent: '　·　' + pad(n + 1) + ' / ' + slides.length }));
         $('meter').style.setProperty('--n', (n + (s + 1) / steps[n]) / slides.length);
         $('meter').setAttribute('aria-valuenow', n + 1);
         $('meter').setAttribute('aria-valuetext', titles[n] + ' · ' + (s + 1) + ' / ' + steps[n]);

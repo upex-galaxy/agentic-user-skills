@@ -5,3 +5,4 @@ CONFLICT: Production "Cierre" said the deck lives at `~/.agents/skills/agent-orc
 STANDARD: Skill with no tool UI of its own (a CLI inside a terminal): used Terminal, Claude Code and VS Code frames only; the cargo label is the carried id (`msg_31`, `demo-7`).
 DOUBT: The implicit caller is a pointer, not a call: `/claude-cloud` names agent-orchestration for supervised fleets. Verified in its SKILL.md, line 147.
 DOUBT: README still says 5 to 8 slides; another unit handles it.
+LESSON: Applied audit lessons 15, 18, 19, 20, 21, 34, 35, 36, 37 and 39 in a second round; gap between counter and Detalle measured 13 px at 390.
