@@ -1,1 +1,0 @@
-{"unit":"recursive-self-improvement","files":["skills/recursive-self-improvement/how-it-works.es.html","skills/recursive-self-improvement/how-it-works.en.html"],"duration_min":22,"checks":"pass: bun run lint:check; review.cjs parity true, no errors, only known clip station","verified_widths":[1440,768,390],"blocked":null}
