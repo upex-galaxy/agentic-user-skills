@@ -2252,6 +2252,9 @@
       #sample .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
       .wire span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%; }
       #topic { max-width: 100%; min-width: 0; }
+      .chip { white-space: nowrap; }
+      #reader[open] { grid-template-columns: minmax(0, 1fr); }
+      .refSelect, .refHead { min-width: 0; }
       @media (max-width: 960px) { .wire span { max-width: 56%; } }
       @media (max-width: 720px) {
         .wire span { max-width: 64%; }
@@ -3143,7 +3146,7 @@ orca terminal close --terminal &lt;predecessor_handle&gt; --tab --json</pre>
       ],
       [
         "tail -n 1 handoffs/handoff-registry.jsonl",
-        "{\"ts\":\"2026-12-06T03:00:00Z\",\"lineage\":\"conductor\",\"predecessor\":{\"name\":\"conductor-01\",\"handle\":\"term_7f2a\"},\"successor\":{\"name\":\"conductor-02\",\"handle\":\"term_9b3e\"},\"handoff_file\":\"handoffs/handoff-02.md\",\"close_status\":\"failed\"}\n(error kept verbatim)"
+        "{\"ts\":\"2026-12-06T03:00:00Z\",\"lineage\":\"conductor\",\"predecessor\":{\"name\":\"conductor-01\",\"handle\":\"term_7f2a\"},\"successor\":{\"name\":\"conductor-02\",\"handle\":\"term_9b3e\"},\"handoff_file\":\"handoffs/handoff-02.md\",\"close_status\":\"failed\"}"
       ],
       [
         "tail -n 1 handoffs/handoff-registry.jsonl",
