@@ -1,1 +1,0 @@
-{"unit":"wake-sessions","files":["skills/wake-sessions/how-it-works.es.html","skills/wake-sessions/how-it-works.en.html"],"duration_min":12,"checks":"pass: review.cjs parity, no errors, no hscroll; bun run lint:check","verified_widths":[1440,768,390],"blocked":null}
