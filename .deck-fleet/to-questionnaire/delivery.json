@@ -1,1 +1,15 @@
-{"unit":"to-questionnaire","files":["skills/to-questionnaire/how-it-works.es.html","skills/to-questionnaire/how-it-works.en.html"],"duration_min":30,"checks":"pass: review parity and no errors, lint:check clean","verified_widths":[1440,768,390],"blocked":null}
+{
+  "unit": "to-questionnaire",
+  "files": [
+    "skills/to-questionnaire/how-it-works.es.html",
+    "skills/to-questionnaire/how-it-works.en.html"
+  ],
+  "duration_min": 45,
+  "checks": "pass: review parity and no errors, lint:check clean, hop tokens without ellipsis at 390, 768 and 1440 in ES and EN (cargo labels of 12 characters or fewer)",
+  "verified_widths": [
+    1440,
+    768,
+    390
+  ],
+  "blocked": null
+}

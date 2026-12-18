@@ -9,3 +9,4 @@ STANDARD: A skill with no verified caller has nothing to name in the Implicit li
 STANDARD: The recipient's answers happen outside the agent; I showed them in an `edit` slide with `actor: Marta` and an example label, as a read-only illustration.
 DOUBT: I named `/grill-me` as the pointer for "you can answer it yourself" (cover of the last chat slide and the last quiz question). It is not in SKILL.md; the description of `grill-me` supports it. Remove if you prefer not to link them.
 DOUBT: The agents/openai.yaml row says "interface card: display name and short description"; I did not name Codex as its reader.
+LESSON: A 14-character cargo label ellipsized at 390 on the edit-to-terminal hop. Use a plain word of 12 characters or fewer (`archivo`, `file`) and check every hop with a loop over the hop slides, comparing `scrollWidth` with `clientWidth` of `.wire span`.
