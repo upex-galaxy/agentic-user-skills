@@ -1,1 +1,15 @@
-{"unit":"diagnosing-bugs","files":["skills/diagnosing-bugs/how-it-works.es.html","skills/diagnosing-bugs/how-it-works.en.html"],"duration_min":19,"checks":"pass: bun run lint:check clean; review.cjs parity true, no errors, no hscroll, no clip except the known station false positive","verified_widths":[1440,768,390],"blocked":null}
+{
+  "unit": "diagnosing-bugs",
+  "files": [
+    "skills/diagnosing-bugs/how-it-works.es.html",
+    "skills/diagnosing-bugs/how-it-works.en.html"
+  ],
+  "duration_min": 32,
+  "checks": "pass: bun run lint:check clean; review.cjs parity true, no errors, no hscroll, no clip except the known station false positive; QA-only strings grep clean",
+  "verified_widths": [
+    1440,
+    768,
+    390
+  ],
+  "blocked": null
+}

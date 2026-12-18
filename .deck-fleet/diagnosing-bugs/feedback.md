@@ -20,3 +20,7 @@
 ## DOUBT
 - DOUBT: The `/blast-radius` mention in the last scene is a suggestion of mine (it exists in the repo and answers "what could this fix break"), not a link stated in `SKILL.md`. Remove the third frame of the "Informe" scene if Ely prefers no cross-reference.
 - DOUBT: The terminal outputs and file names are English code strings in both decks (as in the pilots); only captions and chat text are translated.
+
+## Final audit round (conductor)
+- LESSON: Slide 17 (diff) showed the pilot route `demo / tests / profile`, and edit status bars showed branch `qa`. The pilot now reads `x.route`, `x.label` and `x.branch` per slide; set them on each diff and edit slide and replace the defaults (`qa`, `QA`, `demo / tests / profile`, `staging / public`, `FROM items`) in the copied script. Grep: `DEMO|'qa'|QA<|demo / tests|staging / public|items`.
+- Rebuilt from the updated pilot (LESSONS 18 to 39): shorter hop tokens (12 characters or fewer except `DEBUG-a4f2`), `--len: 16` on the cover title, header name and counter spans, and the pilot's own phone fixes replace my CSS patches. Kept only my flat folder tree CSS.
