@@ -2197,6 +2197,8 @@
           max-width: 64%;
         }
       }
+      .refSelect { min-width: 0 }
+      .refSelect select { max-width: 100%; min-width: 0; flex: 1 1 0 }
     </style>
   </head>
   <body>
@@ -2953,7 +2955,7 @@ orca automations create --name "wake &lt;session-name&gt;" --bot &lt;name&gt; --
         "Meta: PR #205 mergeado",
         "Espera: revisión de Ana",
         "Siguiente: aplicar las notas",
-        "SHA a1b2c3d · PR open",
+        "SHA a1b2c3d · PR abierto",
         "3"
       ],
       [
@@ -3163,7 +3165,7 @@ orca automations create --name "wake &lt;session-name&gt;" --bot &lt;name&gt; --
   },
   {
     "kind": "term",
-    "title": "Rescate y vacío",
+    "title": "Rescate y silencio",
     "meta": [
       "bot / orca"
     ],
