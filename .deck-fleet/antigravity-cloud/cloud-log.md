@@ -5,3 +5,6 @@ step0 start 2026-12-18T00:24:01Z
 - step2 plan: done; pushed 222dfc7
 - step3 build start 2026-12-18T00:30:25Z
 - step5 verify start 2026-12-18T00:30:33Z
+- step6 lessons re-read + rebuilt from updated kit pilot 2026-12-18T00:32:50Z
+- step7 lint start 2026-12-18T00:34:06Z
+- step7 lint pass; step8-10 evidence written 2026-12-18T00:35:22Z
