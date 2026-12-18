@@ -1,1 +1,0 @@
-{"unit":"grill-with-docs","files":["skills/grill-with-docs/how-it-works.es.html","skills/grill-with-docs/how-it-works.en.html"],"duration_min":20,"checks":"pass: review.cjs parity and sizes, hop.cjs, lint:check","verified_widths":[1440,768,390],"blocked":null}
