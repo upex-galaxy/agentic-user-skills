@@ -1,1 +1,0 @@
-{"unit":"explain","files":["skills/explain/how-it-works.es.html","skills/explain/how-it-works.en.html"],"duration_min":30,"checks":"pass: review.cjs parity and sizes, hop, cover, bun run lint:check","verified_widths":[1440,768,390],"blocked":null}
