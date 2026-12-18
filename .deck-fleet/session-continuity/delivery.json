@@ -1,1 +1,0 @@
-{"unit":"session-continuity","files":["skills/session-continuity/how-it-works.es.html","skills/session-continuity/how-it-works.en.html"],"duration_min":18,"checks":"pass: review parity and sizes, hop, cover prompts, detail overflow, bun run lint:check","verified_widths":[1440,768,390],"blocked":null}
