@@ -134,6 +134,17 @@
         font-size: 0.9rem;
         letter-spacing: 0.035em;
         font-weight: 500;
+        min-width: 0;
+        display: flex;
+        white-space: nowrap;
+      }
+      #sample .nm {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #sample .ct {
+        flex: none;
       }
       #next {
         color: var(--ink);
@@ -356,7 +367,7 @@
       }
       h1 {
         margin: 0.65rem 0 0.85rem;
-        font-size: min(6.4rem, 12vw);
+        font-size: min(6.4rem, calc(148vw / var(--len)));
         white-space: nowrap;
         letter-spacing: -0.048em;
       }
@@ -819,7 +830,7 @@
       .route {
         --size: clamp(5rem, 8vw, 7rem);
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(var(--n, 4), 1fr);
         width: 100%;
         margin: 1.3rem 0 3.8rem;
       }
@@ -893,13 +904,13 @@
           0 0.72rem var(--edge),
           0 1.5rem 2rem var(--shadow);
       }
-      .station:nth-child(2) .tile {
+      .station:nth-child(4n + 2) .tile {
         --accent: var(--violet);
       }
-      .station:nth-child(3) .tile {
+      .station:nth-child(4n + 3) .tile {
         --accent: var(--aqua);
       }
-      .station:nth-child(4) .tile {
+      .station:nth-child(4n + 4) .tile {
         --accent: var(--good);
       }
       .here .tile {
@@ -1528,6 +1539,16 @@
         .titlebar small {
           font-size: 0.72rem;
         }
+        .titlebar strong,
+        .titlebar small {
+          flex: none;
+          white-space: nowrap;
+        }
+        .titlebar span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
         .workspace {
           min-height: 23rem;
         }
@@ -1755,6 +1776,7 @@
       #topic {
         flex: 1;
         min-width: 0;
+        max-width: 100%;
         background: var(--tint);
         color: var(--text);
         border: 1px solid var(--edge);
@@ -1900,9 +1922,14 @@
         header:has(#details:not([hidden])) #sample {
           font-size: clamp(10px, 2.9vw, 12px);
           letter-spacing: 0;
+          margin-right: 0.9rem;
         }
         #reader {
           width: 100vw;
+        }
+        .diffbox .line > span {
+          min-width: 2.4rem;
+          flex: none;
         }
         #reading {
           padding: 1.1em;
@@ -2124,14 +2151,16 @@
         transform: rotate(45deg);
       }
       .wire span {
-        max-width: 80%;
+        max-width: 46%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         color: var(--sky);
         background: var(--violet);
         box-shadow: 0 0.5rem 1.6rem var(--shadow);
         font: 600 1.1rem var(--mono);
         border-radius: 1.8rem;
         padding: 0.7em 1.05em;
-        overflow-wrap: anywhere;
       }
       @media (max-width: 720px) {
         .bridge {
@@ -2169,6 +2198,16 @@
           font-size: 0.88rem;
         }
       }
+      @media (max-width: 960px) {
+        .wire span {
+          max-width: 56%;
+        }
+      }
+      @media (max-width: 720px) {
+        .wire span {
+          max-width: 64%;
+        }
+      }
 
       .m5 {
         display: inline-block;
@@ -2187,18 +2226,6 @@
         width: var(--v);
         border-radius: inherit;
         background: var(--ink);
-      }
-      .titlebar strong {
-        flex: none;
-        white-space: nowrap;
-      }
-      .titlebar small {
-        flex: none;
-        white-space: nowrap;
-      }
-      .titlebar span {
-        min-width: 0;
-        overflow-wrap: anywhere;
       }
       .entry.axis {
         padding: 0.42rem 1rem;
@@ -2404,7 +2431,7 @@
             </g>
           </svg>
         </div>
-        <h1>/agentic-<span>audit</span></h1>
+        <h1 style="--len: 14">/agentic-<span>audit</span></h1>
         <p>The agent audits a whole project with evidence and delivers a 0 to 5 score per axis and an HTML report that can be shared.</p>
         <div class="chat">
           <div class="mode" role="group" aria-label="Way to invoke">
@@ -2780,7 +2807,7 @@
     ],
     "phase": 0,
     "doc": 3,
-    "cargo": ""
+    "cargo": "lens"
   },
   {
     "title": "Checkpoint · Resolve",
@@ -2845,7 +2872,7 @@
         "✓ sibling found   ·   only enriches \"what is new\""
       ],
       [
-        "curl https://jira.example.test/DEMO",
+        "curl https://jira.example.test/AUDIT",
         "✕ 403 login wall   ·   recorded as a blind spot"
       ]
     ],
@@ -2859,6 +2886,7 @@
     "cargo": "demo-shop"
   },
   {
+    "branch": "main",
     "kind": "edit",
     "title": "The standard travels with the skill",
     "meta": [
@@ -2878,9 +2906,9 @@
       [
         "rubric-qa.md",
         "# Rubric — subject=qa",
-        "Axis 2 — Backlog and test inventory",
+        "Axis 2 — Backlog",
         "Axis 4 — Architecture",
-        "Axis 6 — Agent discipline and test design",
+        "Axis 6 — Agent discipline",
         " ",
         "1"
       ],
@@ -2901,7 +2929,7 @@
     ],
     "phase": 1,
     "doc": 4,
-    "cargo": "rubric-dev.md"
+    "cargo": "rubric"
   },
   {
     "kind": "term",
@@ -2912,7 +2940,7 @@
     "frames": [
       [
         "git log --oneline -30",
-        "24 of 30   ·   fix(DEMO-12): ticket keys present"
+        "24 of 30   ·   fix(AUDIT-12): ticket keys present"
       ],
       [
         "git log --all --oneline -- .env",
@@ -2933,6 +2961,7 @@
     "cargo": "demo-shop"
   },
   {
+    "branch": "main",
     "kind": "edit",
     "title": "Context and config",
     "meta": [
@@ -3233,6 +3262,7 @@
     "cargo": "3.7 / 5"
   },
   {
+    "branch": "main",
     "kind": "edit",
     "title": "The single-file report",
     "meta": [
@@ -3251,7 +3281,7 @@
       ],
       [
         "report.html",
-        "<figure class=\"dg-fig\">",
+        "<figure id=\"dg-fig\">",
         "  Timeline · Quadrant · Architecture",
         "  three is the ceiling",
         "  delete what does not earn its place",
@@ -3260,7 +3290,7 @@
       ],
       [
         "report.html",
-        "<p class=\"verdict\">3.7 / 5</p>",
+        "<p id=\"verdict\">3.7 / 5</p>",
         "<p>rubric: agentic-audit v1</p>",
         "<blockquote>REST over GraphQL,",
         "  your ADR-0007</blockquote>",
@@ -3337,7 +3367,7 @@
     ],
     "phase": 3,
     "doc": 7,
-    "cargo": "report ready"
+    "cargo": "verdict"
   },
   {
     "kind": "chat",
@@ -3496,7 +3526,9 @@
         const ticket = document.createElement('bdi');
         ticket.textContent = 'demo-shop';
         const cut = text.indexOf(ticket.textContent);
-        run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        if (cut >= 0)
+          run.append(text.slice(0, cut), ticket, text.slice(cut + ticket.textContent.length));
+        else run.append(text);
         $('typed').replaceChildren(run);
         if (!reduced.matches && run.animate) {
           const seq = [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }];
@@ -3590,8 +3622,8 @@
         const overview = "The agent follows this route to audit a whole repo. With lens internal it skips the HTML and leaves the findings in chat.";
         const stage = $('stage');
         stage.className = 'map';
-        stage.innerHTML = `<div class="eyebrow">${active < 0 ? 'Skill map' : 'Phase ' + pad(active + 1) + ' / 04'}</div><h2>${title}</h2>
- <div class="route">${phases
+        stage.innerHTML = `<div class="eyebrow">${active < 0 ? 'Skill map' : 'Phase ' + pad(active + 1) + ' / ' + pad(phases.length)}</div><h2>${title}</h2>
+ <div class="route" style="--n: ${phases.length}">${phases
    .map(
      (
        [label, topic],
@@ -3731,9 +3763,9 @@
         const jira = 'Jira',
           github = 'GitHub';
         let app = jira,
-          route = 'Projects / DEMO',
+          route = 'Projects / AUDIT',
           view = '';
-        const sidebar = `<aside><strong><i class="diamond"></i> DEMO</strong><span>Roadmap</span><span>Backlog</span><span class="selected">Board</span><span>Reports</span><span>Issues</span></aside>`;
+        const sidebar = `<aside><strong><i class="diamond"></i> AUDIT</strong><span>Roadmap</span><span>Backlog</span><span class="selected">Board</span><span>Reports</span><span>Issues</span></aside>`;
         const status = v =>
           `<span class="chip ${/FAILED|BLOCKED|NOT |STOP|503|behind/.test(v) ? 'bad' : /PASSED|CONTAINED|\b200\b|merged|Automated/.test(v) ? 'ok' : ''}">${v}</span>`;
         switch (kind) {
@@ -3758,26 +3790,26 @@
           case 'issue':
             view =
               sidebar +
-              `<div class="document"><div class="rowline">DEMO　/　${a.startsWith('PASS') || a === 'FAILED' ? 'DEMO-42' : 'Create issue'} <b>•••</b></div><h3>${m[0]}</h3><div class="field target">${status(a)}　⌄</div><div class="field reveal">${b}</div><div class="rowline">${c} <b class="action">Preview</b></div></div>`;
+              `<div class="document"><div class="rowline">AUDIT　/　${a.startsWith('PASS') || a === 'FAILED' ? 'AUDIT-42' : 'Create issue'} <b>•••</b></div><h3>${m[0]}</h3><div class="field target">${status(a)}　⌄</div><div class="field reveal">${b}</div><div class="rowline">${c} <b class="action">Preview</b></div></div>`;
             break;
           case 'xray':
             app = a === 'Jira' ? jira : 'Xray';
-            route = 'DEMO / ' + m[0];
+            route = 'AUDIT / ' + m[0];
             view =
               sidebar +
               `<div class="document"><div class="rowline">${m[0]} ${status(a)}</div><h3>${b}</h3><div class="tabs"><b>Tests</b> Activity　 History</div>
  ${(x.frames[0][0] === 'Jira' ? [c, d] : past.map(r => r[2])).map((name, i) => `<div class="rowline testrow ${x.frames[0][0] === 'Jira' ? (i === 0 ? 'target' : '') : active(i)}"><strong>☑　${name}</strong>${x.frames[0][0] === 'Jira' ? '•••' : status(frames[i][3])}</div>`).join('')}</div>`;
             break;
           case 'board':
-            route = 'DEMO / ' + m[0];
+            route = 'AUDIT / ' + m[0];
             view = `<div class="document"><div class="rowline"><h3>${m[1]}</h3>${status(a)}</div>
- <div class="kanban">${['Profile', 'Orders', 'Billing']
+ <div class="kanban">${['Foundation', 'Backlog', 'Traceability']
    .map((topic, i) => {
-     return `<div><small>${automation ? topic : ['TO DO', 'IN QA', 'DONE'][i]}</small>${row
+     return `<div><small>${automation ? topic : ['TO DO', 'IN REVIEW', 'DONE'][i]}</small>${row
        .slice(1)
        .map((owner, j) =>
          (automation || x.phase === 0 ? i === j : Math.min(j, step) === i)
-           ? `<div class="ticket ${j === step ? 'target' : ''}" data-id="${j}"><strong>${['Profile', 'Orders', 'Billing'][j]}</strong><div class="rowline">DEMO-${42 + j}<b>${owner}</b></div></div>`
+           ? `<div class="ticket ${j === step ? 'target' : ''}" data-id="${j}"><strong>${['Foundation', 'Backlog', 'Traceability'][j]}</strong><div class="rowline">AUDIT-${42 + j}<b>${owner}</b></div></div>`
            : ''
        )
        .join('')}</div>`;
@@ -3786,7 +3818,7 @@
             break;
           case 'gh':
             app = github;
-            route = 'demo / product';
+            route = 'audit / demo-shop';
             view = `<div class="document"><div class="tabs">〈 〉 Code　 ◉ Issues <b>⑂ Pull requests</b></div>
  <h3>${m[0]} <span>#${m[1]}</span></h3>
  <div class="rowline">${status(a)} <small>${automation ? 'Git' : 'Deployments'}　⌄</small></div>
@@ -3795,14 +3827,14 @@
             break;
           case 'diff':
             app = 'VS Code';
-            route = 'demo / tests / profile';
+            route = x.route || 'skills / agentic-audit';
             view = `<div class="document"><div class="tabs">⑂　Source Control <b>Changes</b></div><h3>${m[1]}</h3>
  <div class="diffbox"><strong>⌄　${m[0]}</strong>${past
    .map(([line], i) => {
      const minus = i === 0 && frames.length === 3;
      return `<div class="line ${minus ? 'minus' : 'plus'} ${active(i)}"><span>${i + 32} ${minus ? '−' : '+'}</span><code>${highlight(line)}</code></div>`;
    })
-   .join('')}</div><div class="comment reveal"><b>QA</b>　${b}</div></div>`;
+   .join('')}</div><div class="comment reveal"><b>${x.label || 'Audit'}</b>　${b}</div></div>`;
             break;
           case 'edit': {
             app = 'VS Code';
@@ -3817,13 +3849,13 @@
        `<div class="line ${i + 1 === Number(row.at(-1)) ? 'target' : ''}"><span>${i + 1}</span><code>${highlight(line)}</code></div>`
    )
    .join('')}
- <div class="statusbar">⑂　qa　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
+ <div class="statusbar">⑂　${x.branch || 'main'}　　 Ln ${row.at(-1)}　 UTF-8　 ${a.split('.').pop().toUpperCase()}</div></div>`;
             break;
           }
           case 'term':
             app = 'Terminal';
             route = m[0];
-            view = `<div class="shell">${past.map(([cmd, out], i) => `<div class="${active(i)}"><code><b>${/^(bun |curl |ls |acli |git |find |grep |cat |python3 |playwright-cli )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code><code class="output ${/✕|403/.test(out) ? 'warn' : ''}">${escapeText(out)}</code></div>`).join('')}<b>❯　▍</b></div>`;
+            view = `<div class="shell">${past.map(([cmd, out], i) => `<div class="${active(i)}"><code><b>${/^(bun |curl |ls |acli |git |gh |echo |mv |rm |npx |python3 |find |grep |cat |playwright-cli )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code><code class="output ${/✕|403/.test(out) ? 'warn' : ''}">${escapeText(out)}</code></div>`).join('')}<b>❯　▍</b></div>`;
             break;
           case 'chat':
             app = m[0];
@@ -3832,8 +3864,8 @@
             break;
           case 'db':
             app = 'DBHub';
-            route = 'staging / public';
-            view = `<aside><strong>▱　public</strong><span>users</span><span class="selected">${m[0]}</span><span>orders</span></aside><div class="document"><div class="rowline">Query.sql <b class="action target">▷ Run</b></div><code class="query">${highlight('SELECT id, state FROM items WHERE id = 42')}</code>
+            route = x.route || 'audit / demo-shop';
+            view = `<aside><strong>▱　public</strong><span>users</span><span class="selected">${m[0]}</span><span>orders</span></aside><div class="document"><div class="rowline">Query.sql <b class="action target">▷ Run</b></div><code class="query">${highlight('SELECT id, state FROM findings WHERE id = 42')}</code>
  <table><thead><tr><th>id</th><th>state</th></tr></thead><tbody><tr><td>42</td><td class="reveal">${a}</td></tr></tbody></table><small>1 row　·　${b}</small></div>`;
             break;
           case 'form':
@@ -3848,7 +3880,7 @@
                 : kind === 'save'
                   ? `<strong>${a}</strong><div class="field ${step === 2 ? 'reveal bad' : ''}">${step === 2 ? 'Empty' : b}</div><b class="action target">${c}</b>`
                   : `<strong>${m[1]}</strong><div class="field target">${m[2] === '3' ? 'Aria'.slice(0, +a) : a}<small>${m[2] === '3' ? a + ' / 3 min' : ' / 10 max'}</small></div><strong class="reveal ${valid ? 'ok' : 'bad'}">${valid ? '✓' : '×'}　${b}</strong>`;
-            view = `<div class="browser"><div class="rowline"><strong>◈　Demo</strong><span>${kind === 'save' ? 'DEMO-42　' : ''}☰</span></div><div class="formbody">${body}</div>
+            view = `<div class="browser"><div class="rowline"><strong>◈　Demo</strong><span>${kind === 'save' ? 'AUDIT-42　' : ''}☰</span></div><div class="formbody">${body}</div>
  ${kind === 'form' ? '' : `<div class="network"><div class="tabs">Elements　 Console <b>Network</b></div><div class="rowline reveal"><code>${kind === 'save' ? (step === 2 ? 'GET /profile' : 'PATCH /profile') : 'GET ' + b}</code> ${status(kind === 'save' ? (step ? d : 'pending') : c)}</div></div>`}</div>`;
             break;
           }
@@ -4097,7 +4129,12 @@
         $('next').disabled = !!reviews[n] && s < steps[n] - 1 && responses[n][s] === undefined;
         const label = end ? 'Restart' : reviews[n + 1] && s === steps[n] - 1 ? 'Quiz' : 'Next';
         $('next').innerHTML = label + ' <span aria-hidden="true">' + (end ? '↻' : '→') + '</span>';
-        $('sample').textContent = '/agentic-audit　·　' + pad(n + 1) + ' / ' + slides.length;
+        $('sample').innerHTML =
+          '<span class="nm">/agentic-audit</span><span class="ct">　·　' +
+          pad(n + 1) +
+          ' / ' +
+          slides.length +
+          '</span>';
         $('meter').style.setProperty('--n', (n + (s + 1) / steps[n]) / slides.length);
         $('meter').setAttribute('aria-valuenow', n + 1);
         $('meter').setAttribute('aria-valuetext', titles[n] + ' · ' + (s + 1) + ' / ' + steps[n]);

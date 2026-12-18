@@ -1,1 +1,15 @@
-{"unit":"agentic-audit","files":["skills/agentic-audit/how-it-works.es.html","skills/agentic-audit/how-it-works.en.html"],"duration_min":14,"checks":"pass: review.cjs parity true, no errors, fonts 16.7/12/12, no hscroll; cover.cjs 7/7 (1 intentional change); hop.cjs from-cargo-to; bun run lint:check pass","verified_widths":[1440,768,390],"blocked":null}
+{
+  "unit": "agentic-audit",
+  "files": [
+    "skills/agentic-audit/how-it-works.es.html",
+    "skills/agentic-audit/how-it-works.en.html"
+  ],
+  "duration_min": 22,
+  "checks": "pass: rebuilt from the updated kit pilot (lessons 1 to 39); QA-only strings replaced (branch main, route skills / agentic-audit); review.cjs parity true, no errors, fonts 16.7/12/12, no hscroll; hop.cjs from-cargo-to; bun run lint:check pass",
+  "verified_widths": [
+    1440,
+    768,
+    390
+  ],
+  "blocked": null
+}
