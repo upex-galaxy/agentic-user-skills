@@ -2207,6 +2207,15 @@
           max-width: 64%;
         }
       }
+      .pagerow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        align-items: center;
+      }
+      .pagerow .field {
+        margin: 0.3rem 0 !important;
+      }
     </style>
   </head>
   <body>
@@ -3553,17 +3562,17 @@ draw: (ctx) =&gt; {
       [
         "Tests rojos frenan el release",
         "pantalla 1 de 6 · desplázate o pulsa ↓",
-        "commit → ci → release"
+        "commit|ci|release"
       ],
       [
         "Fallan los tests. Y ahora?",
         "check · elige una opción",
-        "Frenar ✓"
+        "Publicar|Frenar"
       ],
       [
         "Teclas",
-        "T · B · M · ?",
-        "tema · robot · mapa · ayuda"
+        "tema · robot · mapa · ayuda",
+        "T|B|M|?"
       ]
     ],
     "words": [
@@ -4087,7 +4096,8 @@ draw: (ctx) =&gt; {
           case 'page': {
             app = 'Navegador';
             route = m[0];
-            view = `<div class="browser"><div class="rowline"><strong>◈　${m[1]}</strong><span>${step + 1} / ${frames.length}　☰</span></div><div class="formbody"><h3 class="target">${escapeText(a)}</h3><div class="reveal">${escapeText(b)}</div><div class="reveal"><span class="chip">${escapeText(c)}</span></div></div></div>`;
+            const parts = c.split('|'), pick = step === 1;
+            view = `<div class="browser"><div class="rowline"><strong>◈　${m[1]}</strong><span>${step + 1} / ${frames.length}　☰</span></div><div class="formbody"><h3 class="${pick ? '' : 'target'}">${escapeText(a)}</h3><div class="reveal">${escapeText(b)}</div><div class="reveal pagerow">${parts.map((p, i) => `<span class="field ${pick && i === parts.length - 1 ? 'target' : ''}">${escapeText(p)}${pick && i === parts.length - 1 ? ' ✓' : ''}</span>`).join(step === 0 ? '<b>→</b>' : '')}</div></div></div>`;
             break;
           }
           case 'form':
