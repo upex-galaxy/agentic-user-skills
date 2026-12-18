@@ -18,3 +18,7 @@
 - DOUBT: the SKILL.md `mediakey` section (macOS keychain library, with a machine-local doc path) is not in the deck, because it depends on the owner's machine and its Linux and Windows paths are untested. Say if it should get a Detail topic.
 - DOUBT: the README still says decks have 5 to 8 slides; this one has 23, as the standard now asks. The brief says another unit updates that line.
 - DOUBT: the cover's explicit example uses `rotate DB_PASSWORD`, but the skill takes no arguments (it is a rule set, not a command). The word `rotate` is only a hint of the situation, like any other example in the pilots.
+
+## Audit round
+- LESSON: the pilot's header counter is now a separate span (lessons 20 and 35). Rebuilding from the new pilot gave 12.6 px between counter and Detalle at 390; I only had to update my build step that rewrote the old `$('sample')` line, and use `branch: 'main'` on the edit slide (lesson 30) instead of replacing the status bar string.
+- Also applied: cargo `demo-dev` (12 or fewer, lesson 36), non-breaking hyphen in `/wake‑on` of the `#via` line (lesson 37).
