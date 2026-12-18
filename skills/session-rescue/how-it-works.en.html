@@ -2177,6 +2177,7 @@
       #sample { min-width: 0; overflow: hidden; white-space: nowrap; }
       #sample .nm { overflow: hidden; text-overflow: ellipsis; }
       #topic { max-width: 100%; min-width: 0; }
+      #reader[open] { grid-template-columns: minmax(0, 1fr); }
       pre { overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
       @media (max-width: 960px) { .wire span { max-width: 56%; } }
       @media (max-width: 720px) {
@@ -2838,7 +2839,7 @@ Keep <span class="ref-mono">outcome.sessionId</span> and <span class="ref-mono">
     ]
   },
   {
-    "title": "Review · Decide",
+    "title": "Checkpoint · Decide",
     "kind": "quiz",
     "name": "Decide",
     "phase": 0,
@@ -2933,7 +2934,7 @@ Keep <span class="ref-mono">outcome.sessionId</span> and <span class="ref-mono">
     ]
   },
   {
-    "title": "Review · Export",
+    "title": "Checkpoint · Export",
     "kind": "quiz",
     "name": "Export",
     "phase": 1,
@@ -3055,7 +3056,7 @@ Keep <span class="ref-mono">outcome.sessionId</span> and <span class="ref-mono">
     ]
   },
   {
-    "title": "Review · Package",
+    "title": "Checkpoint · Package",
     "kind": "quiz",
     "name": "Package",
     "phase": 2,
@@ -3226,7 +3227,7 @@ Keep <span class="ref-mono">outcome.sessionId</span> and <span class="ref-mono">
     ]
   },
   {
-    "title": "Review · Launch and close",
+    "title": "Checkpoint · Launch and close",
     "kind": "quiz",
     "name": "Launch and close",
     "phase": 3,
@@ -3329,7 +3330,7 @@ Keep <span class="ref-mono">outcome.sessionId</span> and <span class="ref-mono">
 };
       const implicit = {
         sentence: "Pick up session c0ffee11, idle since yesterday: its cache expired and I do not want to write to it",
-        via: "The agent recognizes the request from the skill's description. Other skills can also trigger it this way, for example when /wake-sessions hands it a cold tab.",
+        via: "The agent recognizes the request from the skill's description. Other skills can also trigger it this way, for example when /wake‑sessions hands it a cold tab.",
       };
       let mode = 0,
         at = 0;
@@ -3438,8 +3439,8 @@ Keep <span class="ref-mono">outcome.sessionId</span> and <span class="ref-mono">
       }
       function mapView(x, prev) {
         const active = page === 3 && !step ? -1 : x.phase;
-        const title = 'From a wait to <span>an event</span>';
-        const overview = 'The agent follows this path for every wait. It spends tokens only at the start and when an event arrives.';
+        const title = "From a cold session <span>to a successor</span>";
+        const overview = "The agent follows this path for every rescue. It only writes to the new session, never to the old one.";
         const stage = $('stage');
         stage.className = 'map';
         stage.innerHTML = `<div class="eyebrow">${active < 0 ? 'Skill map' : 'Phase ' + pad(active + 1) + ' / 04'}</div><h2>${title}</h2>
@@ -3590,7 +3591,7 @@ Keep <span class="ref-mono">outcome.sessionId</span> and <span class="ref-mono">
             app = 'Terminal';
             route = m[0];
             const shown = x.solo ? [row] : past.slice(-2);
-            view = `<div class="shell">${shown.map(([cmd, out], i) => `<div class="${i === shown.length - 1 ? 'target' : ''}"><code><b>${/^(\\$ORCA|python3 |git |ls |wc |grep |bash |gh )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code>${i === shown.length - 1 ? `<code class="output ${/NEVER_MATCH_WARN/.test(out) ? 'warn' : ''}">${escapeText(out)}</code>` : ''}</div>`).join('')}<b>❯　▍</b></div>`;
+            view = `<div class="shell">${shown.map(([cmd, out], i) => `<div class="${i === shown.length - 1 ? 'target' : ''}"><code><b>${/^(\$ORCA|python3 |git |ls |wc |grep |bash |gh )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code>${i === shown.length - 1 ? `<code class="output ${/NEVER_MATCH_WARN/.test(out) ? 'warn' : ''}">${escapeText(out)}</code>` : ''}</div>`).join('')}<b>❯　▍</b></div>`;
             break;
           }
           case 'session': {
@@ -3605,7 +3606,7 @@ Keep <span class="ref-mono">outcome.sessionId</span> and <span class="ref-mono">
           }
           case 'pr':
             app = 'GitHub';
-            route = 'demo/product';
+            route = 'repository';
             view = `<div class="document"><div class="tabs">〈 〉 Code　 ◉ Issues <b>⑂ Pull requests</b></div>
  <h3>${m[0]} <span>#${m[1]}</span></h3>
  <div class="rowline"><small>${m[2]}</small>${status(c)}</div>

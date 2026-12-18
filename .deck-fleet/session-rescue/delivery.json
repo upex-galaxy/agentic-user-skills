@@ -1,0 +1,1 @@
+{"unit":"session-rescue","files":["skills/session-rescue/how-it-works.es.html","skills/session-rescue/how-it-works.en.html"],"duration_min":11,"checks":"pass: review.cjs parity and no errors, hop.cjs, bun run lint:check exit 0","verified_widths":[1440,768,390],"blocked":null}
