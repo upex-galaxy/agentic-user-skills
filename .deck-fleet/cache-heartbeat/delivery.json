@@ -1,0 +1,1 @@
+{"unit":"cache-heartbeat","files":["skills/cache-heartbeat/how-it-works.es.html","skills/cache-heartbeat/how-it-works.en.html"],"duration_min":13,"checks":"pass: review.cjs parity true, no errors, no hscroll; bun run lint:check clean; bun test scripts/plugin-skills.test.ts 5 pass; hop.cjs prints From cargo To for every tool change","verified_widths":[1440,768,390],"blocked":null}

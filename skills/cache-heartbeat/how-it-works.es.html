@@ -2269,6 +2269,17 @@
         tab-size: 2;
       }
       @media (max-width: 720px) {
+        .titlebar strong,
+        .titlebar small {
+          flex: none;
+          white-space: nowrap;
+        }
+        .titlebar span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
         header:has(#details:not([hidden])) #sample {
           margin-right: 0.9rem;
         }
@@ -3350,7 +3361,7 @@ $S report [session-id]                        # pings, su costo y una reescritur
   ],
   [
     "Latir",
-    "Comprobar, pinguear, renovar",
+    "Comprobar, latir, renovar",
     "A los 50 minutos el hook comprueba que sigue siendo seguro y despierta a la sesión con un ping de una línea que renueva la caché.",
     14
   ],
@@ -3642,13 +3653,13 @@ $S report [session-id]                        # pings, su costo y una reescritur
           route = m[0],
           view = '';
         const status = v =>
-          `<span class="chip ${/\\b(cold|off)\\b/i.test(v) ? 'bad' : /\\b(running|exit 0|warm)\\b/.test(v) ? 'ok' : ''}">${v}</span>`;
+          `<span class="chip ${/\b(cold|off)\b/i.test(v) ? 'bad' : /\b(running|exit 0|warm)\b/.test(v) ? 'ok' : ''}">${v}</span>`;
         switch (kind) {
           case 'term': {
             app = 'Terminal';
             route = m[0];
             const shown = x.solo ? [row] : past.slice(-2);
-            view = `<div class="shell">${shown.map(([cmd, out], i) => `<div class="${i === shown.length - 1 ? 'target' : ''}"><code><b>${/^(\\$S|CLAUDE_CONFIG|cat |tail |ls )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code>${i === shown.length - 1 ? `<code class="output ${/\\t(skip|cap|killed)\\t|\\(OFF\\)/.test(out) ? 'warn' : ''}">${escapeText(out)}</code>` : ''}</div>`).join('')}<b>❯　▍</b></div>`;
+            view = `<div class="shell">${shown.map(([cmd, out], i) => `<div class="${i === shown.length - 1 ? 'target' : ''}"><code><b>${/^(\$S|CLAUDE_CONFIG|cat |tail |ls )/.test(cmd) ? '❯' : '•'}</b> ${escapeText(cmd)}</code>${i === shown.length - 1 ? `<code class="output ${/\t(skip|cap|killed)\t|\(OFF\)/.test(out) ? 'warn' : ''}">${escapeText(out)}</code>` : ''}</div>`).join('')}<b>❯　▍</b></div>`;
             break;
           }
           case 'session': {
@@ -3663,7 +3674,7 @@ $S report [session-id]                        # pings, su costo y una reescritur
           }
           case 'pr':
             app = 'GitHub';
-            route = 'demo/product';
+            route = 'owner/repo';
             view = `<div class="document"><div class="tabs">〈 〉 Code　 ◉ Issues <b>⑂ Pull requests</b></div>
  <h3>${m[0]} <span>#${m[1]}</span></h3>
  <div class="rowline"><small>${m[2]}</small>${status(c)}</div>
