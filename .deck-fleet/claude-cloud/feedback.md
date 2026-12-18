@@ -6,3 +6,5 @@ LESSON: the pilot reader CSS styles no `ref-cols`, `ref-c2`, `ref-tt`, `ref-grad
 LESSON: `meta` entries shown in frames (e.g. "Environment", "Session") are not translated by the player; localize them in the ES data.
 DOUBT: the cover shows four harness logos though the skill drives `claude --cloud`; kept them because the skill installs at user level for any agent.
 DOUBT: the Spanish README line about 5 to 8 slides is outdated (another unit updates it).
+LESSON: when the kit pilot changes, locate the pilot sections by marker strings (`<body>`, first `<template id="doc`, `<script>`) and make every substitution fail loudly on a miss; line-number slices break silently.
+NOTE: final audit applied LESSONS 12-39 by rebuilding from the updated pilot: chat window is a neutral `Chat` (title bar and hop labels), meta localized, edit frames use `branch: main` and real folders, tokens at most 13 characters, non-breaking hyphen in the implicit note, `example.com` instead of a `.test` domain.
