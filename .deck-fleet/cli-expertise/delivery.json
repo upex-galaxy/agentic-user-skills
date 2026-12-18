@@ -1,1 +1,0 @@
-{"unit": "cli-expertise", "files": ["skills/cli-expertise/how-it-works.es.html", "skills/cli-expertise/how-it-works.en.html"], "duration_min": 12, "checks": "pass: review parity true, no errors, lint:check ok", "verified_widths": [1440, 768, 390], "blocked": null}
