@@ -1,1 +1,0 @@
-{"unit":"cli-accounts","files":["skills/cli-accounts/how-it-works.es.html","skills/cli-accounts/how-it-works.en.html"],"duration_min":16,"checks":"pass: review.cjs (parity, no errors, areas and fonts), hop.cjs, lint:check","verified_widths":[1440,768,390],"blocked":null}
