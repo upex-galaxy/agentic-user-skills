@@ -4,3 +4,4 @@ CONFLICT: The production Salida slide held two cards (where it saves, related). 
 STANDARD: A skill with no known caller: the Implicit line says no other skill calls it today, instead of naming one.
 STANDARD: Dead frame code for kinds this deck does not use (jira, board, gh, ...) stays in the player copied from the pilot.
 DOUBT: The Detail topic "Cómo invocarla" is new (the production deck had none); it is derived from SKILL.md and §2.1.
+LESSON: Lessons 36 and 30 reapplied: cargo labels of 12 characters or fewer; set `branch` on edit slides so the status bar does not say `qa`.
