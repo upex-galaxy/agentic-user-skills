@@ -2567,7 +2567,7 @@
     <template id="doc1" data-phase="0" data-doc="1" data-label="Requisitos">
 <p class="ref-kicker">fase 1 · preparar</p>
 <h3>Qué necesita Codex Cloud antes de empezar</h3>
-<p>Una tarea de Codex Cloud corre en un contenedor de OpenAI construido desde un <b>entorno</b> (repo, script de instalación, variables, reglas de red). Tu máquina solo coordina. Todo está medido el 2026-12-07 con un espacio ChatGPT Team y dos repos (uno de prueba, una webapp Next.js y un TMS con Bun/Next.js). La interfaz cambia a menudo: se lee la pantalla antes de pulsar. Lo que no se midió se marca como <b>no verificado</b>.</p>
+<p>Una tarea de Codex Cloud corre en un contenedor de OpenAI construido desde un <b>entorno</b> (repo, script de instalación, variables, reglas de red). Tu máquina solo coordina. Todo está medido el 2026-12-07 con un espacio ChatGPT Team y tres repos (uno de prueba, una webapp Next.js y un TMS con Bun/Next.js). La interfaz cambia a menudo: se lee la pantalla antes de pulsar. Lo que no se midió se marca como <b>no verificado</b>.</p>
 <table><thead><tr><th>Requisito</th><th>Quién lo hace</th><th>Detalle</th></tr></thead><tbody>
 <tr><td>Sesión en el navegador</td><td>La persona, a mano</td><td>Perfil con la cuenta ChatGPT que tiene el espacio de Codex. El agente nunca escribe credenciales. Con Playwright, un perfil persistente dedicado (skill <span class="ref-mono">playwright-profiles</span>); Chrome con ventana funcionó.</td></tr>
 <tr><td>GitHub conectado a ChatGPT</td><td>La persona</td><td>La autorización medida fue de <b>toda la cuenta</b>: el selector de entornos listó todos los repos. Conviene acotarla en GitHub (Settings › Applications › Configure › «Only select repositories») antes de trabajar en un repo de producción.</td></tr>
@@ -3463,8 +3463,8 @@
       }
       function mapView(x, prev) {
         const active = page === 3 && !step ? -1 : x.phase;
-        const title = "De la cuota al <span>resultado remoto</span>";
-        const overview = "El agente sigue esta ruta en cada tarea remota. Si la cuota es baja o falta algo, se detiene en la primera fase.";
+        const title = "De la cuenta al <span>resultado en la nube</span>";
+        const overview = "El agente sigue esta ruta en cada tarea de Codex Cloud. Si falta algo, lo dice en el informe en vez de suponerlo.";
         const stage = $('stage');
         stage.className = 'map';
         stage.innerHTML = `<div class="eyebrow">${active < 0 ? 'Mapa de la skill' : 'Fase ' + pad(active + 1) + ' / ' + pad(phases.length)}</div><h2>${title}</h2>

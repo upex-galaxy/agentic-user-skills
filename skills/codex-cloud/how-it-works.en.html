@@ -2567,7 +2567,7 @@
     <template id="doc1" data-phase="0" data-doc="1" data-label="Requirements">
 <p class="ref-kicker">phase 1 · prepare</p>
 <h3>What Codex Cloud needs before it starts</h3>
-<p>A Codex Cloud task runs on an OpenAI container built from an <b>environment</b> (repo, install script, variables, network rules). Your machine only coordinates. Everything is measured on 2026-12-07 with a ChatGPT Team workspace on two repos (a small test repo, a Next.js webapp and a Bun/Next.js TMS). The UI changes often: read the screen before clicking. Anything not measured is marked <b>not verified</b>.</p>
+<p>A Codex Cloud task runs on an OpenAI container built from an <b>environment</b> (repo, install script, variables, network rules). Your machine only coordinates. Everything is measured on 2026-12-07 with a ChatGPT Team workspace on three repos (a small test repo, a Next.js webapp and a Bun/Next.js TMS). The UI changes often: read the screen before clicking. Anything not measured is marked <b>not verified</b>.</p>
 <table><thead><tr><th>Requirement</th><th>Who does it</th><th>Detail</th></tr></thead><tbody>
 <tr><td>Browser session</td><td>The person, by hand</td><td>A profile logged into the ChatGPT account that owns the Codex workspace. The agent never types credentials. With Playwright, use a dedicated persistent profile (<span class="ref-mono">playwright-profiles</span> skill); headed Chrome worked.</td></tr>
 <tr><td>GitHub connected to ChatGPT</td><td>The person</td><td>The authorization measured was <b>account-wide</b>: the environment picker listed every repo. Narrow it on GitHub (Settings › Applications › Configure › «Only select repositories») before real work on a production repo.</td></tr>
@@ -3463,8 +3463,8 @@
       }
       function mapView(x, prev) {
         const active = page === 3 && !step ? -1 : x.phase;
-        const title = "From the quota to the <span>remote result</span>";
-        const overview = "The agent follows this route for every remote task. If the quota is low or something is missing, it stops in the first phase.";
+        const title = "From the account to the <span>cloud result</span>";
+        const overview = "The agent follows this route for every Codex Cloud task. If something is missing, the report says so instead of assuming.";
         const stage = $('stage');
         stage.className = 'map';
         stage.innerHTML = `<div class="eyebrow">${active < 0 ? 'Skill map' : 'Phase ' + pad(active + 1) + ' / ' + pad(phases.length)}</div><h2>${title}</h2>
