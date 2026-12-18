@@ -1,1 +1,0 @@
-{"unit":"show-me-your-work","files":["skills/show-me-your-work/how-it-works.es.html","skills/show-me-your-work/how-it-works.en.html"],"duration_min":11,"checks":"pass: review.cjs parity true, no errors, bun run lint:check clean; no E2E run","verified_widths":[1440,768,390],"blocked":null}
