@@ -18,6 +18,11 @@ install step, no compiled binary, nothing added to PATH**.
   in sessions that can be woken a comment wakes them. See `SKILL.md`, "Pick the
   flow".
 
+- **portless** is optional. If its proxy already runs in plain HTTP, served decks
+  get a readable URL such as `http://mkd-sprint-plan.localhost:1355/`. The CLI
+  never starts the proxy. Setup without sudo, TLS or `/etc/hosts`:
+  `references/portless.md`.
+
 ## How the AI runs it
 
 ```bash

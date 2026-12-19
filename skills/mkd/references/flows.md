@@ -65,6 +65,8 @@ The tab is bound with `--worktree path:<git toplevel of the cwd>`: run the CLI i
 
 **Stable port, persistent answers.** Each deck gets its own port in 4747-4946, derived from `<name>` in `spec-<name>.json` (else from `session`). A half-answered deck reopened from the same spec lands on the same origin and its answers come back. A busy port moves to the next free one and stderr says saved answers on the original port will not show. `--port <n>` overrides.
 
+**Named URL (portless).** When a portless proxy already runs in plain HTTP, the deck also gets `http://mkd-<name>.localhost:<proxy port>/`, and that is the URL the CLI opens and prints, with the loopback URL on the next stderr line as a fallback. The origin then stays the same even when the deck's port moves. The CLI never starts the proxy and never uses TLS: with no proxy or no `portless`, it serves on loopback and prints one warning. It removes the route on every exit. `--no-portless` skips it. Rule, setup and doc quotes: `references/portless.md`.
+
 **One copy of a deck at a time.** Browser storage is per origin and per engine, so the same deck in the system browser and in an Orca tab (or `file://` and loopback) keeps two sets of answers that never merge. The CLI remembers where it last opened each deck (`~/.mkd/opened-<name>.json`) and warns on stderr when this run opens it elsewhere: tell the user which copy is live. It also warns when an earlier `~/.mkd/result-<name>.json` backup exists (the next submit overwrites it).
 
 ## Copy mode (default outside Orca, non-blocking)
