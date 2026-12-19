@@ -2,6 +2,18 @@
 
 Read the section for the flow `SKILL.md` picked. `<skill-dir>` is the skill's install directory (`<repo>/.claude/skills/mkd`, `~/.claude/skills/mkd`, or the base directory a plugin install shows). Specs live at `~/.mkd/spec-<name>.json`; output lands under `~/.mkd/`.
 
+## Standing preference (`prefs`)
+
+The owner can ask once for every deck to be a cloud artifact, so answers outlive the session that launched the deck and stay findable on claude.ai. The preference lives where every harness and worker on the machine reads it, and the CLI does the reading:
+
+| Source (first match wins) | Value | Set it with |
+| --- | --- | --- |
+| `MKD_PREFER_ARTIFACT` env var | `1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off`; anything else is ignored | the shell or the launcher, per run |
+| `~/.mkd/config.json` | `{ "preferArtifact": true }` (other keys kept) | `bun "<skill-dir>/cli/index.ts" prefs prefer-artifact on` (or `off`) |
+| none | `false`: the flow table as before | |
+
+`bun "<skill-dir>/cli/index.ts" prefs` prints one line on stdout, `{"preferArtifact":true,"source":"config"}`, and exits 0. A session with the `claude-artifacts` MCP runs it once before picking a flow; `true` matches the MCP row of the flow table. A session with the `Artifact` tools takes artifact mode anyway. A session with neither set renders the local flow as before, and the CLI prints a stderr note that the preference asked for an artifact: say in your reply that the deck is local because this session has no artifact tools.
+
 ## Artifact mode (Claude Code with artifact tools)
 
 The user answers inside a claude.ai artifact. **Send to Agent** saves the Result JSON in the artifact's database and posts a comment addressed to Claude. Nothing runs on localhost and nothing is copied.
@@ -35,6 +47,19 @@ Each set rejects the other set's arguments: `db_get` takes one `path`, not `coll
 5. **Fix the deck**: edit the spec, re-run the same command, publish again to the same artifact. The URL stays and saved answers persist (browser storage belongs to the artifact).
    - `Artifact` tools: the same `file_path` (or pass the artifact `url` from another conversation).
    - `claude-artifacts`: copy the new page over your scratchpad copy, call `list_files {slug}`, then `publish_files` with `slug` and `base_version`, and check `read_declaration` still lists `db` and `comments`.
+
+### Reading answers later (no wake)
+
+**Send** writes the Result to the artifact's database before anything else, so the answer outlives the session that published the deck. Who reads it, and how:
+
+| Reader | How it learns the answer exists | Read call |
+| --- | --- | --- |
+| The publishing session, still open | the watch wakes it (armed), or the user's next message (step 4: first action on every message while the deck is pending) | `db_get {slug, path: "results/<doc id>"}`; `exists: false` means not answered yet |
+| A worker that ends before the owner answers | it does not wait: it publishes, then puts the deck in its report (below) and finishes | none |
+| The worker's launcher (bot or conductor) | the worker's report, then the owner's word in the bot chat ("listo", "answered the deck"), or the bot's next routine pass over its pending decks | the same `db_get` with the slug from the report |
+| Anyone without the slug | `list_artifacts {query: "<title prefix>"}` finds the deck by title (`<session-name> · <spec title>`) | `db_list {slug, collection: "results"}` lists every Send of that deck |
+
+A worker's report (for example the `worker_done` body) carries one line per deck: `mkd deck: <artifact url> · slug <slug> · db results/<doc id> · spec ~/.mkd/spec-<name>.json`. The launcher keeps that line on its item until the answer is read and acted on. Pass the worker or task name as `--title-prefix` so the title search finds it. A bot reads the answer with its own `claude-artifacts` tools (the owner's account owns the artifact), parses the `result` string as in step 4, and either acts on it or hands it to a fresh worker as the execution contract. Never poll in a loop: read on the owner's message or on a routine pass. A bot that wants a wake can call `watch {slug}` itself; it only arms where the chat has an address, so treat `not_armed` as normal.
 
 **Why the wake can fail.** A local session on the `claude-artifacts` set cannot be woken. With the `Artifact` tools, a print session holds no watch, and in auto mode the classifier can decline the unattended auto-reply (the watch row then reads `auto mode did not approve ...`). The db write happens before the notice, so step 4 recovers the answers in every case.
 

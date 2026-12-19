@@ -52,6 +52,7 @@ Everything the tool writes lands under `~/.mkd/`:
 | `result-<name>.json` | Result backup (wait mode: `--wait` or the Orca flow). |
 | `<name>-img-*.{png,jpg,…}` | Pasted images persisted to disk (wait mode). |
 | `opened-<name>.json` | Where the deck was last opened (origin + browser), used to warn before the answers split across two copies. |
+| `config.json` | Standing preferences, written only by `prefs prefer-artifact on\|off`: `{ "preferArtifact": true }` makes artifact mode the default wherever an artifact tool set exists (`references/flows.md`, "Standing preference"). |
 
 Nothing is ever written to the consumer repo's cwd — no `.gitignore` edits
 needed anywhere.

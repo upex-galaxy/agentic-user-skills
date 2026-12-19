@@ -72,15 +72,17 @@ The claude.ai artifact viewer blocks frames and remote images, so in artifact mo
 
 The CLI never picks artifact mode by itself (it cannot call artifact tools): you opt in with `--artifact`. Check your own tool list, not `CLAUDECODE=1`, which proves the harness and not the tools. Claude Code has two sets with different arguments: the `Artifact` tools, or the `claude-artifacts` MCP (`mcp__claude-artifacts__*`). The first matching row wins.
 
+**Standing preference.** When your session has the `claude-artifacts` MCP, first run `bun "<skill-dir>/cli/index.ts" prefs` (one JSON line on stdout). `"preferArtifact": true` counts as the user having asked for an artifact, in every session and worker, with no wording in the brief. It comes from `~/.mkd/config.json` (`prefs prefer-artifact on|off` writes it) or the `MKD_PREFER_ARTIFACT=1|0` override; without either it is `false` and the table works as before. With the preference on, a local deck (Orca, copy, `--wait`) is only the fallback for a session with neither artifact tool set, and the CLI says so on stderr when it renders one.
+
 | Environment | Flow | Command |
 | --- | --- | --- |
 | Claude Code with `Artifact`, `ArtifactData`, `ArtifactComments` (signed in to claude.ai), main session | **artifact mode** | `<spec> --artifact --title-prefix <session-name>`, then publish and watch |
-| Claude Code with the `claude-artifacts` MCP, and the user asked for an artifact or answers from another device | **artifact mode**; a local session is not woken by Send, so you read the answers on the user's next message | `<spec> --artifact --title-prefix <session-name>`, then publish, declare and watch |
+| Claude Code with the `claude-artifacts` MCP, and the user asked for an artifact, `prefs` says `"preferArtifact": true`, or the user answers from another device | **artifact mode**; a local session is not woken by Send, so you read the answers on the user's next message, or the launcher reads them (`references/flows.md`, "Reading answers later") | `<spec> --artifact --title-prefix <session-name>`, then publish, declare and watch |
 | Inside Orca (`ORCA_TERMINAL_HANDLE` set or `orca status --json` reachable) | **Orca flow**: tab next to the terminal, blocks until Send, Result on stdout. Run it in the background | `<spec>` |
 | Anything else, no answer needed in this turn | **copy mode**: opens the browser, exits; the user pastes the JSON | `<spec>` |
 | Anything else, the next step needs the answer now | **`--wait`**: serves, blocks until submit, Result on stdout | `<spec> --wait` |
 
-A subagent runs none of these flows: it only lists its pendings in its report. A print session, or Claude Code with neither tool set, uses the Orca, copy or `--wait` rows; so does a `claude-artifacts` session unless its row above matches, because there the answers return on their own. Other flags: `--copy` (force copy mode inside Orca), `--no-open`, `--port <n>`, `--timeout <min>`, `--no-portless`. A served deck uses a named URL (`http://mkd-<name>.localhost:1355/`) when a portless proxy already runs in plain HTTP: `references/portless.md`.
+A subagent runs none of these flows: it only lists its pendings in its report. A print session, or Claude Code with neither tool set, uses the Orca, copy or `--wait` rows; so does a `claude-artifacts` session unless its row above matches, because there the answers return on their own. Other commands and flags: `prefs` (above), `--copy` (force copy mode inside Orca), `--no-open`, `--port <n>`, `--timeout <min>`, `--no-portless`. A served deck uses a named URL (`http://mkd-<name>.localhost:1355/`) when a portless proxy already runs in plain HTTP: `references/portless.md`.
 
 **Before running any flow, read the matching section of `references/flows.md`**: it holds the exact steps, the pending-deck rule for artifact mode, ports, exit codes and the `open-artifact <url>` subcommand.
 

@@ -28,6 +28,13 @@ Three modes:
   harness can wake one. Image paste
   is off; Copy JSON stays as the fallback.
 
+A standing preference makes the agent pick artifact mode: `prefs` prints
+`{"preferArtifact":bool,"source":"env|config|default"}` on stdout, read from
+`MKD_PREFER_ARTIFACT` (`1|0`) or `~/.mkd/config.json`;
+`prefs prefer-artifact on|off` writes the file (`prefs.ts`). The CLI still
+never switches modes on its own: with the preference on, a local render only
+adds a stderr note asking for `--artifact` where an artifact tool set exists.
+
 Inside Orca (`ORCA_TERMINAL_HANDLE` set, or `orca status --json` reports a
 reachable runtime) the wait-mode page opens in a browser tab bound to the
 current worktree (`orca tab create --worktree path:<git toplevel>`), checked
@@ -187,6 +194,8 @@ skills/mkd/cli/
   portless.ts  # named URL through a running portless proxy: alias, verify, remove (injectable runner + probe)
   portless.test.ts # bun test: naming, HTTPS refusal, proxy down, alias + verify, cleanup (mocked spawns)
   orca.test.ts # bun test: detection, selector, port derivation, mode choice, tab fallback (mocked spawns)
+  prefs.ts     # standing flow preference: MKD_PREFER_ARTIFACT, ~/.mkd/config.json, the `prefs` subcommand
+  prefs.test.ts # bun test: precedence, malformed input, `prefs` CLI contract, the local-render note
   server.ts    # Bun.serve: GET / -> page | POST /submit -> shape against spec + resolve; token gate, timeout
   render.ts    # builds the deck HTML (header/rail, one card per item, footer bar, inline CSS+JS+spec); full document or artifact fragment
   render.test.ts # bun test: artifact fragment contract, copy/wait output pinned to pre-artifact hashes, --artifact CLI contract
