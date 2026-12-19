@@ -82,9 +82,10 @@ item is one of:
   independently via a popover; cells are highlight-to-quote sources.
 
 The Result is `{ session, source?, submittedAt, stats, items[] }` with
-per-type answer fields and `status: answered | skipped | pending` per item.
-`stats` carries `total / answered / skipped / recFollowed / overridden /
-custom`. Full field-by-field contract and validation rules: `schema.ts` (the
+per-type answer fields, the card's 1-based `position` and
+`status: answered | noted | skipped | pending` per item (`noted`: a decision
+answered with a note only). `stats` carries `total / answered / noted /
+skipped / recFollowed / overridden / custom`. Full field-by-field contract and validation rules: `schema.ts` (the
 source of truth), mirrored in `../references/schema.md`. Worked specs:
 `../references/examples.md`.
 

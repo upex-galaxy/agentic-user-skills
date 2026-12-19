@@ -1871,6 +1871,8 @@
     }
   }
 
+  const STATUS_DOT_CLASS = { answered: ' is-answered', noted: ' is-noted', skipped: ' is-skipped' };
+
   function renderRail() {
     if (!rail) {
       return;
@@ -1889,8 +1891,8 @@
       const status = itemStatus(item);
       const dot = el(
         'button',
-        `mkd-dot${index === idx ? ' is-current' : ''}${status === 'answered' ? ' is-answered' : status === 'skipped' ? ' is-skipped' : ''}`,
-        { type: 'button', title: item.title },
+        `mkd-dot${index === idx ? ' is-current' : ''}${STATUS_DOT_CLASS[status] || ''}`,
+        { type: 'button', title: `${index + 1}. ${item.title}` },
       );
       dot.textContent = String(index + 1);
       dot.addEventListener('click', () => go(index));
@@ -1925,10 +1927,11 @@
     go(idx + 1, fromKeyboard);
   }
 
-  /** A decision cannot move on until it has an option (or is skipped). */
+  /** A decision cannot move on until it has an option, a note, or is skipped. */
   function nextBlocked() {
     const item = items[idx];
-    return Boolean(item && item.type === 'decision' && state[item.id].chosen === null && !state[item.id].skipped);
+    return Boolean(item && item.type === 'decision' && state[item.id].chosen === null
+      && !state[item.id].skipped && !itemHasNoteOnly(item));
   }
 
   function goNext(fromKeyboard) {
@@ -1965,7 +1968,8 @@
     nextBtn.textContent = label;
     // Idle until the current item has an answer, then the primary call to action.
     const item = items[idx];
-    const ready = onIntro || onSummary || (item && itemStatus(item) === 'answered');
+    const status = item ? itemStatus(item) : 'pending';
+    const ready = onIntro || onSummary || status === 'answered' || status === 'noted';
     nextBtn.classList.toggle('is-idle', !ready);
   }
 
@@ -1996,7 +2000,9 @@
     summaryCard.appendChild(eyebrow);
 
     const title = el('h2', 'mkd-card__title');
-    title.textContent = `${stats.answered} of ${items.length} answered`;
+    title.textContent = stats.noted > 0
+      ? `${stats.answered} of ${items.length} answered, ${stats.noted} with a note only`
+      : `${stats.answered} of ${items.length} answered`;
     summaryCard.appendChild(title);
 
     const tiles = el('div', 'mkd-tiles');
@@ -2004,6 +2010,7 @@
       { n: stats.recFollowed, label: 'recommendations followed', rec: true },
       { n: stats.overridden, label: 'recommendations changed', rec: true },
       { n: stats.custom, label: 'custom decisions' },
+      { n: stats.noted, label: 'answered with a note' },
       { n: stats.skipped, label: 'skipped' },
     ];
     for (const tile of tileData) {
@@ -2021,8 +2028,10 @@
     const rows = el('div', 'mkd-summary-rows');
     items.forEach((item, index) => {
       const row = el('div', 'mkd-summary-row');
+      // The visible number is the card's position, the same as the rail and
+      // the eyebrow ("Decision 3 of 16"); spec ids (R0, D1, Q14...) stay in the JSON.
       const id = el('b', 'mkd-summary-row__id');
-      id.textContent = item.id;
+      id.textContent = String(index + 1);
       const rowTitle = el('span', 'mkd-summary-row__title');
       rowTitle.textContent = item.title;
       row.appendChild(id);
@@ -2054,6 +2063,11 @@
     if (status === 'pending') {
       chip.classList.add('mkd-chip--muted');
       chip.textContent = 'pending';
+      return chip;
+    }
+    if (status === 'noted') {
+      chip.classList.add('mkd-chip--noted');
+      chip.textContent = '\u270E note only';
       return chip;
     }
     if (item.type === 'decision') {
@@ -2448,7 +2462,8 @@
     pop.style.top = `${Math.round(top)}px`;
   }
 
-  function closeRowPop() {
+  /** `restoreFocus`: back to the row's answer button (Escape, backdrop). */
+  function closeRowPop(restoreFocus) {
     if (!currentRowPopKey) {
       return;
     }
@@ -2464,6 +2479,9 @@
       rowpopBackdrop.hidden = true;
     }
     currentRowPopKey = null;
+    if (restoreFocus === true && reg) {
+      focusQuietly(reg.btn);
+    }
   }
 
   /** Relabel a row's answer button from its live state. */
@@ -3188,14 +3206,37 @@
     }
   }
 
+  /**
+   * Closing the panel hands focus back to the field it mirrors, so the rest
+   * of a sentence lands there and not on the page as deck shortcuts.
+   */
   function closeExpand() {
     if (!expand) {
       return;
     }
+    const wasOpen = !expand.hidden;
+    const key = currentExpandKey;
     expand.classList.remove(EXPAND_OPEN_CLASS);
     expand.setAttribute('aria-hidden', 'true');
     expand.hidden = true;
     currentExpandKey = null;
+    if (wasOpen && key) {
+      const reg = answerButtons[key];
+      focusQuietly(inlineTextareas[key] || (reg && reg.btn));
+    }
+  }
+
+  /** Focus a node without scrolling the page; a missing node is a no-op. */
+  function focusQuietly(node) {
+    if (!node || typeof node.focus !== 'function') {
+      return;
+    }
+    try {
+      node.focus({ preventScroll: true });
+    }
+    catch {
+      node.focus();
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -3257,10 +3298,26 @@
     return entryHasText(entry) || entryHasControlSelection(entry, item.type === 'question' ? item.controls : null);
   }
 
-  /** answered | skipped | pending. An answer wins over a stale skip flag. */
+  /**
+   * A decision with no option picked but a written note: answered with a note,
+   * which is not a skip. Tables already count their note as an answer.
+   */
+  function itemHasNoteOnly(item) {
+    const entry = state[item.id];
+    return Boolean(item.type === 'decision' && entry && entry.chosen === null
+      && typeof entry.note === 'string' && entry.note.trim().length > 0);
+  }
+
+  /**
+   * answered | noted | skipped | pending. An answer (or a note) wins over a
+   * stale skip flag.
+   */
   function itemStatus(item) {
     if (itemHasAnswer(item)) {
       return 'answered';
+    }
+    if (itemHasNoteOnly(item)) {
+      return 'noted';
     }
     return state[item.id] && state[item.id].skipped ? 'skipped' : 'pending';
   }
@@ -3292,6 +3349,7 @@
 
   function computeStats() {
     let answered = 0;
+    let noted = 0;
     let skipped = 0;
     let recFollowed = 0;
     let overridden = 0;
@@ -3300,6 +3358,10 @@
       const status = itemStatus(item);
       if (status === 'skipped') {
         skipped += 1;
+        continue;
+      }
+      if (status === 'noted') {
+        noted += 1;
         continue;
       }
       if (status !== 'answered') {
@@ -3322,7 +3384,7 @@
         overridden += 1;
       }
     }
-    return { total: items.length, answered, skipped, recFollowed, overridden, custom };
+    return { total: items.length, answered, noted, skipped, recFollowed, overridden, custom };
   }
 
   // --------------------------------------------------------------------------
@@ -3330,9 +3392,10 @@
   // --------------------------------------------------------------------------
 
   function buildResult() {
-    const resultItems = items.map((item) => {
+    const resultItems = items.map((item, index) => {
       const entry = state[item.id] || initialEntry(item);
       const status = itemStatus(item);
+      const position = index + 1;
 
       if (item.type === 'decision') {
         const option = entry.chosen && entry.chosen !== CUSTOM_KEY
@@ -3340,6 +3403,7 @@
           : null;
         return {
           id: item.id,
+          position,
           type: 'decision',
           title: item.title,
           status,
@@ -3367,6 +3431,7 @@
         });
         const tableResult = {
           id: item.id,
+          position,
           type: 'table',
           title: item.title,
           status,
@@ -3382,6 +3447,7 @@
 
       const answerable = {
         id: item.id,
+        position,
         type: item.type,
         title: item.title,
         status,
@@ -3413,7 +3479,7 @@
 
   function refreshAll() {
     const stats = computeStats();
-    const done = stats.answered + stats.skipped;
+    const done = stats.answered + stats.noted + stats.skipped;
     const pending = stats.total - done;
     if (progressBar) {
       progressBar.value = done;
@@ -3532,7 +3598,7 @@
       return;
     }
     const stats = computeStats();
-    const pending = stats.total - stats.answered - stats.skipped;
+    const pending = stats.total - stats.answered - stats.noted - stats.skipped;
     if (pending === 0) {
       performSend();
       return;
@@ -3659,7 +3725,7 @@
       const anchor = await comments.anchorFor(submitBtn || document.body);
       await comments.sendToClaude({
         anchor,
-        text: `Deck answered: ${s.answered} answered, ${s.skipped} skipped of ${s.total}. Result JSON is in the db document ${resultDoc} (field "result").`,
+        text: `Deck answered: ${s.answered} answered, ${s.noted || 0} with a note only, ${s.skipped} skipped of ${s.total}. Result JSON is in the db document ${resultDoc} (field "result").`,
       });
       return true;
     }
@@ -3788,6 +3854,36 @@
       return !/^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(target.type || '');
     }
     return tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true;
+  }
+
+  /**
+   * How long after a typed character the deck keys stay off. Focus can drop
+   * to the page mid-sentence (a panel closes, a field is hidden), and the rest
+   * of the sentence must not turn into shortcuts: "yes" must never skip.
+   */
+  const TYPING_GRACE_MS = 1500;
+  let lastTypedAt = Number.NEGATIVE_INFINITY;
+
+  /** A key that writes one character (no Ctrl, Cmd or Alt held). */
+  function isTextKey(event) {
+    return typeof event.key === 'string' && event.key.length === 1
+      && !event.metaKey && !event.ctrlKey && !event.altKey;
+  }
+
+  /**
+   * True when a keystroke belongs to typing and must not act as a deck key:
+   * an IME composition, focus in a field (the event target or the active
+   * element), or a text key or Enter within TYPING_GRACE_MS of the last
+   * typed character.
+   */
+  function keyIsTyping(event, now) {
+    if (event.isComposing || event.keyCode === 229 || event.key === 'Process' || event.key === 'Dead') {
+      return true;
+    }
+    if (isTypingTarget(event.target) || isTypingTarget(document.activeElement)) {
+      return true;
+    }
+    return (isTextKey(event) || event.key === 'Enter') && now - lastTypedAt < TYPING_GRACE_MS;
   }
 
   /**
@@ -3942,7 +4038,7 @@
     }
 
     if (rowpopBackdrop) {
-      rowpopBackdrop.addEventListener('click', () => closeRowPop());
+      rowpopBackdrop.addEventListener('click', () => closeRowPop(true));
     }
     const repositionRowPop = throttle(() => {
       if (!currentRowPopKey) {
@@ -3968,6 +4064,10 @@
     }
 
     document.addEventListener('keydown', (event) => {
+      // An IME composition owns every key, Escape and Enter included.
+      if (event.isComposing || event.keyCode === 229) {
+        return;
+      }
       // The native modals handle their own keys (Esc, Tab, Enter on a button).
       if (isConfirmOpen() || isLightboxOpen()) {
         return;
@@ -3985,7 +4085,7 @@
           return;
         }
         if (currentRowPopKey) {
-          closeRowPop();
+          closeRowPop(true);
           return;
         }
         if (kbd && !kbd.hidden) {
@@ -4002,47 +4102,65 @@
         return;
       }
       // Deck keys: never while typing, inside a popover/panel, or with a modifier.
-      if (isTypingTarget(event.target) || currentRowPopKey || (expand && !expand.hidden)) {
+      const now = Date.now();
+      if (keyIsTyping(event, now) || currentRowPopKey || (expand && !expand.hidden)) {
+        if (isTextKey(event)) {
+          lastTypedAt = now;
+        }
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
-      if (event.key === 'ArrowRight' && idx < items.length) {
-        goNext(true);
+      if (handleDeckKey(event)) {
         return;
       }
-      // Enter on a focused control keeps its native meaning (press that control),
-      // except on the option already chosen: there it means "next", not "unpick".
-      const onChosen = event.target && event.target.classList
-        && event.target.classList.contains('mkd-opt') && event.target.classList.contains('is-selected');
-      if (event.key === 'Enter' && (onChosen || !isInteractiveTarget(event.target)) && idx < items.length) {
-        event.preventDefault();
-        goNext(true);
-        return;
-      }
-      if (event.key === 'ArrowLeft' && idx > -1) {
-        go(idx - 1, true);
-        return;
-      }
-      if ((event.key === 's' || event.key === 'S') && idx >= 0 && idx < items.length) {
-        event.preventDefault();
-        skipCurrent(true);
-        return;
-      }
-      if ((event.key === 'v' || event.key === 'V') && openCurrentMedia()) {
-        event.preventDefault();
-        return;
-      }
-      if (/^[1-9]$/.test(event.key) && pickByPosition(Number(event.key))) {
-        event.preventDefault();
-        return;
-      }
-      if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        event.preventDefault();
-        toggleKbd();
+      // A character that is no shortcut is someone typing with nothing
+      // focused: hold the deck keys off for the rest of the sentence.
+      if (isTextKey(event)) {
+        lastTypedAt = now;
       }
     });
+  }
+
+  /** Run the deck shortcut for `event`; true when one ran. */
+  function handleDeckKey(event) {
+    if (event.key === 'ArrowRight' && idx < items.length) {
+      goNext(true);
+      return true;
+    }
+    // Enter on a focused control keeps its native meaning (press that control),
+    // except on the option already chosen: there it means "next", not "unpick".
+    const onChosen = event.target && event.target.classList
+      && event.target.classList.contains('mkd-opt') && event.target.classList.contains('is-selected');
+    if (event.key === 'Enter' && (onChosen || !isInteractiveTarget(event.target)) && idx < items.length) {
+      event.preventDefault();
+      goNext(true);
+      return true;
+    }
+    if (event.key === 'ArrowLeft' && idx > -1) {
+      go(idx - 1, true);
+      return true;
+    }
+    if ((event.key === 's' || event.key === 'S') && idx >= 0 && idx < items.length) {
+      event.preventDefault();
+      skipCurrent(true);
+      return true;
+    }
+    if ((event.key === 'v' || event.key === 'V') && openCurrentMedia()) {
+      event.preventDefault();
+      return true;
+    }
+    if (/^[1-9]$/.test(event.key) && pickByPosition(Number(event.key))) {
+      event.preventDefault();
+      return true;
+    }
+    if (event.key === '?') {
+      event.preventDefault();
+      toggleKbd();
+      return true;
+    }
+    return false;
   }
 
   // ---- mobile overflow ("More actions") + on-screen keyboard ----
