@@ -80,7 +80,7 @@ The CLI never picks artifact mode by itself (it cannot call artifact tools): you
 | Anything else, no answer needed in this turn | **copy mode**: opens the browser, exits; the user pastes the JSON | `<spec>` |
 | Anything else, the next step needs the answer now | **`--wait`**: serves, blocks until submit, Result on stdout | `<spec> --wait` |
 
-A subagent runs none of these flows: it only lists its pendings in its report. A print session, or Claude Code with neither tool set, uses the Orca, copy or `--wait` rows; so does a `claude-artifacts` session unless its row above matches, because there the answers return on their own. Other flags: `--copy` (force copy mode inside Orca), `--no-open`, `--port <n>`, `--timeout <min>`.
+A subagent runs none of these flows: it only lists its pendings in its report. A print session, or Claude Code with neither tool set, uses the Orca, copy or `--wait` rows; so does a `claude-artifacts` session unless its row above matches, because there the answers return on their own. Other flags: `--copy` (force copy mode inside Orca), `--no-open`, `--port <n>`, `--timeout <min>`, `--no-portless`. A served deck uses a named URL (`http://mkd-<name>.localhost:1355/`) when a portless proxy already runs in plain HTTP: `references/portless.md`.
 
 **Before running any flow, read the matching section of `references/flows.md`**: it holds the exact steps, the pending-deck rule for artifact mode, ports, exit codes and the `open-artifact <url>` subcommand.
 

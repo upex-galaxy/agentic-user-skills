@@ -15,7 +15,9 @@
  *   `POST /submit`, then write the result backup and print the result JSON
  *   to stdout - the AI parses it the same turn. Inside Orca the page opens
  *   in a browser tab bound to the current worktree (see `orca.ts`), falling
- *   back to the system browser when the tab cannot open or load.
+ *   back to the system browser when the tab cannot open or load. When a
+ *   portless proxy already runs in plain HTTP, the deck also gets a named URL
+ *   (`http://mkd-<name>.localhost:<proxy port>/`, see `portless.ts`).
  *
  * - artifact mode (`--artifact`, Claude Code only): render a claude.ai
  *   Artifact page fragment to `~/.mkd/artifact-<name>.html`, print its path
@@ -46,6 +48,7 @@ import { dirname, join, resolve } from 'node:path';
 import { checkPageBudget, findBlockedResources, fitArtifactPage, formatMb, hasMedia, prepareForArtifact, resolveMedia } from './media.ts';
 import { closeOrcaTab, derivePort, detectOrca, openOrcaTab, resolveMode, worktreeSelector } from './orca.ts';
 import { expandHome } from './paths.ts';
+import { findPortless, registerDeckRoute, releaseDeckRoute } from './portless.ts';
 import { artifactDocId, render } from './render.ts';
 import { SpecError, validateSpec } from './schema.ts';
 import { serve, TimeoutError } from './server.ts';
@@ -146,6 +149,9 @@ OPTIONS
                      4747-4946, auto-increments on collision)
   --timeout <min>    wait mode: minutes to wait (fractional ok, default: 1440 = 24h)
   --no-open          Do not open anything (still prints the page path/URL)
+  --no-portless      wait mode: skip the named URL; serve on plain loopback only
+                     (default: register http://mkd-<name>.localhost:<port>/
+                     when a portless proxy already runs in plain HTTP)
   --help             Show this help
 
 OUTPUT
@@ -240,6 +246,7 @@ async function main(): Promise<void> {
   const explicitPort = parsePort(getFlag(flags, 'port'));
   const timeoutMinutes = parseTimeout(getFlag(flags, 'timeout'));
   const noOpen = getBoolFlag(flags, 'no-open');
+  const noPortless = getBoolFlag(flags, 'no-portless');
 
   if (wait && copy) {
     console.error('[mkd] error: --wait and --copy are mutually exclusive.');
@@ -350,6 +357,7 @@ async function main(): Promise<void> {
     timeoutMinutes,
     opener: choice.opener,
     orcaCmd: orca.cmd,
+    routeName: noPortless ? null : (specName ?? spec.session),
   });
 }
 
@@ -454,6 +462,8 @@ interface WaitOptions {
   timeoutMinutes: number
   opener: 'orca' | 'system' | 'none'
   orcaCmd: string[]
+  /** Deck name for the portless route, or null to skip it (`--no-portless`). */
+  routeName: string | null
 }
 
 async function runWaitMode(
@@ -480,10 +490,26 @@ async function runWaitMode(
       : `[mkd] could not close the Orca tab ${current.pageId}: it now points to a dead server. Close it by hand, or rerun mkd on this spec (same port, so the saved answers come back).`);
   };
 
+  // The portless route this run registered, removed again on every exit path.
+  let route: { name: string, bin: string } | null = null;
+  const releaseRoute = async (): Promise<void> => {
+    if (!route) {
+      return;
+    }
+    const current = route;
+    route = null;
+    if (!await releaseDeckRoute(current)) {
+      console.error(`[mkd] could not remove the portless route ${current.name}; remove it with \`portless alias --remove ${current.name}\`.`);
+    }
+  };
+  const releaseAll = async (): Promise<void> => {
+    await Promise.all([releaseTab(), releaseRoute()]);
+  };
+
   const onSignal = (signal: NodeJS.Signals, code: number): void => {
     console.error(`\n[mkd] interrupted (${signal}). Stopping server.`);
     handle?.stop();
-    void releaseTab().finally(() => process.exit(code));
+    void releaseAll().finally(() => process.exit(code));
   };
   const onSigint = (): void => onSignal('SIGINT', 130);
   const onSigterm = (): void => onSignal('SIGTERM', 143);
@@ -501,7 +527,21 @@ async function runWaitMode(
     },
   });
 
-  if (boundPort !== opts.port) {
+  const loopbackUrl = boundUrl;
+  if (opts.routeName !== null) {
+    const bin = findPortless();
+    const named = await registerDeckRoute({ deckName: opts.routeName, port: boundPort, bin });
+    if (named.ok && bin) {
+      route = { name: named.name, bin };
+      boundUrl = named.url;
+      console.error(`[mkd] named URL ${named.url} (portless route ${named.name} -> 127.0.0.1:${boundPort}).`);
+    }
+    else if (!named.ok) {
+      console.error(`[mkd] warning: no named URL, ${named.reason}. Serving on plain loopback (${loopbackUrl}). Pass --no-portless to skip this check.`);
+    }
+  }
+
+  if (boundPort !== opts.port && !route) {
     console.error(`[mkd] port ${opts.port} (this deck's stable port) was busy; bound ${boundPort} instead. Answers saved under ${opts.port} will not show on this origin.`);
   }
 
@@ -524,6 +564,9 @@ async function runWaitMode(
     openBrowser(boundUrl);
   }
   console.error(`[mkd] open this URL to respond: ${boundUrl}`);
+  if (route) {
+    console.error(`[mkd] if the name does not resolve (Safari, some CLIs), use ${loopbackUrl}`);
+  }
 
   let result;
   try {
@@ -532,10 +575,10 @@ async function runWaitMode(
   catch (error) {
     if (error instanceof TimeoutError) {
       console.error(`[mkd] ${error.message}`);
-      await releaseTab();
+      await releaseAll();
       process.exit(1);
     }
-    await releaseTab();
+    await releaseAll();
     throw error;
   }
   finally {
@@ -563,8 +606,8 @@ async function runWaitMode(
   process.stdout.write(JSON.stringify(result));
   if (tab) {
     await Bun.sleep(DONE_SCREEN_MS);
-    await releaseTab();
   }
+  await releaseAll();
   process.exit(0);
 }
 

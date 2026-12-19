@@ -61,6 +61,7 @@ the skill directory (`.claude/skills/mkd/cli/index.ts` in a consumer repo).
 | `--wait` | off (on inside Orca) | Blocking mode: serve + await submit + print Result to stdout. |
 | `--copy` | off | Copy mode even inside Orca. Mutually exclusive with `--wait` (exit 2). |
 | `--port <n>` | stable per deck | Wait mode only. Default derived from the deck name in 4747-4946; auto-increments past a busy port (~20 attempts) and says so. |
+| `--no-portless` | off | Wait mode only. Skip the named URL (`http://mkd-<name>.localhost:<proxy port>/`) that the CLI registers when a portless proxy already runs in plain HTTP. See `references/portless.md`. |
 | `--timeout <min>` | `1440` | Wait mode only. Minutes to wait (fractional ok). No submit → exit 1. |
 | `--no-open` | off | Open nothing, neither browser nor Orca tab (path/URL still printed to stderr). |
 | `--artifact` | off | Artifact mode (see above). Skips Orca detection. Mutually exclusive with `--wait` and `--copy` (exit 2). |
@@ -183,6 +184,8 @@ with SRI, which the artifact rules allow. Copy and wait modes are unchanged.
 skills/mkd/cli/
   index.ts     # CLI entry: parse args, validate spec, copy mode (render+open+exit) / wait mode (serve+await+print) / artifact mode (render fragment+print path)
   orca.ts      # Orca detection, worktree selector, stable port, tab open/verify/close (injectable runner)
+  portless.ts  # named URL through a running portless proxy: alias, verify, remove (injectable runner + probe)
+  portless.test.ts # bun test: naming, HTTPS refusal, proxy down, alias + verify, cleanup (mocked spawns)
   orca.test.ts # bun test: detection, selector, port derivation, mode choice, tab fallback (mocked spawns)
   server.ts    # Bun.serve: GET / -> page | POST /submit -> shape against spec + resolve; token gate, timeout
   render.ts    # builds the deck HTML (header/rail, one card per item, footer bar, inline CSS+JS+spec); full document or artifact fragment
