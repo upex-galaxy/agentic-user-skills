@@ -72,7 +72,7 @@ The tab is bound with `--worktree path:<git toplevel of the cwd>`: run the CLI i
 1. Write the spec to `~/.mkd/spec-<name>.json` (the page lands at `~/.mkd/deck-<name>.html`).
 2. Run `bun "<skill-dir>/cli/index.ts" ~/.mkd/spec-<name>.json`. The CLI validates, renders a self-contained page, opens the browser, exits 0 at once. Nothing on stdout.
 3. Tell the user the deck is open and that **Copy JSON** (footer) pasted into the chat brings the answers back. Continue or end the turn; never block or poll.
-4. When the JSON arrives, treat it as the execution contract: `status: "skipped"` means decide later (re-ask later, never assume a rejection); `chosen: "CUSTOM"` means execute `customText` as stated (ask if it does not add up); read each item's `note`.
+4. When the JSON arrives, treat it as the execution contract: `status: "skipped"` means decide later (re-ask later, never assume a rejection); `status: "noted"` is a decision answered with a note only (act on the note); `chosen: "CUSTOM"` means execute `customText` as stated (ask if it does not add up); read each item's `note`.
 
 ## `--wait` (blocking, same-turn answer)
 

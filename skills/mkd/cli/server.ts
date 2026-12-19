@@ -76,7 +76,7 @@ const MAX_PORT_ATTEMPTS = 20;
  * Defensive: never throws on a malformed field, just falls back to a safe
  * default, so a slightly-off payload still resolves the handshake.
  */
-function shapeResult(body: unknown, spec: NormalizedSpec): Result {
+export function shapeResult(body: unknown, spec: NormalizedSpec): Result {
   const obj = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
 
   const rawItems = Array.isArray(obj.items) ? obj.items : [];
@@ -90,8 +90,10 @@ function shapeResult(body: unknown, spec: NormalizedSpec): Result {
     }
   }
 
-  const items: ResultItem[] = spec.items.map(item =>
-    shapeResultItem(item, byId.get(item.id) ?? {}),
+  // `position` is the card's place in the deck (1-based): the number the
+  // owner sees on the rail, the eyebrow and the summary.
+  const items: ResultItem[] = spec.items.map((item, index) =>
+    ({ ...shapeResultItem(item, byId.get(item.id) ?? {}), position: index + 1 }),
   );
 
   const submittedAt
@@ -111,7 +113,10 @@ function shapeResult(body: unknown, spec: NormalizedSpec): Result {
   return result;
 }
 
-function shapeResultItem(item: NormalizedItem, raw: Record<string, unknown>): ResultItem {
+/** A result item before `shapeResult` gives it its deck position. */
+type Unplaced<T> = T extends unknown ? Omit<T, 'position'> : never;
+
+function shapeResultItem(item: NormalizedItem, raw: Record<string, unknown>): Unplaced<ResultItem> {
   switch (item.type) {
     case 'decision':
       return shapeDecision(item, raw);
@@ -127,7 +132,7 @@ function shapeResultItem(item: NormalizedItem, raw: Record<string, unknown>): Re
 function shapeDecision(
   item: NormalizedItem & { type: 'decision' },
   raw: Record<string, unknown>,
-): DecisionResult {
+): Unplaced<DecisionResult> {
   // Accept only a real option key or the reserved CUSTOM key.
   let chosen: string | null = null;
   if (typeof raw.chosen === 'string') {
@@ -141,9 +146,14 @@ function shapeDecision(
 
   const customText = typeof raw.customText === 'string' ? raw.customText : '';
   const note = typeof raw.note === 'string' ? raw.note : '';
-  const status: ItemStatus = chosen !== null
-    ? 'answered'
-    : (raw.status === 'skipped' ? 'skipped' : 'pending');
+  // A note without a pick is "answered with a note" (noted), never a skip.
+  let status: ItemStatus = raw.status === 'skipped' ? 'skipped' : 'pending';
+  if (chosen !== null) {
+    status = 'answered';
+  }
+  else if (note.trim().length > 0) {
+    status = 'noted';
+  }
 
   return {
     id: item.id,
@@ -161,7 +171,7 @@ function shapeDecision(
 function shapeTable(
   item: NormalizedItem & { type: 'table' },
   raw: Record<string, unknown>,
-): TableResult {
+): Unplaced<TableResult> {
   const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
   const rowsById = new Map<string, Record<string, unknown>>();
   for (const rawRow of rawRows) {
@@ -186,7 +196,7 @@ function shapeTable(
     ? 'answered'
     : (raw.status === 'skipped' ? 'skipped' : 'pending');
 
-  const result: TableResult = {
+  const result: Unplaced<TableResult> = {
     id: item.id,
     type: 'table',
     title: item.title,
@@ -205,15 +215,15 @@ function shapeTable(
 function shapeAnswerable(
   item: NormalizedItem & { type: 'question' },
   raw: Record<string, unknown>,
-): QuestionResult;
+): Unplaced<QuestionResult>;
 function shapeAnswerable(
   item: NormalizedItem & { type: 'report' },
   raw: Record<string, unknown>,
-): ReportResult;
+): Unplaced<ReportResult>;
 function shapeAnswerable(
   item: (NormalizedItem & { type: 'question' }) | (NormalizedItem & { type: 'report' }),
   raw: Record<string, unknown>,
-): QuestionResult | ReportResult {
+): Unplaced<QuestionResult | ReportResult> {
   const controls = item.type === 'question' ? item.controls : undefined;
   const shaped = shapeAnswer(raw, controls);
   const status: ItemStatus = hasAnswer(shaped)
@@ -227,7 +237,7 @@ function shapeAnswerable(
     text: shaped.text,
     quotes: shaped.quotes,
   };
-  const result: QuestionResult | ReportResult = item.type === 'question'
+  const result: Unplaced<QuestionResult | ReportResult> = item.type === 'question'
     ? { ...base, type: 'question', controlAnswer: shaped.controlAnswer }
     : { ...base, type: 'report', controlAnswer: null };
   if (shaped.images) {
@@ -319,6 +329,7 @@ function hasAnswer(a: { controlAnswer: RowResult['controlAnswer'], text: string 
 /** Authoritative stats, recomputed from the shaped items. */
 function computeStats(spec: NormalizedSpec, items: ResultItem[]): Result['stats'] {
   let answered = 0;
+  let noted = 0;
   let skipped = 0;
   let recFollowed = 0;
   let overridden = 0;
@@ -326,6 +337,10 @@ function computeStats(spec: NormalizedSpec, items: ResultItem[]): Result['stats'
   for (const item of items) {
     if (item.status === 'skipped') {
       skipped += 1;
+      continue;
+    }
+    if (item.status === 'noted') {
+      noted += 1;
       continue;
     }
     if (item.status !== 'answered') {
@@ -345,7 +360,7 @@ function computeStats(spec: NormalizedSpec, items: ResultItem[]): Result['stats'
       overridden += 1;
     }
   }
-  return { total: spec.items.length, answered, skipped, recFollowed, overridden, custom };
+  return { total: spec.items.length, answered, noted, skipped, recFollowed, overridden, custom };
 }
 
 // ============================================================================

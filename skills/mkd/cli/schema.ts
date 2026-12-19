@@ -313,7 +313,12 @@ export interface NormalizedSpec {
 // RESULT TYPES (output - copy-JSON pasted into the chat, or stdout on --wait)
 // ============================================================================
 
-export type ItemStatus = 'answered' | 'skipped' | 'pending';
+/**
+ * `noted` (added after v2's first release): a decision answered with a note
+ * and no option picked. It is never a skip. Only decisions use it: a table
+ * counts its note as `answered`, and questions and reports have no note.
+ */
+export type ItemStatus = 'answered' | 'noted' | 'skipped' | 'pending';
 
 /** One answered table row in the result (present only inside a table item). */
 export interface RowResult {
@@ -333,6 +338,8 @@ export interface RowResult {
 
 export interface DecisionResult {
   id: string
+  /** The card's place in the deck, 1-based: the number on the rail, eyebrow and summary. */
+  position: number
   type: 'decision'
   title: string
   status: ItemStatus
@@ -348,6 +355,8 @@ export interface DecisionResult {
 
 export interface QuestionResult {
   id: string
+  /** The card's place in the deck, 1-based: the number on the rail, eyebrow and summary. */
+  position: number
   type: 'question'
   title: string
   status: ItemStatus
@@ -360,6 +369,8 @@ export interface QuestionResult {
 
 export interface ReportResult {
   id: string
+  /** The card's place in the deck, 1-based: the number on the rail, eyebrow and summary. */
+  position: number
   type: 'report'
   title: string
   status: ItemStatus
@@ -372,6 +383,8 @@ export interface ReportResult {
 
 export interface TableResult {
   id: string
+  /** The card's place in the deck, 1-based: the number on the rail, eyebrow and summary. */
+  position: number
   type: 'table'
   title: string
   status: ItemStatus
@@ -392,6 +405,8 @@ export type ResultItem
 export interface ResultStats {
   total: number
   answered: number
+  /** Decisions answered with a note only (status `noted`); not in `answered`. */
+  noted: number
   skipped: number
   /** Decisions where the recommended option was chosen. */
   recFollowed: number

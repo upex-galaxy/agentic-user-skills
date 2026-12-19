@@ -113,7 +113,7 @@ describe('pending items confirmation', () => {
       submitting: false,
       canSubmit: false,
       items: [],
-      computeStats: () => ({ total, answered, skipped: 0 }),
+      computeStats: () => ({ total, answered, noted: 0, skipped: 0 }),
       performSend: () => {},
       spec: {},
       confirmBody,
@@ -321,5 +321,144 @@ describe('viewer focus', () => {
       expect(body).toContain('const held = heldViewerFocus();');
       expect(body).toContain('keepViewerFocus(held);');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The three usability defects of the 16-card deck: numbering, note-only
+// answers shown as skipped, shortcuts fired by typed text.
+// ---------------------------------------------------------------------------
+
+/** Decisions only: what itemStatus reads from the state. */
+const DECISION = { id: 'D1', type: 'decision', title: 'Pick', options: [{ key: 'A', label: 'Alpha', recommended: true }] };
+
+function statusOf(entry: Record<string, unknown>, item: Record<string, unknown> = DECISION): unknown {
+  const state = { [item.id as string]: { skipped: false, chosen: null, customText: '', note: '', ...entry } };
+  const { itemStatus } = lift(['itemStatus', 'itemHasAnswer', 'itemHasNoteOnly', 'entryHasText', 'entryHasControlSelection'], { state });
+  return itemStatus(item);
+}
+
+describe('a decision answered with a note only', () => {
+  it('is "noted", not skipped, even after Skip was pressed', () => {
+    expect(statusOf({ note: 'only a note' })).toBe('noted');
+    expect(statusOf({ note: 'only a note', skipped: true })).toBe('noted');
+  });
+
+  it('keeps the other states: a pick is answered, blank is skipped or pending', () => {
+    expect(statusOf({ chosen: 'A', note: 'and a note' })).toBe('answered');
+    expect(statusOf({ note: '   ', skipped: true })).toBe('skipped');
+    expect(statusOf({})).toBe('pending');
+  });
+
+  it('lets Next move on without a pick', () => {
+    const state = { D1: { skipped: false, chosen: null, note: 'only a note' } };
+    const { nextBlocked } = lift(['nextBlocked', 'itemHasNoteOnly'], { state, items: [DECISION], idx: 0 });
+    expect(nextBlocked()).toBe(false);
+    state.D1.note = '';
+    expect(nextBlocked()).toBe(true);
+  });
+
+  it('is counted apart from answered and skipped, and counts as done', () => {
+    const items = [DECISION, { ...DECISION, id: 'D2' }, { ...DECISION, id: 'D3' }];
+    const state = {
+      D1: { skipped: false, chosen: 'A', customText: '', note: '' },
+      D2: { skipped: true, chosen: null, customText: '', note: 'why not' },
+      D3: { skipped: true, chosen: null, customText: '', note: '' },
+    };
+    const { computeStats } = lift(
+      ['computeStats', 'itemStatus', 'itemHasAnswer', 'itemHasNoteOnly', 'optionByKey', 'entryHasText', 'entryHasControlSelection'],
+      { state, items, CUSTOM_KEY: 'CUSTOM' },
+    );
+    expect(computeStats()).toEqual({ total: 3, answered: 1, noted: 1, skipped: 1, recFollowed: 1, overridden: 0, custom: 0 });
+  });
+});
+
+describe('card numbering', () => {
+  it('gives every result item the position the rail and the eyebrow show', () => {
+    const items = [
+      { id: 'R0', type: 'report', title: 'Context' },
+      { id: 'D1', type: 'decision', title: 'Pick', options: [] },
+      { id: 'Q14', type: 'question', title: 'Ask', controls: null },
+    ];
+    const state = {
+      R0: { skipped: false, controlAnswer: null, text: '', quotes: [] },
+      D1: { skipped: false, chosen: null, customText: '', note: '' },
+      Q14: { skipped: false, controlAnswer: null, text: '', quotes: [] },
+    };
+    const { buildResult } = lift(
+      ['buildResult', 'itemStatus', 'itemHasAnswer', 'itemHasNoteOnly', 'computeStats', 'optionByKey', 'entryHasText', 'entryHasControlSelection'],
+      { state, items, spec: { session: 's' }, CUSTOM_KEY: 'CUSTOM', initialEntry: () => ({}) },
+    ) as { buildResult: () => { items: { id: string, position: number }[] } };
+    expect(buildResult().items.map(item => [item.id, item.position])).toEqual([['R0', 1], ['D1', 2], ['Q14', 3]]);
+  });
+
+  it('labels summary rows by position, never by the spec id', () => {
+    const body = sourceOf('renderSummary');
+    expect(body).toContain('id.textContent = String(index + 1);');
+    expect(body).not.toContain('id.textContent = item.id');
+  });
+});
+
+describe('deck keys while someone types', () => {
+  function typing(event: Record<string, unknown>, opts: { active?: unknown, lastTypedAt?: number } = {}) {
+    const { keyIsTyping } = lift(['keyIsTyping', 'isTextKey', 'isTypingTarget'], {
+      document: { activeElement: opts.active ?? { tagName: 'BODY' } },
+      lastTypedAt: opts.lastTypedAt ?? Number.NEGATIVE_INFINITY,
+      TYPING_GRACE_MS: 1500,
+    });
+    return keyIsTyping({ target: { tagName: 'BODY' }, ...event }, 10_000);
+  }
+
+  it('leaves every key to an input, a textarea or a contenteditable', () => {
+    expect(typing({ key: 's', target: { tagName: 'INPUT', type: 'text' } })).toBe(true);
+    expect(typing({ key: 's', target: { tagName: 'TEXTAREA' } })).toBe(true);
+    expect(typing({ key: 's', target: { tagName: 'DIV', isContentEditable: true } })).toBe(true);
+    // The active element counts even when the event lands elsewhere.
+    expect(typing({ key: 's' }, { active: { tagName: 'TEXTAREA' } })).toBe(true);
+  });
+
+  it('leaves every key to an IME composition', () => {
+    expect(typing({ key: 's', isComposing: true })).toBe(true);
+    expect(typing({ key: 'Enter', keyCode: 229 })).toBe(true);
+    expect(typing({ key: 'Process' })).toBe(true);
+  });
+
+  it('holds the shortcuts off for the rest of a sentence once focus drops to the page', () => {
+    expect(typing({ key: 's' }, { lastTypedAt: 9_000 })).toBe(true);
+    expect(typing({ key: '1' }, { lastTypedAt: 9_000 })).toBe(true);
+    expect(typing({ key: 'Enter' }, { lastTypedAt: 9_000 })).toBe(true);
+    // Arrows stay deliberate navigation.
+    expect(typing({ key: 'ArrowRight' }, { lastTypedAt: 9_000 })).toBe(false);
+  });
+
+  it('lets a shortcut run when nobody has typed lately', () => {
+    expect(typing({ key: 's' })).toBe(false);
+    expect(typing({ key: 's' }, { lastTypedAt: 8_000 })).toBe(false);
+    expect(typing({ key: 's', target: { tagName: 'INPUT', type: 'checkbox' } })).toBe(false);
+  });
+
+  it('records text keys that run no shortcut, and checks typing before any deck key', () => {
+    const body = sourceOf('wireGlobals');
+    const guard = body.indexOf('if (keyIsTyping(event, now)');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(body.indexOf('handleDeckKey(event)'));
+    expect(body).toContain('lastTypedAt = now;');
+    expect(sourceOf('handleDeckKey')).toContain('skipCurrent(true)');
+  });
+
+  it('returns focus to the inline field when the expand panel closes', () => {
+    const log: string[] = [];
+    const textarea = { focus: () => log.push('textarea') };
+    const expand = { hidden: false, classList: { remove: () => {} }, setAttribute: () => {} };
+    const { closeExpand } = lift(['closeExpand', 'focusQuietly'], {
+      expand,
+      EXPAND_OPEN_CLASS: 'is-open',
+      currentExpandKey: 'Q14',
+      inlineTextareas: { Q14: textarea },
+      answerButtons: {},
+    });
+    closeExpand();
+    expect(log).toEqual(['textarea']);
+    expect(expand.hidden).toBe(true);
   });
 });
