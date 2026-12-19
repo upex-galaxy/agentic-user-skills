@@ -42,13 +42,14 @@
 import type { MediaReport } from './media.ts';
 import type { Result } from './schema.ts';
 import type { ServeHandle } from './server.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { checkPageBudget, findBlockedResources, fitArtifactPage, formatMb, hasMedia, prepareForArtifact, resolveMedia } from './media.ts';
 import { closeOrcaTab, derivePort, detectOrca, openOrcaTab, resolveMode, worktreeSelector } from './orca.ts';
 import { expandHome } from './paths.ts';
 import { findPortless, registerDeckRoute, releaseDeckRoute } from './portless.ts';
+import { configPath, parseSwitch, readConfig, readPreference, withPreferArtifact } from './prefs.ts';
 import { artifactDocId, render } from './render.ts';
 import { SpecError, validateSpec } from './schema.ts';
 import { serve, TimeoutError } from './server.ts';
@@ -122,6 +123,12 @@ USAGE
                       Inside Orca: open a published claude.ai artifact in a tab
                       bound to the current worktree. stdout: opened | skipped
 
+  bun <skill-dir>/cli/index.ts prefs [prefer-artifact on|off]
+                      Print the standing flow preference as one JSON line
+                      ({"preferArtifact":..,"source":"env|config|default"});
+                      with prefer-artifact on|off, save it to ~/.mkd/config.json
+                      first. MKD_PREFER_ARTIFACT=1|0 overrides the file.
+
 ARGUMENTS
   specPath            Path to a spec JSON file (required)
 
@@ -130,7 +137,9 @@ DEFAULT MODE
   runtime): wait mode, deck opened in an Orca browser tab bound to the current
   worktree. The CLI BLOCKS until submit - run it in the background.
   Anywhere else: copy mode, system browser, exits immediately.
-  Claude Code with artifact tools: pass --artifact (never automatic).
+  Claude Code with artifact tools: pass --artifact (never automatic). With
+  the standing preference on (\`prefs\`), pass it whenever the session has an
+  artifact tool set.
 
 OPTIONS
   --artifact         Render a claude.ai Artifact page fragment to
@@ -213,6 +222,42 @@ async function runOpenArtifact(url: string | undefined): Promise<void> {
 }
 
 // ============================================================================
+// prefs: the standing flow preference (prefs.ts)
+// ============================================================================
+
+/**
+ * `mkd prefs` prints `{"preferArtifact":bool,"source":"env|config|default"}`
+ * on stdout (one line). `mkd prefs prefer-artifact on|off` saves the value
+ * to `~/.mkd/config.json` (other keys kept), then prints the same line, which
+ * still shows an env override if one is set. Exit 2 for anything else.
+ */
+function runPrefs(args: string[]): void {
+  if (args.length > 0) {
+    const value = args[0] === 'prefer-artifact' && args.length === 2 ? parseSwitch(args[1]) : undefined;
+    if (value === undefined) {
+      console.error('[mkd] error: usage: prefs [prefer-artifact on|off]');
+      process.exit(2);
+    }
+    const path = configPath();
+    try {
+      mkdirSync(MKD_HOME, { recursive: true });
+      writeFileSync(path, `${JSON.stringify(withPreferArtifact(readConfig(path), value), null, 2)}\n`);
+    }
+    catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[mkd] error: could not write ${path}: ${message}`);
+      process.exit(1);
+    }
+    console.error(`[mkd] saved preferArtifact: ${value} to ${path}.`);
+  }
+  const pref = readPreference();
+  if (pref.source === 'env') {
+    console.error('[mkd] note: MKD_PREFER_ARTIFACT is set and overrides the config file.');
+  }
+  console.log(JSON.stringify({ preferArtifact: pref.preferArtifact, source: pref.source }));
+}
+
+// ============================================================================
 // MAIN
 // ============================================================================
 
@@ -229,6 +274,10 @@ async function main(): Promise<void> {
 
   if (positional[0] === 'open-artifact') {
     await runOpenArtifact(positional[1]);
+    return;
+  }
+  if (positional[0] === 'prefs') {
+    runPrefs(positional.slice(1));
     return;
   }
 
@@ -327,6 +376,11 @@ async function main(): Promise<void> {
     // name when the file is `spec-<name>.json`, else the session slug.
     await runArtifactMode(resolvedSpec, spec, specName ?? spec.session, titlePrefix);
     return;
+  }
+
+  const pref = readPreference();
+  if (pref.preferArtifact) {
+    console.error(`[mkd] note: the standing preference asks for artifact mode (preferArtifact, source: ${pref.source}). If this session has an artifact tool set (the Artifact tools or the claude-artifacts MCP), stop this run and re-run with --artifact; a local deck is only the fallback (references/flows.md, "Standing preference").`);
   }
 
   // `--copy` never needs Orca, so it never pays for the detection spawn.
