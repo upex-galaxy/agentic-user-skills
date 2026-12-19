@@ -350,6 +350,14 @@ button {
   text-decoration: line-through;
 }
 
+/* Answered with a note only: done, but not a pick (dashed ring, no fill). */
+.mkd-dot.is-noted {
+  background: var(--mkd-accent-tint);
+  border-style: dashed;
+  border-color: var(--mkd-accent);
+  color: var(--mkd-accent-ink);
+}
+
 /* ---- Header tools cluster (kbd legend + theme toggle) ---- */
 
 .mkd-header__tools {
@@ -1550,6 +1558,12 @@ button {
 .mkd-chip--custom {
   background: var(--mkd-medium-soft);
   color: var(--mkd-medium);
+}
+
+.mkd-chip--noted {
+  background: var(--mkd-accent-tint);
+  color: var(--mkd-accent-ink);
+  border: 1px dashed var(--mkd-accent);
 }
 
 .mkd-chip--muted {

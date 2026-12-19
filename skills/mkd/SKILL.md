@@ -47,7 +47,7 @@ Read `references/examples.md` (copy-pasteable specs) before writing the first on
 | `report` | A report section to react to | `text`, `quotes` |
 | `table` | One answer per row (popover controls + text) | `rows[]` with `controlAnswer`/`text`/`quotes`, plus item `note` |
 
-Deck chrome, always on: intro screen, progress rail, sticky Previous / Skip for now / Next bar (skip means decide later, never a rejection), keyboard keys (1-6 pick, Enter or right arrow next, S skip), summary screen, progress footer, dark default theme with a light toggle, localStorage persistence (closing the tab loses nothing). The user can also **Shuffle** the options and **Hide recommended** to decide without your nudge; both are display only.
+Deck chrome, always on: intro screen, progress rail, sticky Previous / Skip for now / Next bar (skip means decide later, never a rejection), keyboard keys (1-6 pick, Enter or right arrow next, S skip; off while a field has focus, during IME composition and for 1.5 s after a typed character, so typed text never skips a card), summary screen, progress footer, dark default theme with a light toggle, localStorage persistence (closing the tab loses nothing). The user can also **Shuffle** the options and **Hide recommended** to decide without your nudge; both are display only.
 
 ### Justified options (the point of the tool)
 
@@ -88,11 +88,13 @@ A subagent runs none of these flows: it only lists its pendings in its report. A
 
 ```jsonc
 { "session": "...", "submittedAt": "...",
-  "stats": { "total": 8, "answered": 6, "skipped": 1, "recFollowed": 4, "overridden": 1, "custom": 1 },
-  "items": [ { "id": "D1", "type": "decision", "status": "answered", "chosen": "A", "chosenLabel": "...", "wasRecommended": true, "customText": "", "note": "..." } ] }
+  "stats": { "total": 8, "answered": 5, "noted": 1, "skipped": 1, "recFollowed": 3, "overridden": 1, "custom": 1 },
+  "items": [ { "id": "D1", "position": 1, "type": "decision", "status": "answered", "chosen": "A", "chosenLabel": "...", "wasRecommended": true, "customText": "", "note": "..." } ] }
 ```
 
 - `status: "skipped"` means decide later: re-ask later, never assume a rejection.
+- `status: "noted"` is a decision answered with a note and no option: act on the `note`, and ask if it does not settle the decision. It is not a skip.
+- `position` is the card number the user saw (rail, card header, summary). When you talk to the user about a card, use that number, not your spec id.
 - `chosen: "CUSTOM"` means execute `customText` as stated; ask if it does not add up. Read every item's `note`.
 - `controlAnswer` decodes by control: `single` is `string|null`, `multi` is `string[]`, `toggle` is `boolean`.
 - `quotes` are exact phrases the user highlighted: weight them when interpreting `text`.

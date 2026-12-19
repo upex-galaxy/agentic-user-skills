@@ -163,6 +163,7 @@ Copy mode: the user pastes this JSON into the chat. `--wait` mode: printed to st
 | --- | --- |
 | `total` | Item count. |
 | `answered` | Items with any concrete answer. |
+| `noted` | Decisions answered with a note only (status `noted`). Not counted in `answered`. Added after the first v2 release: a reader of an older result treats a missing `noted` as `0`. |
 | `skipped` | Items explicitly skipped ("decide later", NOT a rejection). |
 | `recFollowed` | Decisions where the recommended option was chosen. |
 | `overridden` | Decisions where a NON-recommended option was chosen. |
@@ -170,7 +171,7 @@ Copy mode: the user pastes this JSON into the chat. `--wait` mode: printed to st
 
 ### `ResultItem` — common fields
 
-Every item carries `id`, `type`, `title`, and `status: 'answered' | 'skipped' | 'pending'`. Type-specific fields:
+Every item carries `id`, `position`, `type`, `title`, and `status: 'answered' | 'noted' | 'skipped' | 'pending'`. `position` is the card's place in the deck, 1-based: the number the user sees on the progress rail, the card header ("Decision 3 of 16") and the summary. The spec `id` is never shown to the user, so refer to cards by `position` when you talk to them. Type-specific fields:
 
 **`decision`:**
 
@@ -206,7 +207,10 @@ In transit (browser → server) each `images[]` entry is a `data:` URL; before t
 
 ### Status semantics
 
+Backward compatibility: `noted` and `position` are additions. Every field an older reader used keeps its meaning (`answered` still means a pick or an answer). A reader that only knows `answered | skipped | pending` should handle an unknown status by reading the item's `note`.
+
 - `answered` — the item has a concrete answer (a chosen option; a control selection or non-empty text; any answered row or a table note). An answer always wins over a stale skip flag.
+- `noted` — a decision with no option chosen but a non-empty `note` ("answered with a note"). It wins over a skip flag. Act on the note; ask if it does not settle the decision. Only decisions use it: a table note already counts as `answered`, and questions and reports have no note field.
 - `skipped` — explicitly skipped, no answer. Treat as "decide later"; re-ask when relevant.
 - `pending` — never touched.
 
