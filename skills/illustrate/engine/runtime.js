@@ -2,6 +2,8 @@
 // scroll-first flow, full keyboard control, smart progressive reveal, rock-solid map,
 // active check widget, and intentional motion graphics (draw, travel, count, semantic anims).
 
+import * as Q from './quiz.js';
+
 const MIN_TEXT_PX = 12;
 
 function ease(kind, k) {
@@ -49,6 +51,9 @@ export function boot(page, t) {
     autoTimers: [],
     rafs: [],
     checkPicked: -1,
+    // The check options are shuffled once per page load: the answer's place never follows the author's habit.
+    checkOrder: s.check ? (s.check.fixed ? s.check.options.map((_, i) => i) : Q.shuffle(s.check.options.map((_, i) => i))) : [],
+    quiz: { open: false, qi: 0, model: null, firstTry: [], finished: false },
   }));
 
   const trail = $('.trail');
@@ -63,6 +68,11 @@ export function boot(page, t) {
   let scrollLock = false;
   let scrollUnlockTimer = null;
   let opener = null;
+  // The stage: the staged graphic (null when closed), the element to refocus on close, and the graphics Shift+arrows walk.
+  const stageViews = views.filter(v => v.spec.stage);
+  let staged = null;
+  let stageOpener = null;
+  const rootEl = document.documentElement;
 
   const maxStep = v => v.spec.steps ?? 0;
 
@@ -330,7 +340,8 @@ export function boot(page, t) {
     if (!box || !v.spec.check) { return; }
     const { prompt, options } = v.spec.check;
     const picked = v.checkPicked;
-    const optHtml = options.map((o, i) => {
+    const optHtml = v.checkOrder.map((i) => {
+      const o = options[i];
       const state = picked === i ? (o.ok ? 'ok' : 'no') : '';
       return `<button type="button" class="btn check-opt" data-check="${i}"${state ? ` data-picked="${state}"` : ''} aria-pressed="${picked === i}">${o.label}</button>`;
     }).join('');
@@ -381,6 +392,7 @@ export function boot(page, t) {
     keepLegible(svg);
     if (play) { animate(v); }
     morphIn(v, before);
+    markHits(v);
 
     if (hadDo) {
       const target = (hadVal !== undefined ? $(`[data-do="${hadDo}"][data-value="${CSS.escape(hadVal)}"]`, v.el) : null)
@@ -453,6 +465,7 @@ export function boot(page, t) {
   function goTo(i, { focus = false, step, instant = false, push = true } = {}) {
     const to = Math.max(0, Math.min(views.length - 1, i));
     closeDialogs();
+    if (staged) { closeStage(); }
     const v = views[to];
     if (step !== undefined) {
       clearAuto(v);
@@ -558,6 +571,7 @@ export function boot(page, t) {
         i === cur ? t.here : v.seen ? t.seen : '',
         v.spec.more ? t.hasMore : '',
         (v.spec.actions || v.spec.check) ? t.interactive : '',
+        v.spec.quiz ? t.quizTag : '',
       ].filter(Boolean).join(' · ');
       return `<li><button type="button" data-go="${i}" class="${v.seen ? 'seen' : ''}"${i === cur ? ' aria-current="step"' : ''}><b>${i + 1}</b><span class="r-eye">${v.spec.eyebrow ?? ''}</span><span class="r-title">${v.spec.short ?? v.spec.title}</span><small>${tags}</small></button></li>`;
     }).join('');
@@ -570,6 +584,337 @@ export function boot(page, t) {
     if (!keysDialog) { return; }
     if (keysDialog.open) { keysDialog.close(); return; }
     openDialog(keysDialog);
+  }
+
+  // ---------- Quiz: optional, per graphic, always dismissible ----------
+  const quizList = v => Q.asList(v.spec.quiz);
+  const quizOpen = v => Boolean(v?.quiz.open);
+  const currentQ = v => quizList(v)[v.quiz.qi];
+  const stageOf = v => $('.stage', v.el);
+
+  function markHits(v) {
+    const art = $('.art', v.el);
+    if (!art) { return; }
+    const q = quizOpen(v) && !v.quiz.finished ? currentQ(v) : null;
+    const m = v.quiz.model;
+    const picking = Boolean(q && Q.kindOf(q) === 'point' && m && !m.done);
+    art.classList.toggle('picking', picking);
+    for (const el of $$('[data-hit]', art)) {
+      const id = el.dataset.hit;
+      el.removeAttribute('data-q-state');
+      if (picking) {
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('role', 'button');
+        el.setAttribute('aria-label', q.hits?.[id]?.label ?? id);
+      }
+      else if (q && Q.kindOf(q) === 'point' && m?.done) {
+        el.removeAttribute('tabindex');
+        if (q.hits?.[id]?.ok) { el.setAttribute('data-q-state', 'ok'); }
+        else if (id === m.picked) { el.setAttribute('data-q-state', 'no'); }
+      }
+      else {
+        el.removeAttribute('tabindex');
+        el.removeAttribute('role');
+        el.removeAttribute('aria-label');
+      }
+    }
+  }
+
+  function renderQuiz(v, { focus = '' } = {}) {
+    const box = $('.quiz', v.el);
+    const btn = $('[data-quiz-open]', v.el);
+    if (!box) { return; }
+    btn?.setAttribute('aria-expanded', String(v.quiz.open));
+    if (!v.quiz.open) { box.hidden = true; box.innerHTML = ''; markHits(v); return; }
+    const list = quizList(v);
+    const closeBtn = `<button type="button" class="btn sm ghost quiz-x" data-q-close aria-label="${t.quizClose}" title="${t.quizClose}">✕ <kbd>Esc</kbd></button>`;
+    if (v.quiz.finished) {
+      const ok = v.quiz.firstTry.filter(Boolean).length;
+      const nextG = staged ? stageViews[stageViews.indexOf(v) + 1] : null;
+      box.innerHTML = `<div class="quiz-card quiz-final">${closeBtn}<p class="quiz-score" role="status">${fill(t.quizScore, { ok, total: list.length })}</p><div class="quiz-actions">${nextG ? `<button type="button" class="btn pri" data-stage-next>${t.quizNextGraphic} <kbd>⇧ →</kbd></button>` : ''}<button type="button" class="btn" data-q-again>${t.quizRetry}</button><button type="button" class="btn ghost" data-q-close>${t.quizClose}</button></div></div>`;
+      box.hidden = false;
+      markHits(v);
+      return;
+    }
+    const q = currentQ(v);
+    const m = v.quiz.model;
+    box.innerHTML = `<div class="quiz-card" data-kind="${Q.kindOf(q)}" data-done="${m.done}">${closeBtn}${Q.render(q, m, t, { n: v.quiz.qi + 1, total: list.length }, v.quiz.qi === list.length - 1)}</div>`;
+    box.hidden = false;
+    if (Q.kindOf(q) === 'fill') {
+      const holder = $('.quiz-art', box);
+      if (holder) {
+        holder.innerHTML = scopeSvg(q.draw({ fills: m.fills, marks: m.marks ?? {}, sel: m.sel, narrow: narrow.matches }), 100 + v.idx);
+        for (const el of $$('[data-slot]', holder)) {
+          el.setAttribute('tabindex', '0');
+          el.setAttribute('role', 'button');
+          el.toggleAttribute('data-sel', m.sel === el.dataset.slot);
+        }
+      }
+    }
+    markHits(v);
+    const target = focus ? $(focus, box) : (m.done ? $('[data-q-next]', box) : null);
+    target?.focus({ preventScroll: true });
+    if (!staged) { box.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'instant' : 'smooth' }); }
+  }
+
+  function startQuestion(v) {
+    v.quiz.model = Q.prepare(currentQ(v));
+    v.quiz.finished = false;
+  }
+
+  function openQuiz(v) {
+    if (!quizList(v).length) { return; }
+    v.quiz = { open: true, qi: 0, model: null, firstTry: [], finished: false };
+    startQuestion(v);
+    renderQuiz(v);
+  }
+
+  function closeQuiz(v) {
+    if (!v) { return; }
+    v.quiz.open = false;
+    renderQuiz(v);
+    $('[data-quiz-open]', v.el)?.focus({ preventScroll: true });
+  }
+
+  function toggleQuiz(v) {
+    if (quizOpen(v)) { closeQuiz(v); }
+    else { openQuiz(v); }
+  }
+
+  function settle(v) {
+    const m = v.quiz.model;
+    if (m.done && v.quiz.firstTry[v.quiz.qi] === undefined) { v.quiz.firstTry[v.quiz.qi] = m.ok; }
+  }
+
+  function quizDigit(v, shown) {
+    const q = v.quiz.finished ? null : currentQ(v);
+    const m = v.quiz.model;
+    if (!q || Q.kindOf(q) !== 'choice' || m.done || shown >= q.options.length) { return false; }
+    Q.pickChoice(q, m, shown);
+    settle(v);
+    renderQuiz(v);
+    return true;
+  }
+
+  /** Quiz and stage clicks. Returns true when the click was one of theirs. */
+  function quizClick(e, v) {
+    const d = e.target.closest('[data-stage-open], [data-stage-close], [data-stage-prev], [data-stage-next], [data-quiz-open], [data-q-close], [data-q-again], [data-q-pick], [data-q-up], [data-q-down], [data-q-check], [data-q-chip], [data-q-next], [data-q-retry], [data-slot], [data-hit]');
+    const live = quizOpen(v) && !v.quiz.finished;
+    const q = live ? currentQ(v) : null;
+    const m = v.quiz.model;
+    // Point questions: a click anywhere in the drawing answers.
+    if (q && Q.kindOf(q) === 'point' && !m.done && e.target.closest('.art svg') && !e.target.closest('[data-do], [data-open], [data-jump]')) {
+      const hit = e.target.closest('[data-hit]');
+      Q.pickHit(q, m, hit?.dataset.hit ?? '');
+      settle(v);
+      renderQuiz(v);
+      return true;
+    }
+    if (!d) { return false; }
+    const a = d.dataset;
+    if ('stageOpen' in a) { openStage(v); return true; }
+    if ('stageClose' in a) { closeStage(); return true; }
+    if ('stagePrev' in a) { stepStage(-1); return true; }
+    if ('stageNext' in a) { stepStage(1); return true; }
+    if ('quizOpen' in a) { toggleQuiz(v); return true; }
+    if ('qClose' in a) { closeQuiz(v); return true; }
+    if ('qAgain' in a) { openQuiz(v); return true; }
+    if (!q) { return false; }
+    if ('qPick' in a) { Q.pickChoice(q, m, Number(a.qPick)); settle(v); renderQuiz(v); return true; }
+    if ('qUp' in a || 'qDown' in a) {
+      const from = Number('qUp' in a ? a.qUp : a.qDown);
+      const to = 'qUp' in a ? from - 1 : from + 1;
+      Q.moveItem(m, from, to);
+      renderQuiz(v, { focus: `[data-q-${'qUp' in a ? 'up' : 'down'}="${Math.max(0, Math.min(m.order.length - 1, to))}"]` });
+      return true;
+    }
+    if ('qCheck' in a) {
+      if (Q.kindOf(q) === 'order') { Q.gradeOrder(q, m); }
+      else if (Q.kindOf(q) === 'fill') { Q.gradeFill(q, m); }
+      settle(v);
+      renderQuiz(v);
+      return true;
+    }
+    if ('qChip' in a) {
+      const free = Q.freeBank(m).find(x => x.i === Number(a.qChip));
+      if (free) { Q.fillSlot(q, m, free.label); renderQuiz(v); }
+      return true;
+    }
+    if ('slot' in a) { Q.toggleSlot(q, m, a.slot); renderQuiz(v); return true; }
+    return false;
+  }
+
+  function nextQuestion(v) {
+    if (v.quiz.qi >= quizList(v).length - 1) { v.quiz.finished = true; }
+    else { v.quiz.qi++; startQuestion(v); }
+    renderQuiz(v);
+  }
+
+  // Next, retry (a fresh shuffle) and drag-and-drop ordering, delegated on main.
+  $('main').addEventListener('click', (e) => {
+    const sec = e.target.closest('.screen');
+    const v = sec && views[Number(sec.dataset.index)];
+    if (!v || !quizOpen(v)) { return; }
+    if (e.target.closest('[data-q-next]')) { nextQuestion(v); }
+    else if (e.target.closest('[data-q-retry]')) { startQuestion(v); renderQuiz(v); }
+  });
+  let dragFrom = -1;
+  $('main').addEventListener('dragstart', (e) => {
+    const item = e.target.closest?.('[data-q-item]');
+    if (!item) { return; }
+    dragFrom = Number(item.dataset.qItem);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(dragFrom));
+  });
+  $('main').addEventListener('dragover', (e) => {
+    if (e.target.closest?.('[data-q-item]') && dragFrom >= 0) { e.preventDefault(); }
+  });
+  $('main').addEventListener('drop', (e) => {
+    const item = e.target.closest?.('[data-q-item]');
+    const sec = e.target.closest?.('.screen');
+    const v = sec && views[Number(sec.dataset.index)];
+    if (!item || !v || dragFrom < 0 || !quizOpen(v)) { return; }
+    e.preventDefault();
+    const q = currentQ(v);
+    if (q && Q.kindOf(q) === 'order') {
+      Q.moveItem(v.quiz.model, dragFrom, Number(item.dataset.qItem));
+      renderQuiz(v);
+    }
+    dragFrom = -1;
+  });
+
+  // ---------- Stage: one graphic, full screen, distraction free ----------
+  function setInert(v) {
+    const on = Boolean(v);
+    for (const el of [$('.top'), $('.dock')]) { el?.toggleAttribute('inert', on); }
+    for (const w of views) {
+      w.el.toggleAttribute('inert', on && w !== v);
+      $('.words', w.el)?.toggleAttribute('inert', on && w === v);
+    }
+  }
+
+  function paintStage(v) {
+    const st = stageOf(v);
+    const list = stageViews;
+    const i = list.indexOf(v);
+    $('.stage-pos', st).textContent = fill(t.stagePos, { n: i + 1, total: list.length });
+    $('[data-stage-prev]', st).disabled = i <= 0;
+    $('[data-stage-next]', st).disabled = i >= list.length - 1;
+  }
+
+  function enterStage(v) {
+    const st = stageOf(v);
+    staged = v;
+    st.classList.add('full');
+    st.setAttribute('role', 'dialog');
+    st.setAttribute('aria-modal', 'true');
+    st.setAttribute('aria-label', `${t.stageLabel}: ${v.spec.title}`);
+    st.tabIndex = -1;
+    $('.stage-bar', st).hidden = false;
+    rootEl.dataset.stage = 'on';
+    v.el.scrollIntoView({ behavior: 'instant', block: 'start' });
+    activate(v.idx);
+    setInert(v);
+    paintStage(v);
+    // The graphic plays from its first beat, like a clip started on purpose.
+    clearAuto(v);
+    v.step = reduced.matches ? maxStep(v) : 0;
+    draw(v, { play: true });
+    startAutoReveal(v);
+    requestAnimationFrame(() => { keepLegible($('svg', $('.art', v.el))); st.focus({ preventScroll: true }); });
+  }
+
+  function leaveStage(v) {
+    const st = stageOf(v);
+    if (quizOpen(v)) { v.quiz.open = false; renderQuiz(v); }
+    st.classList.remove('full');
+    st.removeAttribute('role');
+    st.removeAttribute('aria-modal');
+    st.removeAttribute('aria-label');
+    st.removeAttribute('tabindex');
+    $('.stage-bar', st).hidden = true;
+    keepLegible($('svg', $('.art', v.el)));
+  }
+
+  function openStage(v) {
+    if (!v?.spec.stage || staged) { return; }
+    closeDialogs();
+    stageOpener = document.activeElement;
+    enterStage(v);
+  }
+
+  function closeStage() {
+    if (!staged) { return; }
+    const v = staged;
+    leaveStage(v);
+    staged = null;
+    delete rootEl.dataset.stage;
+    setInert(null);
+    v.el.scrollIntoView({ behavior: 'instant', block: 'start' });
+    (stageOpener?.isConnected ? stageOpener : $('[data-stage-open]', v.el))?.focus({ preventScroll: true });
+    stageOpener = null;
+  }
+
+  /** Shift+Right / Shift+Left: the next or previous staged graphic, without closing the stage. */
+  function stepStage(dir) {
+    if (!staged) { return; }
+    const list = stageViews;
+    const to = list[list.indexOf(staged) + dir];
+    if (!to) { return; }
+    leaveStage(staged);
+    enterStage(to);
+  }
+
+  function stageForward() {
+    const v = staged;
+    clearAuto(v);
+    if (v.step < maxStep(v)) { v.step++; applySteps(v); }
+  }
+
+  function stageBackward() {
+    const v = staged;
+    clearAuto(v);
+    if (v.step > 0 && !reduced.matches) { v.step--; applySteps(v); }
+  }
+
+  /** Keys inside the stage. Returns true when handled (the page behind never sees them). */
+  function stageKey(e) {
+    const v = staged;
+    const k = e.key.toLowerCase();
+    const onButton = e.target instanceof Element && e.target.matches('button, a[href]');
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (quizOpen(v)) { closeQuiz(v); }
+      else { closeStage(); }
+      return true;
+    }
+    if (e.shiftKey && (e.key === 'ArrowRight' || k === 'n')) { e.preventDefault(); stepStage(1); return true; }
+    if (e.shiftKey && (e.key === 'ArrowLeft' || k === 'p')) { e.preventDefault(); stepStage(-1); return true; }
+    if (e.key === 'Tab') {
+      const st = stageOf(v);
+      const items = $$('button:not(:disabled), [tabindex="0"], a[href]', st).filter(el => el.checkVisibility());
+      if (!items.length) { return true; }
+      const edge = e.shiftKey ? items[0] : items.at(-1);
+      if (document.activeElement === edge || !st.contains(document.activeElement) || document.activeElement === st) {
+        e.preventDefault();
+        (e.shiftKey ? items.at(-1) : items[0]).focus();
+      }
+      return true;
+    }
+    if (quizOpen(v) && /^[1-5]$/.test(e.key)) { e.preventDefault(); quizDigit(v, Number(e.key) - 1); return true; }
+    if (e.key === 'ArrowRight' || (e.key === ' ' && !onButton)) { e.preventDefault(); stageForward(); return true; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); stageBackward(); return true; }
+    if (k === 'r') { e.preventDefault(); v.state = structuredClone(v.spec.state ?? {}); clearAuto(v); v.step = reduced.matches ? maxStep(v) : 0; draw(v, { play: true }); startAutoReveal(v); return true; }
+    if (k === 'q' && v.spec.quiz) { e.preventDefault(); toggleQuiz(v); return true; }
+    if (k === 't') { return false; }
+    if (e.key === 'Enter' && onButton) { return false; }
+    // Everything that would move the page behind the stage is swallowed.
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key) || ['j', 'k', 'm', 'b', 'd', 'f'].includes(k) || /^[1-9]$/.test(e.key) || (e.key === 'Enter' && !onButton)) {
+      if (e.key === '?') { return false; }
+      e.preventDefault();
+      return true;
+    }
+    return false;
   }
 
   // Map click + arrow-key navigation inside the map
@@ -618,6 +963,8 @@ export function boot(page, t) {
     if (!sec) { return; }
     const v = views[Number(sec.dataset.index)];
     if (!v) { return; }
+
+    if (quizClick(e, v)) { return; }
 
     const jumpEl = e.target.closest('[data-jump]');
     if (jumpEl) {
@@ -707,9 +1054,13 @@ export function boot(page, t) {
 
     // Allow toggling keys/map/panel closed even when open
     if (e.key === '?') { e.preventDefault(); openKeys(); return; }
-    if (e.key.toLowerCase() === 'm' && !panel.open && !keysDialog?.open) { e.preventDefault(); openMap(); return; }
+    if (e.key.toLowerCase() === 'm' && !staged && !panel.open && !keysDialog?.open) { e.preventDefault(); openMap(); return; }
     if (panel.open && e.key.toLowerCase() === 'd') { e.preventDefault(); panel.close(); return; }
     if (panel.open || map.open || keysDialog?.open) { return; }
+    if (staged && stageKey(e)) { return; }
+
+    if (e.key === 'Escape' && quizOpen(views[cur])) { e.preventDefault(); closeQuiz(views[cur]); return; }
+    if (!staged && quizOpen(views[cur]) && /^[1-5]$/.test(e.key) && quizDigit(views[cur], Number(e.key) - 1)) { e.preventDefault(); return; }
 
     const svgButton = e.target instanceof SVGElement && e.target.matches('[data-do], [data-open], [data-jump]');
     if (svgButton && (e.key === 'Enter' || e.key === ' ')) {
@@ -742,6 +1093,14 @@ export function boot(page, t) {
     else if ((e.key === 'Enter' && !onButton) || k === 'd') {
       if (views[cur]?.spec.more) { e.preventDefault(); toggleMore(); }
     }
+    else if (k === 'f' && views[cur]?.spec.stage) {
+      e.preventDefault();
+      openStage(views[cur]);
+    }
+    else if (k === 'q' && views[cur]?.spec.quiz) {
+      e.preventDefault();
+      toggleQuiz(views[cur]);
+    }
     else if (k === 'r') {
       e.preventDefault();
       replayScreen(views[cur]);
@@ -766,7 +1125,7 @@ export function boot(page, t) {
     for (const entry of entries) {
       ratios.set(Number(entry.target.dataset.index), entry.intersectionRatio);
     }
-    if (scrollLock) { return; }
+    if (scrollLock || staged) { return; }
     let bestIdx = cur;
     let bestRatio = -1;
     for (const [idx, r] of ratios) {

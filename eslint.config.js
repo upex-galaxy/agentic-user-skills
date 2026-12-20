@@ -47,7 +47,7 @@ export default antfu({
 }, {
   // The explain and illustrate kit engines are plain browser JS imported untyped (see skills/explain/engine/shims.d.ts),
   // so type-aware "unsafe any" rules cannot say anything useful about the code that drives it.
-  files: ['skills/explain/**/*.test.ts', 'skills/explain/engine/stub-ctx.ts', 'skills/illustrate/engine/kit/*.test.ts'],
+  files: ['skills/explain/**/*.test.ts', 'skills/explain/engine/stub-ctx.ts', 'skills/illustrate/engine/kit/*.test.ts', 'skills/illustrate/engine/*.test.ts'],
   rules: {
     'ts/no-unsafe-argument': 'off',
     'ts/no-unsafe-assignment': 'off',

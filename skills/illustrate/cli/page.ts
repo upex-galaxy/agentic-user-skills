@@ -20,6 +20,31 @@ export interface CheckOption {
 export interface Check {
   prompt: string
   options: CheckOption[]
+  /** Keep the authored option order (the runtime shuffles it once per page load by default). */
+  fixed?: boolean
+}
+
+export type QuizKind = 'choice' | 'scenario' | 'order' | 'point' | 'fill';
+
+export interface Question {
+  kind?: QuizKind
+  prompt: string
+  /** A real situation shown above the prompt (the `scenario` kind). */
+  situation?: string
+  /** One sentence shown after the answer. */
+  explain?: string
+  /** choice, scenario: authored in any order, the runtime shuffles them on every attempt. */
+  options?: CheckOption[]
+  /** order: the items in their CORRECT order; the runtime scrambles them. */
+  items?: Array<string | { label: string, feedback?: string }>
+  /** point: the clickable parts of the screen's drawing, keyed by their `data-hit` id. */
+  hits?: Record<string, { label?: string, ok?: boolean, feedback: string }>
+  miss?: string
+  /** fill: slot id to its correct label, extra wrong labels, and why each label fits or not. */
+  slots?: Record<string, string>
+  distractors?: string[]
+  feedback?: Record<string, string>
+  draw?: (ctx: { fills: Record<string, string | undefined>, marks: Record<string, boolean>, sel: string | null, narrow: boolean }) => string
 }
 
 export interface Screen {
@@ -37,6 +62,10 @@ export interface Screen {
   controls?: (ctx: Ctx) => Control[]
   out?: string | ((ctx: Ctx) => string)
   check?: Check
+  /** Offers the graphic in a full-screen stage (button and `F`); Shift+Right and Shift+Left move between staged graphics. */
+  stage?: boolean
+  /** Optional quiz after the graphic: one question or a few, in any of five formats. */
+  quiz?: Question | Question[]
   more?: string
   panels?: Record<string, string>
 }
@@ -59,6 +88,7 @@ export const PRESETS: Record<string, { roles: string[], description: string }> =
   system: { roles: ['overview', 'parts', 'flow', 'tradeoff'], description: 'Understand how a system or architecture works end to end' },
   procedure: { roles: ['goal', 'steps', 'verify', 'pitfall'], description: 'Follow a method or workflow and spot its common trap' },
   pitch: { roles: ['problem', 'idea', 'proof', 'decision'], description: 'Present a proposal, how it works in practice, and its decisions' },
+  inverse: { roles: ['problem', 'solution', 'tradeoff'], description: 'Inverse Explanation: the problem first, then the solution it forces, then its cost, with no jargon before the need for it' },
 };
 
 /** Visual presets: colour, typography, surface, shadow and motion character. */
@@ -94,6 +124,8 @@ const BUILTIN_ACTIONS = new Set(['reset', 'replay', 'jump']);
 
 const plain = (html: string) => html.replace(/<(style|title|desc)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&[a-z]+;|&#\d+;/gi, ' ');
 export const countWords = (html: string) => plain(html).split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+/** Mockup chrome (`<text class="mk ...">`) imitates a real interface: it is part of the picture, not of the copy, so it is not counted. */
+const withoutChrome = (svg: string) => svg.replace(/<text\b[^>]*\sclass="[^"]*\bmk\b[^"]*"[^>]*>[\s\S]*?<\/text>/g, '');
 const attrs = (html: string, name: string) => [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'g'))].map(m => m[1]);
 
 const FONT_BY_CLASS: Record<string, number> = { big: 32, b: 16, s: 14 };
@@ -188,8 +220,83 @@ function renderProblems(s: Screen, ctx: Ctx): { problems: string[], words: numbe
     ...attrs(svg, 'data-jump'),
     ...controls.filter(c => c.do === 'jump' && c.value !== undefined).map(c => String(c.value)),
   ];
-  const text = [s.eyebrow, s.title, s.say, svg, ...controls.map(c => c.label), out].filter(Boolean).join(' ');
+  const text = [s.eyebrow, s.title, s.say, withoutChrome(svg), ...controls.map(c => c.label), out].filter(Boolean).join(' ');
   return { problems, words: countWords(text), jumps };
+}
+
+const QUIZ_KINDS = ['choice', 'scenario', 'order', 'point', 'fill'];
+/** An option that points at another option's position breaks the moment the runtime shuffles the options. */
+const POSITIONAL = /\b(?:all|both|none|neither) of the (?:above|options|answers|previous)\b|\b(?:todas|ambas|ninguna) (?:de )?(?:las )?(?:anteriores|de arriba|opciones)\b|\b(?:options?|opci[oó]n(?:es)?) [a-d]\b|\b[a-d] (?:and|y|&) [a-d]\b/i;
+
+/** Static problems of a screen's quiz: shape, one right answer, no position-dependent wording, hits and slots that exist in the drawing. */
+function quizProblems(s: Screen): { problems: string[], texts: string[] } {
+  const problems: string[] = [];
+  const texts: string[] = [];
+  const list = s.quiz === undefined ? [] : [s.quiz].flat();
+  if (s.quiz !== undefined && !list.length) { problems.push('quiz needs at least one question'); }
+  if (list.length > 3) { problems.push(`quiz has ${list.length} questions: 3 or fewer keep it a moment, not an exam`); }
+  const svg = (ctx: Ctx) => {
+    try { return s.draw(ctx); }
+    catch { return ''; }
+  };
+  list.forEach((q, n) => {
+    const at = `quiz question ${n + 1}`;
+    const kind = q.kind ?? 'choice';
+    texts.push(q.prompt ?? '', q.situation ?? '', q.explain ?? '', q.miss ?? '');
+    if (!QUIZ_KINDS.includes(kind)) { problems.push(`${at}: kind must be one of ${QUIZ_KINDS.join(', ')}`); return; }
+    if (!q.prompt?.trim()) { problems.push(`${at}: needs a prompt`); }
+    if (kind === 'choice' || kind === 'scenario') {
+      const opts = q.options ?? [];
+      texts.push(...opts.flatMap(o => [o.label, o.feedback]));
+      if (opts.length < 2 || opts.length > 5) { problems.push(`${at}: needs 2 to 5 options`); }
+      if (opts.filter(o => o.ok).length !== 1) { problems.push(`${at}: needs exactly one option with ok: true`); }
+      if (opts.some(o => !o.label?.trim() || !o.feedback?.trim())) { problems.push(`${at}: each option needs a label and a feedback that says why it works or fails`); }
+      if (opts.some(o => POSITIONAL.test(o.label ?? ''))) { problems.push(`${at}: an option points at other options ("all of the above", "A and B"): the runtime shuffles them, so each must stand alone`); }
+      if (kind === 'scenario' && !q.situation?.trim()) { problems.push(`${at}: a scenario needs a situation`); }
+    }
+    else if (kind === 'order') {
+      const items = q.items ?? [];
+      texts.push(...items.flatMap(i => (typeof i === 'string' ? [i] : [i.label, i.feedback ?? ''])));
+      if (items.length < 3 || items.length > 7) { problems.push(`${at}: needs 3 to 7 items, written in their correct order`); }
+      if (items.some(i => !(typeof i === 'string' ? i : i.label)?.trim())) { problems.push(`${at}: every item needs a label`); }
+    }
+    else if (kind === 'point') {
+      const hits = Object.entries(q.hits ?? {});
+      texts.push(...hits.flatMap(([, h]) => [h.label ?? '', h.feedback]));
+      if (hits.length < 2) { problems.push(`${at}: needs at least 2 hits, the right one and a plausible wrong one`); }
+      if (hits.filter(([, h]) => h.ok).length !== 1) { problems.push(`${at}: needs exactly one hit with ok: true`); }
+      if (hits.some(([, h]) => !h.feedback?.trim())) { problems.push(`${at}: each hit needs a feedback`); }
+      const drawn = new Set([...attrs(svg({ state: structuredClone(s.state ?? {}), narrow: false }), 'data-hit'), ...attrs(svg({ state: structuredClone(s.state ?? {}), narrow: true }), 'data-hit')]);
+      for (const [id] of hits) {
+        if (!drawn.has(id)) { problems.push(`${at}: the drawing has no element with data-hit="${id}"`); }
+      }
+    }
+    else if (kind === 'fill') {
+      const slots = Object.entries(q.slots ?? {});
+      texts.push(...slots.map(([, a]) => a), ...(q.distractors ?? []), ...Object.values(q.feedback ?? {}));
+      if (!slots.length) { problems.push(`${at}: needs slots (slot id to its correct label)`); }
+      if (!(q.distractors ?? []).length) { problems.push(`${at}: needs at least one distractor, a wrong label that is plausible`); }
+      const labels = [...slots.map(([, a]) => a), ...(q.distractors ?? [])];
+      if (new Set(labels).size !== labels.length) { problems.push(`${at}: slot answers and distractors must all differ`); }
+      for (const label of labels) {
+        if (!q.feedback?.[label]?.trim()) { problems.push(`${at}: feedback is missing for the label "${label}"`); }
+      }
+      if (typeof q.draw !== 'function') { problems.push(`${at}: a fill question needs draw({ fills, marks, sel, narrow }) with a data-slot element per slot`); }
+      else {
+        for (const narrow of [false, true]) {
+          try {
+            const out = q.draw({ fills: {}, marks: {}, sel: null, narrow });
+            for (const [id] of slots) {
+              if (!attrs(out, 'data-slot').includes(id)) { problems.push(`${at}: the drawing has no element with data-slot="${id}"`); }
+            }
+            problems.push(...drawingProblems(out, narrow).map(p => `${at}: ${p}`));
+          }
+          catch (err) { problems.push(`${at}: draw throws: ${err instanceof Error ? err.message : String(err)}`); }
+        }
+      }
+    }
+  });
+  return { problems: [...new Set(problems)], texts: texts.filter(Boolean) };
 }
 
 /** Renders the first state and the state after each action, wide and narrow. */
@@ -218,6 +325,12 @@ function screenReport(s: Screen): { problems: string[], warnings: string[], word
       }
     }
   }
+
+  const quiz = quizProblems(s);
+  for (const p of quiz.problems) { problems.add(p); }
+  for (const html of quiz.texts) { for (const p of forbidden(html)) { problems.add(p); } }
+  text.push(...quiz.texts);
+  if (s.stage !== undefined && typeof s.stage !== 'boolean') { problems.add('stage must be true or false'); }
 
   for (const narrow of [false, true]) {
     for (const action of [null, ...Object.keys(s.actions ?? {})]) {

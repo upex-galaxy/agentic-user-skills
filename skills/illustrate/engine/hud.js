@@ -70,7 +70,7 @@ export function hud(t, lang) {
     $('.art', sec).after(log);
 
     stage.addEventListener('pointermove', (e) => {
-      if (reduced.matches || narrow.matches) { return; }
+      if (reduced.matches || narrow.matches || stage.classList.contains('full')) { return; }
       const r = stage.getBoundingClientRect();
       stage.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - 0.5) * 3.2}deg`);
       stage.style.setProperty('--rx', `${(0.5 - (e.clientY - r.top) / r.height) * 2.6}deg`);

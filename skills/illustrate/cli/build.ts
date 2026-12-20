@@ -80,7 +80,7 @@ export function renderHtml(page: Page, bundle: string): string {
 
   const screens = page.screens.map((s, i) => `<section class="screen" id="s-${s.id}" data-index="${i}" aria-labelledby="h-${s.id}">
 <div class="words"><span class="eyebrow"><span class="num">${String(i + 1).padStart(2, '0')}</span>${s.eyebrow ? ` ${escape(s.eyebrow)}` : ''}</span><h${i ? 2 : 1} id="h-${s.id}" tabindex="-1">${escape(s.title)}</h${i ? 2 : 1}>${s.say ? `<p class="say">${s.say}</p>` : ''}${renderBot(s.bot)}${s.more ? `<div class="word-actions"><button type="button" class="btn" data-more>${t.more} <kbd>Enter</kbd></button></div>` : ''}</div>
-<div class="stage"><div class="art"></div><div class="controls"></div><p class="out" aria-live="polite"></p>${s.check ? '<div class="check"></div>' : ''}</div>
+<div class="stage">${s.stage ? `<div class="stage-bar" hidden><span class="stage-title">${escape(s.title)}</span><span class="stage-pos" aria-live="polite"></span><span class="stage-nav"><button type="button" class="btn sm" data-stage-prev aria-label="${t.stagePrev}" title="${t.stagePrev}">⇧ ←</button><button type="button" class="btn sm" data-stage-next aria-label="${t.stageNext}" title="${t.stageNext}">⇧ →</button></span><button type="button" class="btn sm" data-stage-close>${t.stageClose} <kbd>Esc</kbd></button></div>` : ''}<div class="art"></div><div class="controls"></div><p class="out" aria-live="polite"></p>${s.check ? '<div class="check"></div>' : ''}${s.stage || s.quiz ? `<div class="stage-tools">${s.stage ? `<button type="button" class="btn sm ghost" data-stage-open aria-haspopup="dialog">⛶ ${t.stageOpen} <kbd>F</kbd></button>` : ''}${s.quiz ? `<button type="button" class="btn sm ghost" data-quiz-open aria-expanded="false">${t.quizOpen} <kbd>Q</kbd></button>` : ''}</div>` : ''}${s.quiz ? '<div class="quiz" hidden role="group" aria-labelledby="quiz-q"></div>' : ''}</div>
 </section>`).join('\n');
 
   const keyDefs: Array<[string[], string]> = [
@@ -88,6 +88,8 @@ export function renderHtml(page: Page, bundle: string): string {
     [['→', '←', 'Space'], t.keyStep],
     [['Enter', 'D'], t.keyMore],
     ...(hasBot ? [[['B'], t.keyBot] as [string[], string]] : []),
+    ...(page.screens.some(s => s.stage) ? [[['F'], t.keyStageOpen] as [string[], string], [['⇧ →', '⇧ ←'], t.keyStageNav] as [string[], string]] : []),
+    ...(page.screens.some(s => s.quiz) ? [[['Q'], t.keyQuiz] as [string[], string]] : []),
     [['M'], t.keyMap],
     [['1–9'], t.keyJump],
     [['R'], t.keyReplay],
