@@ -5,7 +5,7 @@ An ES module whose default export is the page. `build` imports it in Bun and bun
 ```js
 export default {
   lang: 'es',            // 'en' or 'es': UI strings and text language
-  preset: 'concept',     // 'concept' | 'system' | 'procedure' | 'pitch'
+  preset: 'concept',     // 'concept' | 'system' | 'procedure' | 'pitch' | 'inverse'
   look: 'mentor',        // 'executive' | 'developer' | 'mentor' | 'playful' | 'editorial'
   title: 'Idempotencia',
   source: 'Ejemplo inventado.', // shown in the map
@@ -30,11 +30,13 @@ export default {
 | `state`, `actions` | initial state and `name: (state, value) => {}`. Built-in actions: `reset`, `replay`, `jump` |
 | `controls(ctx)` | buttons under the drawing: `{ do, label, value?, pressed? }` |
 | `out` | one line of live feedback: string or `(ctx) => string` |
-| `check` | optional active retrieval widget: `{ prompt, options: [{ label, ok?, feedback }] }` |
+| `check` | optional active retrieval widget: `{ prompt, options: [{ label, ok?, feedback }], fixed? }`; options are shuffled once per page load (`fixed: true` keeps the order) |
+| `stage` | `true` adds a full-screen button; `Shift` + arrows move between staged graphics ([stage-and-quiz.md](stage-and-quiz.md)) |
+| `quiz` | optional, after the graphic: one question or up to three, in five formats with random order ([stage-and-quiz.md](stage-and-quiz.md)) |
 | `more` | HTML of the "Ver más / Read more" centered popup (`Enter` or `d`) |
 | `panels` | `{ key: html }`, opened in the centered popup by `data-open="key"` inside the drawing |
 
-Visible words counted per screen: `eyebrow`, `title`, `say`, SVG text, `controls` labels, and `out`. Goal: **<= 25**; hard cap: **45**. `more`, `panels`, `check`, and `bot` are exempt.
+Visible words counted per screen: `eyebrow`, `title`, `say`, SVG text, `controls` labels, and `out`. Goal: **<= 25**; hard cap: **45**. `more`, `panels`, `check`, `quiz`, `bot` and mockup text (`<text class="mk">`, [mockups.md](mockups.md)) are exempt.
 
 ## The drawing
 
@@ -59,5 +61,6 @@ Visible words counted per screen: `eyebrow`, `title`, `say`, SVG text, `controls
 | `data-do="name"` | runs `actions[name]` (or built-in `reset`, `replay`, `jump`) with optional `data-value`; give it an `aria-label` |
 | `data-open="key"` | opens `panels[key]` |
 | `data-jump="screenId"` | smoothly jumps to another screen (validated at build time) |
+| `data-hit="id"` / `data-slot="id"` | a part of the drawing a `point` quiz question can ask for / a blank of a `fill` question |
 
 All motion respects `prefers-reduced-motion: reduce` by jumping directly to the final state. SVG SMIL tags (`<animate>`, `<animateMotion>`), `<script>`, `on*` handlers, and external URLs fail the build.

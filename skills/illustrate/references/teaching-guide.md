@@ -59,8 +59,12 @@ Scrolling a clear diagram creates **fluency** ("that makes total sense!"). **Sto
 Add at least one `check` widget on a key screen (usually `rule`, `case`, `limit`, or `decision`):
 - Ask a concrete "what happens if...?" question.
 - Give 2–3 short options of **similar length** (never make the right answer obviously longer or formatted differently).
-- Vary which position holds `ok: true`.
+- Write the options in any order: the runtime shuffles them once per page load, so the right answer never sits where an author (or a model) tends to put it. Never write an option that points at another.
 - Make every option's `feedback` teach *why*, in one crisp sentence.
+
+### Beyond one question: `quiz`
+
+For a graphic worth more than one question, add `quiz` and `stage: true` ([stage-and-quiz.md](stage-and-quiz.md)): five formats (choice, scenario, order, point on the mockup, fill the flow), every option explained after the answer, random order on every attempt, and always dismissible. Ask about a consequence the graphic just showed.
 
 ## 6. Respect the reader's time (zero-click default)
 

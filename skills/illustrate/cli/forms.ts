@@ -87,6 +87,15 @@ export const FORMS: Form[] = [
     example: 'examples/kit-motion.page.js',
     keywords: ['walkthrough', 'story', 'cause and effect', 'what happens when', 'step by step story', 'scenario', 'simulation', 'recorrido paso a paso', 'historia', 'causa y efecto', 'que pasa cuando', 'escenario', 'simulacion'],
   },
+  {
+    name: 'mockup',
+    question: 'What does the real tool look like, and what runs under it?',
+    components: ['uiWindow', 'uiButton', 'uiApiCall', 'uiCursor', 'stage', 'quiz'],
+    preset: 'inverse',
+    look: 'developer',
+    example: 'examples/mockup-github.page.js',
+    keywords: ['under the hood', 'behind the scenes', 'mockup', 'interface', 'the screen', 'screenshot', 'user interface', 'github', 'pull request', 'dashboard', 'click the button', 'por dentro', 'detras de escena', 'maqueta', 'interfaz', 'la pantalla', 'pantallazo', 'que hace el boton'],
+  },
 ];
 
 export type Audience = 'me' | 'team' | 'other';

@@ -18,8 +18,8 @@ afterAll(() => {
 });
 
 describe('catalog', () => {
-  test('eight forms, each with a known preset, an existing starting page and keywords', () => {
-    expect(FORMS.map(f => f.name)).toEqual(['flow', 'steps', 'map', 'comparison', 'timeline', 'architecture', 'concept', 'motion-walkthrough']);
+  test('nine forms, each with a known preset, an existing starting page and keywords', () => {
+    expect(FORMS.map(f => f.name)).toEqual(['flow', 'steps', 'map', 'comparison', 'timeline', 'architecture', 'concept', 'motion-walkthrough', 'mockup']);
     for (const f of FORMS) {
       expect(PRESETS[f.preset]).toBeDefined();
       expect(existsSync(join(SKILL_DIR, f.example))).toBe(true);

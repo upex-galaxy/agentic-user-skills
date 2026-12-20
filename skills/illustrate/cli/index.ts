@@ -16,13 +16,13 @@ import { datedDir, SKILL_DIR, slugify } from './paths.ts';
 import { checkScroll, createScroll } from './scroll.ts';
 
 const USAGE = `illustrate <command>
-  new <slug> [--preset concept|system|procedure|pitch] [--look executive|developer|mentor|playful|editorial|folio|lumen]
+  new <slug> [--preset concept|system|procedure|pitch|inverse] [--look executive|developer|mentor|playful|editorial|folio|lumen]
       Create <root>/<yyyy-mm-dd>-<slug>/page.js from the starting page; prints its path.
   new <slug> --format scroll
       Create <root>/<yyyy-mm-dd>-<slug>/index.html from the scroll template (EN/ES + light/dark, one file); prints its path.
   check <index.html>
       Check a scroll page (dictionary parity, no requests, aria, one h1); prints problems, exit 1 if any.
-  new <slug> --form <flow|steps|map|comparison|timeline|architecture|concept|motion-walkthrough> [--audience me|team|other]
+  new <slug> --form <flow|steps|map|comparison|timeline|architecture|concept|motion-walkthrough|mockup> [--audience me|team|other]
       Create the page from the starting page of a form (it sets the structure). --audience picks the look when --look is absent.
   guide "<topic>"
       Route a sentence about the topic to a form, a structure and components; prints them. Free: keywords only.

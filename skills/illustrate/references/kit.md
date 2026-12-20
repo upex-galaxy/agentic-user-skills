@@ -101,6 +101,10 @@ Motion options (`step`, `anim`, `delay`, `draw`) are the engine attributes of [p
 
 The 24 base symbols of [page-js.md](page-js.md) plus 26 stroked kit icons: `laptop phone desktop server cloud internet firewall load-balancer gateway log queue cache bucket backup search api request response sync alert terminal pipeline monitoring test vpn dns`. A kit icon is written into the page only when `page.js` names it. Credits: [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md).
 
+## Mockups
+
+`uiWindow`, `uiTabs`, `uiRow`, `uiButton`, `uiBadge`, `uiStatus`, `uiCode`, `uiTerminal`, `uiApiCall`, `uiCard`, `uiCursor`, `uiClick`, `uiHit`, `uiSlot` draw a real interface and what runs under it. Method and rules: [mockups.md](mockups.md).
+
 ## Rules
 
 - Keep diagrams at 9 nodes or fewer; split a bigger one into an overview and a detail screen.

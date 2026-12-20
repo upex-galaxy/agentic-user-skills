@@ -6,3 +6,5 @@ declare module '*/compose.js';
 declare module '*/dagre.js';
 declare module '*/diagrams.js';
 declare module '*/motion.js';
+declare module '*/mockup.js';
+declare module '*/quiz.js';

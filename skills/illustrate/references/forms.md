@@ -1,6 +1,6 @@
 # Forms: choose the drawing by the shape of the information
 
-A **form** is what the screens draw. A **preset** is the order of the screens (`concept`, `system`, `procedure`, `pitch`). They combine: the form picks the components, the preset picks the roles.
+A **form** is what the screens draw. A **preset** is the order of the screens (`concept`, `system`, `procedure`, `pitch`, `inverse`). They combine: the form picks the components, the preset picks the roles.
 
 `bun <skill>/cli/index.ts guide "<one sentence about the topic>"` routes a sentence to a form for free (keywords, English and Spanish). Treat its answer as a first guess and confirm it with the table.
 
@@ -18,6 +18,7 @@ Find the dominant question the reader should be able to answer after scrolling. 
 | Which components, boundaries and owners? | `architecture` | `layered`, `contain`, `sequence`, `token` | `system` | `examples/forms/architecture.page.js` |
 | What is this one abstract idea? | `concept` | metaphor character, `morph`, `check` | `concept` | `examples/concept.page.js` |
 | What is the cause and effect of a story? | `motion-walkthrough` | persistent stage: `morph`, `token`, `focus`, `queue`, `evaluate` | `concept` | `examples/kit-motion.page.js` |
+| What does the real tool look like, and what runs under it? | `mockup` | `uiWindow`, `uiButton`, `uiApiCall`, `uiCursor`, `stage`, `quiz` | `inverse` | `examples/mockup-github.page.js` |
 
 `bun <skill>/cli/index.ts new <slug> --form <form>` copies the starting page. Components and their options: [kit.md](kit.md).
 

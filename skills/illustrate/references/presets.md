@@ -54,6 +54,10 @@ Each preset checks that its required `role` screens appear in order. Extra scree
 - **`verify`**: how you prove it worked (concrete check or evidence).
 - **`pitfall`**: the most common mistake and how to avoid it (`data-anim="shake"`).
 
+### `inverse` — Inverse Explanation: problem, then solution, then cost
+`problem` → `solution` → `tradeoff`
+- Zero unnecessary jargon: the name of the fix arrives after the pain. When it fits and how to write it: [presets/inverse.md](presets/inverse.md).
+
 ### `pitch` — present a proposal or initiative
 `problem` → `idea` → `proof` → `decision`
 - **`problem`**: what is broken or missing today, grounded in real evidence.
