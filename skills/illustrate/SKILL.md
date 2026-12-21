@@ -9,7 +9,7 @@ metadata:
   author: UPEX Galaxy
 ---
 
-# illustrate: teach through motion, scroll and clarity
+# Ask [one-shot or live?](../showtime/SKILL.md#mode)
 
 You write one `page.js`: screens of animated SVG, drawn mostly by kit components from data, plus a `check` and optional `stage` and `quiz`. `bun <skill>/cli/index.ts` compiles it into one offline `index.html` (`file://`, no network; `folio` and the scroll format load Google Fonts). The engine owns scroll, keys, steps, map, themes, stage and motion; you design how the idea is taught. `<skill>` is this skill's folder.
 
