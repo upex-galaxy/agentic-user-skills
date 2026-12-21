@@ -21,12 +21,31 @@ use the shared checkout. Never two workers on one module, in a round or across w
 
 ## 2 · When a worktree
 
-Create an Orca worktree when ANY is true: the work commits code or runs a generator that rewrites
+A worktree is the exception (see the table below). Once the repo allows one, create an Orca worktree when ANY is true: the work commits code or runs a generator that rewrites
 tracked files; it needs its own branch and PR; it writes into a shared build directory; two live
 sessions would share one git index. Stay in the shared checkout only when ALL are true: the output is
 tracker artifacts and notes, an ownership list partitions its files, and nothing it runs writes to a
 shared build directory. "Worktree" means an Orca worktree: the harness's own feature is invisible to
 the board and has no managed terminal. Mechanics: the project's git skill.
+
+### Where the worker runs: zero worktrees by default
+
+A local worktree costs disk and loses what is gitignored (media, local config, `.env`). Never create
+one automatically, and never pass `--worktree new-child` by reflex. Pick the place from the repo:
+
+| Repo | The worker runs |
+|---|---|
+| internal, media or gitignored-heavy (local tools, assets that are not tracked) | the official checkout, or the cloud. Never a local worktree |
+| one staging branch that feeds `main` (for example `upexgalaxy-webapp` on `staging`) | the official checkout on that branch. A worktree only when the owner asks to isolate |
+| cloud-first (`claude --cloud`, `antigravity-remote`) | the cloud |
+| branch and PR software-factory repo | the cloud, or the official checkout when it is free. A local worktree ONLY when real parallel work would collide |
+
+The owner's instruction for the run overrides this table. The project's own policy file names the
+repos; this skill holds the rule, not the list.
+
+When a local worktree is justified: pass a descriptive `--display-name '<task>'` at creation (never
+leave Orca's random creature name in the sidebar), and remove it with `orca worktree rm` right after
+its PR merges (hard rule 1).
 
 ## 3 · Git rules per topology
 
