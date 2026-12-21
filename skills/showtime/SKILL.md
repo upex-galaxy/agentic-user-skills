@@ -16,7 +16,7 @@ When invoked from `illustrate`, first ask "Would you like a one-shot HTML explai
 
 ## Install and check
 
-Run `showtime doctor --json`. Expect version `0.2.0` or later in the `0.2.x` series, protocol `1` and bridge
+Run `showtime doctor --json`. Expect version `0.3.0` or later in the `0.3.x` series, protocol `1` and bridge
 `cooperative`. If missing, use the standalone Showtime checkout supplied by its
 maintainer. No public release is assumed. Never install a same-name registry package.
 
@@ -87,12 +87,25 @@ These are consecutive `ops` arrays. Send each in its own envelope.
 For a physical metaphor, compose a literal scene. A house needs a triangular
 roof, walls and a door. Draw one window with crossbars, then clone the group.
 
+## Large scenes
+
+Keep a descriptive label in every step. Never replace labels with bare numbers
+and a footnote legend. Spread long flows across rows or columns. Start with
+boxes 4 units wide and 1.4 high, then widen them for longer text. Leave at
+least a unit between rows for connectors. Give headings their own band and
+leave a clear lane around either end for arrows between sections.
+
+The old 12 × 8 area still works. Expand beyond it whenever needed. The canvas
+fits the scene automatically until the learner drags with the left button or
+zooms at the pointer with the wheel or trackpad. Fit (Encuadrar) restores
+automatic framing. Keep manual exploration in mind when adding distant nodes.
+
 ## Drawing reference
 
 - Use ASCII IDs up to 32 characters. Start with a letter, then letters, digits
   or underscores. Use plain text without markup or URLs.
 - `["put",id,shape,x,y,width,height,label,tone,options]` creates or updates a
-  node on a 12 × 8 grid. Use positive sizes, fractional units and absolute
+  node anywhere from `-512` to `512` on each axis, including its outer edges. Use positive sizes, fractional units and absolute
   coordinates. Omit options or supply an object. Higher `z` (0–255, default 0)
   draws on top. Place controls within a frame's bounds on higher layers.
   Moving or dropping the frame leaves independent controls in place.
@@ -118,7 +131,7 @@ roof, walls and a door. Draw one window with crossbars, then clone the group.
   `["drop","copy"]` removes dependent links and captions. `["focus",["source"],300]`
   frames nodes. Use up to 600 ms for camera movement.
 - Limit each line to 32 KiB including newline and 32 operations after clone
-  expansion, each beat to 64 parts and the scene to 192 entities. Finish with
+  expansion, each beat to 64 parts and the scene to 768 entities. Finish with
   `pause` and a next topic or `["end",["First question?","Second question?"]]`.
 
 Return to take after each beat. Next expands the active branch. Back, forward and
