@@ -16,7 +16,7 @@ When invoked from `illustrate`, first ask "Would you like a one-shot HTML explai
 
 ## Install and check
 
-Run `showtime doctor --json`. Expect version `0.1.1` or later in the `0.1.x` series, protocol `1` and bridge
+Run `showtime doctor --json`. Expect version `0.1.2` or later in the `0.1.x` series, protocol `1` and bridge
 `cooperative`. If missing, use the standalone Showtime checkout supplied by its
 maintainer. No public release is assumed. Never install a same-name registry package.
 
@@ -35,6 +35,8 @@ maintainer. No public release is assumed. Never install a same-name registry pac
 1. Run `showtime start --lang=en "lesson goal"` on the learner's machine. Use
    `--lang=es` for Spanish. Keep the process alive in a retained terminal.
    Read `id` and `url` from stdout. A remote worker needs a local specialist.
+   Each teacher starts a separate lesson. Use only your own process's ID for
+   every command, including `stop`. Never pick a session by recency.
 2. Send only one clickable link, such as `[Open Cinema Mode](URL)`, in the
    learner's language. Substitute the full private URL exactly. Never preview
    or fetch it yourself. The first visit starts the lesson automatically.
@@ -43,6 +45,10 @@ maintainer. No public release is assumed. Never install a same-name registry pac
    return to `take`. Keep listening while the lesson is live. A null result
    after 15 seconds means keep waiting. Check `showtime status ID` if the
    viewer disconnects. Stop when the session ends.
+
+If the learner asks about controls, drag the dotted grip to move the bar
+or focus it and use the arrow keys to dock it. The striped corner resizes it.
+Enter sends a question and Shift+Enter inserts a line.
 
 ## Teach one beat per claim
 
