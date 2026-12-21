@@ -96,7 +96,7 @@ JITSO may not be installed, and `native` stays the default until JITSO has passe
 1. It fits in this turn and is a read, a check or a map: one-shot subagent, stop.
 2. You want to hand it away and stop caring: a handoff, not orchestration.
 3. You need to supervise, wait for results, answer questions or coordinate dependencies: continue.
-4. It writes code: one worktree per worker. It does not: a fleet in the same checkout.
+4. It writes code and workers would collide: a worktree per worker, only where `references/topologies.md` "Where the worker runs" allows it (zero worktrees by default). It does not write code, or nothing collides: a fleet in the same checkout.
 5. Supervised workers: launch through the provider's launch verb (`native`: `worker-start --agent`; `jitso`: `jitso launch`), never a hand-typed agent command line.
 6. Nobody at the wheel: `references/automations.md`.
 
@@ -141,7 +141,7 @@ The roster resolves "the one on BK-123" into a Task, a dispatch, a terminal and 
 The numbers are stable because other files cite them.
 
 1. Close a finished worker in the turn that processes its `worker_done`: verify integration, read the worker's cost (native: the screen footer; JITSO: the `tokens:` line `jitso close` prints; see the provider reference), release, confirm the terminal is gone, audit orphans, remove the worktree. Live worktrees left open have taken the runtime down (G31).
-2. Provision the worktree before launching, with the project's own provisioning step. A missing step disguises itself as another failure.
+2. Provision the worktree before launching, with the project's own provisioning step. A missing step disguises itself as another failure. No worktree is created by default: the place comes from `references/topologies.md` "Where the worker runs", and a justified worktree always gets `--display-name '<task>'` and is removed right after its PR merges.
 3. Create the worktree, launch, name, and verify that the spec landed: one indivisible operation. A worker once sat idle for hours because its brief never arrived (G32).
 4. The channel is an assignment. `orchestration send` carries every message between sessions; anything longer than a couple of sentences goes in a file with a one-line pointer; `terminal send` carries raw terminal input only (a command, a slash-command, an interrupt), never conversation and never a first prompt (G60, G64, G66). `references/channel-discipline.md`.
 5. Launch each tier in the permission mode the profile declares, never an edits-only mode: it leaves every command waiting on an absent human (G27). Verify the worker's mode at readiness. With no profile, impose nothing: record the mode in the roster and report `auto` or edits-only as a stall risk.
