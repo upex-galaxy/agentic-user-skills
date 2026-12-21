@@ -16,7 +16,7 @@ When invoked from `illustrate`, first ask "Would you like a one-shot HTML explai
 
 ## Install and check
 
-Run `showtime doctor --json`. Expect version `0.1.x`, protocol `1` and bridge
+Run `showtime doctor --json`. Expect version `0.1.1` or later in the `0.1.x` series, protocol `1` and bridge
 `cooperative`. If missing, use the standalone Showtime checkout supplied by its
 maintainer. No public release is assumed. Never install a same-name registry package.
 
@@ -30,19 +30,19 @@ maintainer. No public release is assumed. Never install a same-name registry pac
   or `.\install.ps1 FILE HASH`. Run doctor again. If the checkout and verified binary
   are both unavailable, request one from the maintainer.
 
-## Connect
+## Open the lesson
 
-1. Run `showtime start "lesson goal"` in a retained foreground process on the learner's
-   machine. Keep the process alive after the tool returns. Read `id` and `url` from
-   stdout. Verify `showtime status ID` from another call before sharing the URL.
-   If the proxy is down, mention loopback. A remote worker needs a local specialist.
-2. Give the learner the URL directly or through each coordinator with acknowledgement.
-   The learner enters the local six-digit code within 90 seconds. On macOS use the
-   local dialog. Else use a learner-visible terminal. Never relay codes or leases.
-   Before pairing, `showtime resume ID` renews the code.
-3. Park on `showtime take ID` (up to 15 seconds). A null result means no request.
-   After two empty waits, check status and arrange an explicit wake with the host
-   or learner. Avoid a polling loop. A shell tool cannot wake a finished model turn.
+1. Run `showtime start --lang=en "lesson goal"` on the learner's machine. Use
+   `--lang=es` for Spanish. Keep the process alive in a retained terminal.
+   Read `id` and `url` from stdout. A remote worker needs a local specialist.
+2. Send only one clickable link, such as `[Open Cinema Mode](URL)`, in the
+   learner's language. Substitute the full private URL exactly. Never preview
+   or fetch it yourself. The first visit starts the lesson automatically.
+3. Immediately run `showtime take ID` in another shell. Do not wait for a chat
+   reply. On a request, emit the first stroke right away, finish the beat and
+   return to `take`. Keep listening while the lesson is live. A null result
+   after 15 seconds means keep waiting. Check `showtime status ID` if the
+   viewer disconnects. Stop when the session ends.
 
 ## Teach one beat per claim
 
