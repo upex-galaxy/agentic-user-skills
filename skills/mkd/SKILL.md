@@ -28,6 +28,8 @@ The **weight** of a decision picks the tool, never the count. A small decision (
 
 ## MKD and SPD
 
+`grilling` decides what to ask; MKD captures the answers when the decisions carry weight. A grilling round whose questions are heavy goes to a deck, and the Result JSON settles that branch of the tree.
+
 SPD (Sweep Pending Decisions) and MKD are siblings that never overlap: SPD takes the small decisions, MKD the heavy ones. A turn that would end with open small items, in a session that may ask (below), asks all of them with the harness question tool, in rounds at the tool's own per-call limit until every item is asked. Each question offers the recommended option first, a free-text way out (the tool's automatic "Other") and a "Later" option unless it blocks. With no such tool, fall back to a numbered prose list with the recommended default and "later".
 
 **Order for a mixed batch.** At the close of a turn that holds both, the heavy items go to an MKD deck first, then the sweep takes every remaining small item. A blocking item is asked at once, by whichever instrument fits.
