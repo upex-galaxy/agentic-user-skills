@@ -10,6 +10,8 @@ metadata:
 
 People build things, and some of them would make good reels, videos or carousels. This skill captures one of those moments as a **content source document**: a markdown file with the full story, every number traced to where it came from, the honest limits, and raw material (hooks, angles, metaphors, glossary) that a separate content agent will shape into posts.
 
+This skill writes our own source document. To take an outside link apart (a video, reel or post you did not make), use `content-teardown` and feed its output into step 2.
+
 You produce the source, never the posts. The content agent decides format, final hook and CTA; your job is to hand it facts it can trust and enough story that it never has to guess. A content agent that invents a number burns the brand, so everything here is built around traceability.
 
 The quality bar is a ~5,000-word document about a refactor of agent instructions: a real before/after table, each figure labelled "(measured, <source>)" or "(calculated: <formula>)", a discrepancy between two sources called out and resolved, 12 quotable hooks, 3 angles with 7 beats each, and an "Honest limits" section listing what was never measured. Aim for that density; shorter sources give shorter documents, never padded ones.

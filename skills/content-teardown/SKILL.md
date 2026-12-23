@@ -10,6 +10,8 @@ metadata:
 
 Input: one or more links to any kind of content. The script detects whether each one is a video (`yt-dlp`) or an image or carousel (`gallery-dl`) and writes one folder per link with the layers you asked for. With the layers on disk, you do whatever the current project needs: write content, improve a repository, study, document. Everything runs locally.
 
+This skill dissects content someone else made. To author our own source document with every number traced to its origin, use `content-brief`; a teardown output can be one of its sources.
+
 `SKILL_DIR` is the folder that holds this `SKILL.md`. The script is `$SKILL_DIR/scripts/content_teardown.py` (Python 3, standard library only). On Windows PowerShell write `py -3` or `python` where these commands say `python3`; the `ls` and `command -v` lines above are bash (WSL or Git Bash).
 
 ## Prerequisites
