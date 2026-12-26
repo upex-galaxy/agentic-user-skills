@@ -32,7 +32,7 @@ That bare ask means the full page, no questionnaire: run the loop and use every 
 | `gallery <dir> --out <out>` | every preset or style at once; `finalize` first, it only builds | [presets](references/presets.md) |
 | `--format scroll` | a long read | [scroll](references/scroll.md) |
 
-**Structure:** Inverse Explanation (`--preset inverse`, [inverse](references/presets/inverse.md)) fits a tool, mechanism or decision the reader has not yet felt the need for.
+**Structure:** Inverse Explanation (`--preset inverse`, [inverse](references/presets/inverse.md)) fits a tool or decision not yet felt as needed; compound ones chain micro → macro.
 
 **Look:** the one named. A wow demo, "Lumen", hologram, HUD, "Jarvis" or "show me how it flows" is [Lumen](references/lumen.md). Else the audience picks ([audience](references/audience.md)).
 
