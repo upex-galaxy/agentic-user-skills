@@ -2496,6 +2496,10 @@
         <div class="tree">
 <div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> showtime/</div>
 <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> SKILL.md</div>
+<div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> references/</div>
+<div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> references/drawing.md · install.md</div>
+<div><svg viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z" /></svg> scripts/</div>
+<div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> scripts/ensure-showtime.mjs</div>
 <div><svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg> how-it-works.{es,en}.html</div>
 </div>
         <p class="caption"></p>
@@ -2562,12 +2566,12 @@
     <template id="doc3" data-phase="0" data-doc="3" data-label="Instalar y revisar">
 <h3>La CLI showtime</h3>
 <table><thead><tr><th>Paso</th><th>Qué hace el agente</th></tr></thead><tbody>
-<tr><td><b>Revisar</b></td><td><span class="ref-mono">showtime doctor --json</span>: versión 0.3.1 o posterior de la serie 0.3.x, protocolo 1, bridge cooperative</td></tr>
-<tr><td><b>macOS · Linux · WSL</b></td><td><span class="ref-mono">CARGO_BUILD_JOBS=4 cargo install --locked --path . --root "$HOME/.local"</span> con Rust stable y un compilador de C; pon ~/.local/bin en el PATH. WSL necesita un navegador que alcance su loopback.</td></tr>
-<tr><td><b>Windows</b></td><td><span class="ref-mono">cargo install --locked --jobs 4 --path .</span> en PowerShell con Rust stable y las herramientas de compilación C++ de Visual Studio; pon $HOME\.cargo\bin en el PATH.</td></tr>
-<tr><td><b>Binario de release</b></td><td>Revisa el instalador correspondiente en el checkout y pásale su ruta y un SHA-256 verificado por otro medio a <span class="ref-mono">sh install.sh FILE HASH</span> o <span class="ref-mono">.\install.ps1 FILE HASH</span>.</td></tr></tbody></table>
-<div class="ref-card"><h4>Nunca</h4><p>No se asume ninguna versión pública y nunca se instala un paquete de registro con el mismo nombre. Sin checkout ni binario verificado, se lo pide a quien la mantiene.</p></div>
-<div class="ref-notes">Fuente: SKILL.md (Install and check).</div>
+<tr><td><b>Revisar</b></td><td><span class="ref-mono">node &lt;skill-dir&gt;/scripts/ensure-showtime.mjs</span>: no cambia nada. Necesita la versión 0.4.0 o posterior con la función images y devuelve la ruta absoluta</td></tr>
+<tr><td><b>Preguntar</b></td><td>Si falta o es vieja, pide un "sí" claro: se descarga un binario sin firma de upex-galaxy/showtime a ~/.local/bin</td></tr>
+<tr><td><b>Instalar</b></td><td><span class="ref-mono">node &lt;skill-dir&gt;/scripts/ensure-showtime.mjs --install</span>: versión fija, SHA-256 comparado con el del script, el binario anterior queda como .previous. Sin sudo y sin tocar el perfil de la shell</td></tr>
+<tr><td><b>Sin Node ni Bun</b></td><td><span class="ref-mono">sh install.sh FILE HASH</span> o <span class="ref-mono">.\install.ps1 FILE HASH</span> con los archivos del release (references/install.md)</td></tr></tbody></table>
+<div class="ref-card"><h4>Nunca</h4><p>No se instala nada sin ese sí, y nunca se instala un paquete de registro con el mismo nombre. Una sesión en la nube o remota no llega al navegador local de la persona.</p></div>
+<div class="ref-notes">Fuente: SKILL.md (Install and check), references/install.md.</div>
     </template>
     <template id="doc4" data-phase="1" data-doc="4" data-label="Arrancar la lección">
 <h3><span class="ref-mono">showtime start</span></h3>
@@ -2603,7 +2607,7 @@
 <tr><td><b>drop · focus</b></td><td>drop quita un nodo con sus enlaces y leyendas. focus encuadra nodos, hasta 600 ms de movimiento de cámara.</td></tr>
 <tr><td><b>pause · end</b></td><td>Cierran un beat con un próximo tema, o con las primeras preguntas.</td></tr></tbody></table>
 <div class="ref-card"><h4>Formas y tonos</h4><p>Básicas: box, ellipse, diamond, text, circle, emoji. Pantallas: window, panel, card, badge, pill, code, terminal, tabs. Objetos: database, stack, book, doc, person. Geometría: line, path, poly, arc. Tonos: ink, blue, amber, green, red.</p></div>
-<div class="ref-notes">Fuente: SKILL.md (Drawing reference, Progressive Mockup Disclosure).</div>
+<div class="ref-notes">Fuente: references/drawing.md (Drawing reference, Progressive Mockup Disclosure).</div>
     </template>
     <template id="doc8" data-phase="2" data-doc="8" data-label="Límites y escenas grandes">
 <h3>Límites y el lienzo</h3>
@@ -2616,7 +2620,7 @@
 <tr><td>Etiquetas</td><td>100 caracteres, 600 en code y terminal</td></tr></tbody></table>
 <div class="ref-card"><h4>Escenas grandes</h4><p>Deja una etiqueta descriptiva en cada paso. Reparte los flujos largos en filas o columnas, con cajas de 4 de ancho y 1.4 de alto para empezar y al menos una unidad entre filas para los conectores.</p></div>
 <div class="ref-card"><h4>Mover y acercar</h4><p>El lienzo encuadra la escena hasta que la persona arrastra con el botón izquierdo o hace zoom en el puntero con la rueda o el trackpad. Fit (Encuadrar) restaura el encuadre automático.</p></div>
-<div class="ref-notes">Fuente: SKILL.md (Large scenes, Drawing reference).</div>
+<div class="ref-notes">Fuente: references/drawing.md (Large scenes, Drawing reference).</div>
     </template>
     <template id="doc9" data-phase="3" data-doc="9" data-label="Controles de quien aprende">
 <h3>Preguntas y controles</h3>
@@ -2666,8 +2670,8 @@
   {
     "title": "Archivos",
     "words": [
-      "SKILL.md guarda toda la skill: la elección de modo, la revisión de la instalación, cómo abrir una lección, cómo enseñar un beat, la referencia de dibujo y los límites. No hay carpeta references/ ni scripts.",
-      "La pizarra no está en esta carpeta. Es un programa local aparte en Rust, la CLI showtime, que entrega quien la mantiene. La skill solo la maneja.",
+      "SKILL.md guarda la elección de modo, la revisión de la instalación, cómo abrir una lección y cómo enseñar un beat. references/ tiene la guía de dibujo y los detalles de instalación, y scripts/ tiene el preflight.",
+      "La pizarra no está en esta carpeta. Es un programa local aparte en Rust, la CLI showtime, publicada en upex-galaxy/showtime. El script instala una versión fija.",
       "how-it-works.es.html y how-it-works.en.html son este deck. Se instalan junto a SKILL.md."
     ],
     "kind": "open"
@@ -2689,22 +2693,22 @@
     ],
     "frames": [
       [
-        "showtime doctor --json",
-        "Esperado: versión 0.3.1 o posterior de la serie 0.3.x, protocolo 1, bridge cooperative."
+        "node <skill-dir>/scripts/ensure-showtime.mjs",
+        "status \"missing\": no cambió nada. El agente pregunta antes de instalar."
       ],
       [
-        "showtime doctor --json",
-        "showtime: command not found ✕"
+        "node <skill-dir>/scripts/ensure-showtime.mjs --install",
+        "status \"installed\", con la ruta absoluta"
       ],
       [
-        "cargo install --locked --path . --root ~/.local",
-        "Se corre dentro del checkout que entrega quien la mantiene. Agrega ~/.local/bin al PATH y vuelve a correr doctor."
+        "node <skill-dir>/scripts/ensure-showtime.mjs",
+        "status \"ready\", versión 0.4.0"
       ]
     ],
     "words": [
-      "Showtime corre primero showtime doctor --json. Espera la versión 0.3.1 o posterior de la serie 0.3.x, el protocolo 1 y el bridge cooperative.",
-      "Si falta la CLI, el agente no adivina. No se asume ninguna versión pública y nunca instala un paquete con el mismo nombre desde un registro.",
-      "La ruta es el checkout aparte: cargo install en macOS, Linux y WSL, una forma en PowerShell en Windows, o un binario de release de confianza con un SHA-256 verificado por otro medio. Si no hay ninguno, el agente se lo pide a quien la mantiene."
+      "Showtime corre primero el preflight en modo de solo revisión. Necesita la versión 0.4.0 o posterior, con imágenes locales.",
+      "Si la CLI falta o es vieja, el agente pide un sí claro antes, porque el binario del release no está firmado.",
+      "Con ese sí, el script descarga la versión fija, verifica su SHA-256 y la instala en ~/.local/bin sin sudo."
     ],
     "phase": 0,
     "doc": 3,
@@ -2726,7 +2730,7 @@
       [
         "En vivo",
         "La pizarra en vivo",
-        "Reviso la CLI primero. Si está instalada, arranco Showtime directo."
+        "Reviso la CLI primero. Cuando está lista, arranco Showtime directo."
       ],
       [
         "Directo",
@@ -2752,22 +2756,22 @@
       [
         "Qué versión de la CLI espera la skill?",
         [
-          "0.3.1 o posterior de la serie 0.3.x, protocolo 1, bridge cooperative",
+          "0.4.0 o posterior con la función images",
           "Cualquier versión de un registro",
           "1.0 o posterior"
         ],
         0,
-        "showtime doctor --json la informa. Cualquier otra cosa significa que la instalación no está lista."
+        "La informa el script de preflight. Cualquier otra cosa significa que la instalación no está lista."
       ],
       [
         "Falta la CLI. Qué hace el agente?",
         [
           "Instala un paquete con el mismo nombre desde un registro",
-          "Da los pasos de instalación desde el checkout de quien la mantiene, o se lo pide",
+          "Pide un sí claro y corre el script con --install",
           "Enseña sin ella"
         ],
         1,
-        "No se asume ninguna versión pública y nunca se instala un paquete de registro con el mismo nombre."
+        "Se descarga un binario sin firma, así que decide la persona."
       ],
       [
         "Cuándo pregunta el agente una vez o en vivo?",
