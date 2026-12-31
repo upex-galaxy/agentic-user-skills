@@ -2577,7 +2577,7 @@
 <h3><span class="ref-mono">showtime start</span></h3>
 <table><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody>
 <tr><td><b><span class="ref-mono">showtime start "goal"</span></b></td><td>Opens a lesson. Prints id and url on stdout. Keep the process alive in a retained terminal.</td></tr>
-<tr><td><b><span class="ref-mono">--lang es</span></b></td><td>English is the default. The EN / ES switch changes the controls only; write lesson content in the learner’s language.</td></tr>
+<tr><td><b><span class="ref-mono">--lang es</span></b></td><td>English is the default. The EN / ES switch changes the controls only; write lesson content in the learner’s language. Spanish keeps tildes, ñ, ¿ and ¡.</td></tr>
 <tr><td><b><span class="ref-mono">--idle-mins 90</span></b></td><td>Waits that long for the first viewer or a disconnected one to return. The default is 60 minutes.</td></tr>
 <tr><td><b><span class="ref-mono">showtime start --help</span></b></td><td>Shows the options without opening a board.</td></tr></tbody></table>
 <div class="ref-card"><h4>Limits</h4><p>The lesson ends after two hours even if a viewer stays connected. A remote worker needs a local specialist.</p></div>
@@ -2816,7 +2816,7 @@
     ],
     "words": [
       "The agent runs showtime start with the lesson goal on the learner's machine. It reads id and url from stdout and keeps the process alive. A remote worker needs a local specialist.",
-      "When teaching in Spanish, it adds --lang es. The EN / ES switch in the board only changes the controls, so the lesson text must already be in the learner's language.",
+      "When teaching in Spanish, it adds --lang es. The EN / ES switch in the board only changes the controls, so the lesson text must already be in the learner's language, and Spanish keeps its tildes, ñ, ¿ and ¡. The board cannot copy text, so names and commands to run also go in chat.",
       "Showtime waits 60 minutes for the first viewer or a disconnected one to return. --idle-mins changes that window. Even a connected viewer ends at two hours."
     ],
     "phase": 1,

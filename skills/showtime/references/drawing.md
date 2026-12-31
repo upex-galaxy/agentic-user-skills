@@ -38,6 +38,9 @@ automatic framing. Keep manual exploration in mind when adding distant nodes.
 - Use ASCII IDs up to 32 characters. Start with a letter, then letters, digits
   or underscores. Use plain text without markup or URLs. Labels and captions
   can include arrows and comparisons such as `staging -> main`, `a < b` and `a > b`.
+- Only IDs are ASCII. All visible text is UTF-8, so type accented characters as
+  they are. In Spanish write `"Diseño de la validación"`, `"¿Qué cambió?"` and
+  `"¡Pasó!"`, never `"Diseno de la validacion"`. Check each patch before `emit`.
 - `["put",id,shape,x,y,width,height,label,tone,options]` creates or updates a
   node anywhere from `-512` to `512` on each axis, including its outer edges.
   Use positive sizes, fractional units and absolute
