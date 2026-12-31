@@ -38,6 +38,9 @@ automatic framing. Keep manual exploration in mind when adding distant nodes.
 - Use ASCII IDs up to 32 characters. Start with a letter, then letters, digits
   or underscores. Use plain text without markup or URLs. Labels and captions
   can include arrows and comparisons such as `staging -> main`, `a < b` and `a > b`.
+- Only IDs are ASCII. All visible text is UTF-8, so type accented characters as
+  they are. In Spanish write `"Diseño de la validación"`, `"¿Qué cambió?"` and
+  `"¡Pasó!"`, never `"Diseno de la validacion"`. Check each patch before `emit`.
 - `["put",id,shape,x,y,width,height,label,tone,options]` creates or updates a
   node anywhere from `-512` to `512` on each axis, including its outer edges.
   Use positive sizes, fractional units and absolute
@@ -69,6 +72,21 @@ automatic framing. Keep manual exploration in mind when adding distant nodes.
   expansion, each beat to 64 parts and the scene to 768 entities. Finish with
   `pause` and a next topic or `["end",["First question?","Second question?"]]`.
 
+
+## Copy from the board
+
+`code` and `terminal` nodes get a button at their top-right that copies the
+label. Add `copy` to the options of any shape except `image` to show the button
+there, or to copy something other than the label:
+
+```json
+["put","run","terminal",0,0,8,3,"$ bun test","ink",{"copy":"bun test"}]
+["put","skill","badge",0,4,6,1,"/agentic-qa-onboard","blue",{"copy":"/agentic-qa-onboard"}]
+```
+
+`copy` is 1–200 characters of plain text; markup and URLs are rejected. Use it
+when the label is not exactly what the learner should paste, such as a `code` or
+`terminal` node that shows a prompt sign or output.
 
 ## Local images
 

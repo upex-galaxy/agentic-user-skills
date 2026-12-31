@@ -15,17 +15,17 @@ import { posix, win32 } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 const BASE_URL = `https://github.com/upex-galaxy/showtime/releases/download/v${VERSION}`;
 
 // The checksums are pinned here, so a replaced release asset cannot install.
 export const TARGETS = {
-  'darwin-arm64': { asset: 'showtime-aarch64-apple-darwin', sha256: '49a4ffb026ad1df39987df4d5c6b9b994b22a19af16f1982dcb4d3386ab4ae2e' },
-  'darwin-x64': { asset: 'showtime-x86_64-apple-darwin', sha256: '1bb6602e1fb4d617fed31d5d2294b5df0a95cfb6bdd2edf1ec52c12ad6de085e' },
-  'linux-x64': { asset: 'showtime-x86_64-unknown-linux-musl', sha256: 'c4a9c8203bd68e94af0716384eab2fed4cdf535b0f04ee61c237305459a645bb' },
-  'linux-arm64': { asset: 'showtime-aarch64-unknown-linux-musl', sha256: 'aa3ed41e0cb2c9f32bc28e727dc89652b6eb7dd375f0408e22d4db0f46812475' },
-  'win32-x64': { asset: 'showtime-x86_64-pc-windows-msvc.exe', sha256: '12e83c73d161a345066c2ab0452b25ea2875937176bb216e741ff7ab0bed40b1' },
-  'win32-arm64': { asset: 'showtime-aarch64-pc-windows-msvc.exe', sha256: '96b7bed071e5e772e46e311d466cc982005dd16bb3c03efdee2fc96d1e08330a' },
+  'darwin-arm64': { asset: 'showtime-aarch64-apple-darwin', sha256: '034fb6dbe213ce1e7a7520d46a0302916bc2dabdfd051ffe3fe8ec3b4c420216' },
+  'darwin-x64': { asset: 'showtime-x86_64-apple-darwin', sha256: '4d6e73eb1fdbf26e4dcce504adaf41d7ceaa322ec7180546e5b07ff6784ee4df' },
+  'linux-x64': { asset: 'showtime-x86_64-unknown-linux-musl', sha256: 'aa54fc9650434cc3f5e15f70ce354cc0b1fc0fd52460276a5945a7b9bc30cdd8' },
+  'linux-arm64': { asset: 'showtime-aarch64-unknown-linux-musl', sha256: 'e1e1de2dda18a93a9104cc1e99755c457da0c331a7964b33e2c78b36c9d8e7a1' },
+  'win32-x64': { asset: 'showtime-x86_64-pc-windows-msvc.exe', sha256: '17e009048877bb726990eb04eb652d631771d3581e701eda4e8e67b268eda224' },
+  'win32-arm64': { asset: 'showtime-aarch64-pc-windows-msvc.exe', sha256: '2cc7c18117bac6cd007fd6a7a9adbd642a98f9cef807b4b8491e84b8d23f501a' },
 };
 
 export function targetFor(platform, arch) {
@@ -55,8 +55,10 @@ export function incompatibility(doctor) {
   if (doctor.protocol !== 1 || doctor.bridge !== 'cooperative') {
     return 'protocol 1 with a cooperative bridge is required';
   }
-  if (!Array.isArray(doctor.features) || !doctor.features.includes('images')) {
-    return 'the "images" feature is missing';
+  for (const feature of ['images', 'copy']) {
+    if (!Array.isArray(doctor.features) || !doctor.features.includes(feature)) {
+      return `the "${feature}" feature is missing`;
+    }
   }
   return null;
 }
