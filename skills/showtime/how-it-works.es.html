@@ -2566,7 +2566,7 @@
     <template id="doc3" data-phase="0" data-doc="3" data-label="Instalar y revisar">
 <h3>La CLI showtime</h3>
 <table><thead><tr><th>Paso</th><th>Qué hace el agente</th></tr></thead><tbody>
-<tr><td><b>Revisar</b></td><td><span class="ref-mono">node &lt;skill-dir&gt;/scripts/ensure-showtime.mjs</span>: no cambia nada. Necesita la versión 0.4.0 o posterior con la función images y devuelve la ruta absoluta</td></tr>
+<tr><td><b>Revisar</b></td><td><span class="ref-mono">node &lt;skill-dir&gt;/scripts/ensure-showtime.mjs</span>: no cambia nada. Necesita la versión 0.5.0 o posterior con las funciones images y copy y devuelve la ruta absoluta</td></tr>
 <tr><td><b>Preguntar</b></td><td>Si falta o es vieja, pide un "sí" claro: se descarga un binario sin firma de upex-galaxy/showtime a ~/.local/bin</td></tr>
 <tr><td><b>Instalar</b></td><td><span class="ref-mono">node &lt;skill-dir&gt;/scripts/ensure-showtime.mjs --install</span>: versión fija, SHA-256 comparado con el del script, el binario anterior queda como .previous. Sin sudo y sin tocar el perfil de la shell</td></tr>
 <tr><td><b>Sin Node ni Bun</b></td><td><span class="ref-mono">sh install.sh FILE HASH</span> o <span class="ref-mono">.\install.ps1 FILE HASH</span> con los archivos del release (references/install.md)</td></tr></tbody></table>
@@ -2702,11 +2702,11 @@
       ],
       [
         "node <skill-dir>/scripts/ensure-showtime.mjs",
-        "status \"ready\", versión 0.4.0"
+        "status \"ready\", versión 0.5.0"
       ]
     ],
     "words": [
-      "Showtime corre primero el preflight en modo de solo revisión. Necesita la versión 0.4.0 o posterior, con imágenes locales.",
+      "Showtime corre primero el preflight en modo de solo revisión. Necesita la versión 0.5.0 o posterior, con imágenes locales y el botón de copiar.",
       "Si la CLI falta o es vieja, el agente pide un sí claro antes, porque el binario del release no está firmado.",
       "Con ese sí, el script descarga la versión fija, verifica su SHA-256 y la instala en ~/.local/bin sin sudo."
     ],
@@ -2756,7 +2756,7 @@
       [
         "Qué versión de la CLI espera la skill?",
         [
-          "0.4.0 o posterior con la función images",
+          "0.5.0 o posterior con las funciones images y copy",
           "Cualquier versión de un registro",
           "1.0 o posterior"
         ],
@@ -2816,7 +2816,7 @@
     ],
     "words": [
       "El agente corre showtime start con la meta de la lección en la máquina de quien aprende. Lee id y url de stdout y mantiene el proceso vivo. Un worker remoto necesita un especialista local.",
-      "Al enseñar en español agrega --lang es. El selector EN / ES de la pizarra solo cambia los controles, así que el texto de la lección ya debe estar en el idioma de quien aprende, y en español con sus tildes, ñ, ¿ y ¡. La pizarra no permite copiar texto, así que los nombres y comandos para ejecutar van también en el chat.",
+      "Al enseñar en español agrega --lang es. El selector EN / ES de la pizarra solo cambia los controles, así que el texto de la lección ya debe estar en el idioma de quien aprende, y en español con sus tildes, ñ, ¿ y ¡. Los nodos code y terminal tienen un botón de copiar, y cualquier otro nodo que no sea imagen lo recibe con la opción copy.",
       "Showtime espera 60 minutos al primer espectador o a que vuelva uno desconectado. --idle-mins cambia esa ventana. Aun con un espectador conectado, termina a las dos horas."
     ],
     "phase": 1,

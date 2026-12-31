@@ -22,7 +22,7 @@ When invoked from `illustrate`, first ask "Would you like a one-shot HTML explai
 node <skill-dir>/scripts/ensure-showtime.mjs
 ```
 
-It needs version `0.4.0` or later with the `images` feature. `ready` returns the
+It needs version `0.5.0` or later with the `images` and `copy` features. `ready` returns the
 absolute `path`; use it wherever this file says `showtime`.
 
 If it is `missing` or `outdated`, **ask the learner for a clear "yes"** first.
@@ -66,7 +66,8 @@ Read the action, visible scene and ancestor path. Answer the selected target and
 question first. Ignore facts from sibling branches. Start with one relationship
 and one sentence. Draw the first useful object immediately, then add detail in a
 separate call. Never wait for the whole lesson to be written.
-The board cannot copy text, so also send each command or skill name to run in chat.
+`code` and `terminal` nodes get a copy button. For a command or skill name in
+another shape, add `{"copy":"/skill-name"}` to its options.
 
 Pipe one JSON line per patch to `showtime emit ID` on stdin.
 Copy `v`, `rid`, `epoch`, `beat` and `lease` from the current claim exactly.

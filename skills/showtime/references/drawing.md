@@ -73,6 +73,21 @@ automatic framing. Keep manual exploration in mind when adding distant nodes.
   `pause` and a next topic or `["end",["First question?","Second question?"]]`.
 
 
+## Copy from the board
+
+`code` and `terminal` nodes get a button at their top-right that copies the
+label. Add `copy` to the options of any shape except `image` to show the button
+there, or to copy something other than the label:
+
+```json
+["put","run","terminal",0,0,8,3,"$ bun test","ink",{"copy":"bun test"}]
+["put","skill","badge",0,4,6,1,"/agentic-qa-onboard","blue",{"copy":"/agentic-qa-onboard"}]
+```
+
+`copy` is 1–200 characters of plain text; markup and URLs are rejected. Use it
+when the label is not exactly what the learner should paste, such as a `code` or
+`terminal` node that shows a prompt sign or output.
+
 ## Local images
 
 Register a file, then draw its asset while you hold a claim:

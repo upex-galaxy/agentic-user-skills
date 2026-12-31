@@ -26,7 +26,7 @@ line and keep using the absolute `path`.
 ## Without Node or Bun
 
 Download your binary, the installer and `SHA256SUMS` from
-<https://github.com/upex-galaxy/showtime/releases/tag/v0.4.0>. Ask the learner
+<https://github.com/upex-galaxy/showtime/releases/tag/v0.5.0>. Ask the learner
 for the same "yes" first: the binaries are unsigned. Then pass the installer the
 file and its digest:
 
@@ -47,7 +47,7 @@ sh install.sh showtime-x86_64-unknown-linux-musl SHA256
 ## Other cases
 
 - **Build from source** (Rust stable and a C toolchain, MSVC build tools on
-  Windows): `cargo install --locked --git https://github.com/upex-galaxy/showtime --tag v0.4.0`.
+  Windows): `cargo install --locked --git https://github.com/upex-galaxy/showtime --tag v0.5.0`.
 - **Cloud or remote session**: the server listens on that machine only, so the
   learner's local browser cannot reach it. Teach from a specialist on the
   learner's machine. Never tunnel the board.

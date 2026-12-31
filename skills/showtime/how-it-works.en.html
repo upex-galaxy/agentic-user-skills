@@ -2566,7 +2566,7 @@
     <template id="doc3" data-phase="0" data-doc="3" data-label="Install and check">
 <h3>The showtime CLI</h3>
 <table><thead><tr><th>Step</th><th>What the agent does</th></tr></thead><tbody>
-<tr><td><b>Check</b></td><td><span class="ref-mono">node &lt;skill-dir&gt;/scripts/ensure-showtime.mjs</span>: changes nothing. Needs version 0.4.0 or later with the images feature, and returns the absolute path</td></tr>
+<tr><td><b>Check</b></td><td><span class="ref-mono">node &lt;skill-dir&gt;/scripts/ensure-showtime.mjs</span>: changes nothing. Needs version 0.5.0 or later with the images and copy features, and returns the absolute path</td></tr>
 <tr><td><b>Ask</b></td><td>If it is missing or older, ask for a clear "yes": this downloads an unsigned binary from upex-galaxy/showtime to ~/.local/bin</td></tr>
 <tr><td><b>Install</b></td><td><span class="ref-mono">node &lt;skill-dir&gt;/scripts/ensure-showtime.mjs --install</span>: pinned release, SHA-256 checked against the script, previous binary kept as .previous. No sudo, no profile edits</td></tr>
 <tr><td><b>No Node or Bun</b></td><td><span class="ref-mono">sh install.sh FILE HASH</span> or <span class="ref-mono">.\install.ps1 FILE HASH</span> with the release files (references/install.md)</td></tr></tbody></table>
@@ -2702,11 +2702,11 @@
       ],
       [
         "node <skill-dir>/scripts/ensure-showtime.mjs",
-        "status \"ready\", version 0.4.0"
+        "status \"ready\", version 0.5.0"
       ]
     ],
     "words": [
-      "Showtime runs the preflight script in check-only mode first. It needs version 0.4.0 or later with local images.",
+      "Showtime runs the preflight script in check-only mode first. It needs version 0.5.0 or later with local images and the copy button.",
       "If the CLI is missing or old, the agent asks for a clear yes first, because the release binary is unsigned.",
       "With that yes, the script downloads the pinned release, verifies its SHA-256, and installs it to ~/.local/bin without sudo."
     ],
@@ -2756,7 +2756,7 @@
       [
         "Which CLI version does the skill expect?",
         [
-          "0.4.0 or later with the images feature",
+          "0.5.0 or later with the images and copy features",
           "Any version from a registry",
           "1.0 or later"
         ],
@@ -2816,7 +2816,7 @@
     ],
     "words": [
       "The agent runs showtime start with the lesson goal on the learner's machine. It reads id and url from stdout and keeps the process alive. A remote worker needs a local specialist.",
-      "When teaching in Spanish, it adds --lang es. The EN / ES switch in the board only changes the controls, so the lesson text must already be in the learner's language, and Spanish keeps its tildes, ñ, ¿ and ¡. The board cannot copy text, so names and commands to run also go in chat.",
+      "When teaching in Spanish, it adds --lang es. The EN / ES switch in the board only changes the controls, so the lesson text must already be in the learner's language, and Spanish keeps its tildes, ñ, ¿ and ¡. Code and terminal nodes have a copy button, and any other non-image node gets one with the copy option.",
       "Showtime waits 60 minutes for the first viewer or a disconnected one to return. --idle-mins changes that window. Even a connected viewer ends at two hours."
     ],
     "phase": 1,

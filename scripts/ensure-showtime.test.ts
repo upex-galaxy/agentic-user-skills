@@ -19,7 +19,7 @@ interface Api {
 const script = join(import.meta.dir, '..', 'skills', 'showtime', 'scripts', 'ensure-showtime.mjs');
 const api = await import(script) as Api;
 
-const good = { version: '0.4.0', protocol: 1, bridge: 'cooperative', features: ['images'] };
+const good = { version: '0.5.0', protocol: 1, bridge: 'cooperative', features: ['images', 'copy'] };
 const failure = async (run: Promise<unknown>) => run.then(() => 'resolved', (error: Error) => error.message);
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const temps: string[] = [];
@@ -74,14 +74,15 @@ test('maps each release platform to its asset and pins a real digest', () => {
   expect(api.targetFor('linux', 'ia32')).toBeNull();
 });
 
-test('accepts 0.4.0 or later with images, and nothing less', () => {
-  for (const version of ['0.4.0', '0.4.7', '0.10.0', '1.0.0']) {
+test('accepts 0.5.0 or later with images and copy, and nothing less', () => {
+  for (const version of ['0.5.0', '0.5.7', '0.10.0', '1.0.0']) {
     expect(api.incompatibility({ ...good, version })).toBeNull();
   }
-  for (const version of ['0.3.1', '0.3.99', '0.4', 'next', undefined]) {
-    expect(api.incompatibility({ ...good, version })).toContain('older than 0.4.0');
+  for (const version of ['0.4.0', '0.4.99', '0.5', 'next', undefined]) {
+    expect(api.incompatibility({ ...good, version })).toContain('older than 0.5.0');
   }
   expect(api.incompatibility({ ...good, features: [] })).toContain('images');
+  expect(api.incompatibility({ ...good, features: ['images'] })).toContain('copy');
   expect(api.incompatibility({ ...good, features: undefined })).toContain('images');
   expect(api.incompatibility({ ...good, protocol: 2 })).toContain('protocol');
 });
